@@ -297,6 +297,25 @@
                        (fn [^Block b]
                          (eduction (map #(entity-at b %)) (range (length b)))))))
 
+;; A reverse-index entry is the bare ID while one entity has the value and a
+;; set of IDs once two or more have it. A value that no entity has gets no
+;; entry, so equal facts give equal indexes however they arrived. Every
+;; reader goes through the next four functions and none tests the form.
+;; They are public only because the query compiler reads entries too.
+(defn entry-count [entry]
+  (if (number? entry) 1 (count entry)))
+
+(defn reduce-entry [f init entry]
+  (if (number? entry) (unreduced (f init entry)) (reduce f init entry)))
+
+(defn entry-set [entry]
+  (cond (number? entry) (conj #{} entry) (nil? entry) #{} :else entry))
+
+(defn entry-rows [f entry]
+  ;; The row of a lone ID is made at once. The rows of a set are made
+  ;; lazily, because a caller may only ask whether there is one.
+  (if (number? entry) (list (f entry)) (map f entry)))
+
 (defn- add-count! [counts v n]
   (assoc! counts v (+ n (get counts v 0))))
 
@@ -329,7 +348,7 @@
   [{:keys [index blocks]}]
   (persistent!
    (if index
-     (reduce-kv (fn [m v ids] (assoc! m v (count ids))) (transient {}) index)
+     (reduce-kv (fn [m v entry] (assoc! m v (entry-count entry))) (transient {}) index)
      (reduce-kv (fn [m _ token] (count-block! m (block token))) (transient {}) blocks))))
 
 (defn- count-selected-block! [m ^Block b ids start]
@@ -461,7 +480,7 @@
    block's offsets are live. An indexed equality already supplies E and V."
   [{:keys [blocks index] :as table} op k f init]
   (if (and index (= op '=))
-    (reduce (fn [acc e] (f acc e k)) init (get index k))
+    (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
     (let [pred (cmp/predicates op)
           select-ints (int-selector table op k)]
       (reduce-kv
@@ -615,9 +634,9 @@
    are needed when a filter's only output is entity membership."
   [table op k]
   (if (and (= '= op) (:index table))
-    (let [ids (get (:index table) k)
-          out (js/Uint32Array. (count ids))]
-      (reduce (fn [i e] (aset out i e) (inc i)) 0 ids)
+    (let [entry (get (:index table) k)
+          out (js/Uint32Array. (entry-count entry))]
+      (reduce-entry (fn [i e] (aset out i e) (inc i)) 0 entry)
       (.sort out))
     (scan-ids table op k)))
 
@@ -643,15 +662,40 @@
       (block-seq table #(select-block % op k pred select-ints)))))
 
 (defn seek-value
-  "IDs carrying v, via the optional persistent reverse index or a scan."
+  "IDs carrying v, via the optional persistent reverse index or a scan.
+   Always a set. A caller that counts, reduces or joins has cheaper readers."
   [{:keys [index] :as table} v]
-  (if index (get index v #{}) (into #{} (map first) (scan table '= v))))
+  (if index (entry-set (get index v)) (into #{} (map first) (scan table '= v))))
+
+(defn seek-rows
+  "A row [e v] for each entity carrying v, via the reverse index or a scan."
+  [{:keys [index] :as table} v]
+  (if index (entry-rows #(vector % v) (get index v)) (scan table '= v)))
+
+(defn seek-count
+  "How many entities carry v? Only for a table with a reverse index."
+  [table v]
+  (entry-count (get (:index table) v)))
+
+(defn- add-id [entry e]
+  ;; The second entity turns the bare ID into a set. Two conj calls leave
+  ;; the set at its exact size. A set literal is built with spare slots.
+  (cond
+    (nil? entry) e
+    (number? entry) (if (== entry e) entry (conj (conj #{} entry) e))
+    :else (conj entry e)))
+
+(defn- remove-id [entry e]
+  ;; Nil once no entity is left. A set of one goes back to its bare ID.
+  (if (number? entry)
+    (when-not (== entry e) entry)
+    (let [left (disj entry e)]
+      (if (== 1 (count left)) (first left) left))))
 
 (defn- amend-index [index [e v] w]
-  (if (pos? w)
-    (update index v (fnil conj #{}) e)
-    (let [left (disj (get index v) e)]
-      (if (empty? left) (dissoc index v) (assoc index v left)))))
+  (let [entry (get index v)
+        after (if (pos? w) (add-id entry e) (remove-id entry e))]
+    (if (nil? after) (dissoc index v) (assoc index v after))))
 
 (defn load-table
   "Pack distinct additions to an empty table from a private array of pairs."

@@ -92,8 +92,8 @@
         with-incoming (reduce-kv
                        (fn [p a spec]
                          (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
-                           (reduce #(edit db %1 :db/retract %2 a e)
-                                   p (storage/seek-value (table db a) e))
+                           (storage/reduce-matches
+                            (table db a) '= e (fn [p id _] (edit db p :db/retract id a e)) p)
                            p)) initial (:schema db))]
     (reduce (fn [p [id a]] (edit db p :db/retract id a e))
             with-incoming (get-in pending [:inbound e]))))
@@ -112,7 +112,7 @@
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
 
 (defn- check-unique [spec a t v]
-  (when (and (:unique? spec) (> (count (storage/seek-value t v)) 1))
+  (when (and (:unique? spec) (> (storage/seek-count t v) 1))
     (throw (ex-info "Unique value already in use" {:attribute a :value v}))))
 
 (defn- addition? [form]

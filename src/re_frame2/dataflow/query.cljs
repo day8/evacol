@@ -248,7 +248,7 @@
               (storage/scan t (first scan-filter) (second scan-filter))
               (rows db source))
       :entity (when (number? x) (map #(vector x %) (storage/lookup t x)))
-      :reverse (map #(vector % x) (storage/seek-value t x))
+      :reverse (storage/seek-rows t x)
       :literal (storage/scan t '= x)
       :arranged (get-in db [:arrangements source cols key])
       :exact (when (if t
@@ -387,19 +387,19 @@
         (count-result terms
                       (loop [i 0 n 0]
                         (if (== i (alength ids)) n
-                            (recur (inc i) (+ n (count (get index (aget ids i))))))))))))
+                            (recur (inc i) (+ n (storage/entry-count (get index (aget ids i))))))))))))
 
 (defn- project-members [db scans terms count?]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
   (let [[a op k] (first scans)
         index (when (and (= 1 (count scans)) (= '= op)) (get-in db [:tables a :index]))
-        hits (when index (get index k #{}))
-        total (when count? (if index (count hits) (count-members db scans)))
-        ids (when (nil? total) (or hits (matching-ids db scans)))]
+        entry (when index (get index k))
+        total (when count? (if index (storage/entry-count entry) (count-members db scans)))
+        ids (when (and (nil? index) (nil? total)) (matching-ids db scans))]
     (cond
       count? (count-result terms (or total (alength ids)))
-      index (persistent! (reduce (fn [out e] (conj! out [e])) (transient #{}) ids))
+      index (persistent! (storage/reduce-entry (fn [out e] (conj! out [e])) (transient #{}) entry))
       :else (loop [i 0 out (transient #{})]
               (if (== i (alength ids))
                 (persistent! out)

@@ -5,6 +5,16 @@
 (defn- add-all [spec rows]
   (s/apply-delta (s/empty-table spec) (into {} (map #(vector % 1)) rows)))
 
+(defn- expected-index
+  "One entity is a bare ID, several are a set, and none leaves no entry."
+  [rows]
+  (reduce-kv (fn [m v es] (assoc m v (if (= 1 (count es)) (first es) es)))
+             {}
+             (reduce (fn [m [e v]] (update m v (fnil conj #{}) e)) {} rows)))
+
+(defn- load-all [spec rows]
+  (s/load-table (s/empty-table spec) (to-array rows)))
+
 (deftest round-trip-columns
   (doseq [[kind width values]
           [[:boolean 1 [false true]]
@@ -26,10 +36,12 @@
         (is (= (* (count rows) width) (:bytes info)))
         (is (empty? (s/lookup table 4294967295)))
         (is (empty? (s/seek-value table ::absent)))
+        (is (empty? (s/seek-rows table ::absent)))
         (doseq [[e v] rows]
           (is (= #{v} (s/lookup table e)))
           (is (= (into #{} (comp (filter #(= v (second %))) (map first)) rows)
                  (s/seek-value table v)))
+          (is (= (filter #(= v (second %)) rows) (sort (s/seek-rows table v))))
           (is (= (filter #(not= v (second %)) rows)
                  (seq (s/scan table 'not= v)))))))))
 
@@ -305,6 +317,85 @@
             (is (= (sort (map first expected)) (map first rows)))
             (is (= (set (for [[id x] expected :when (= id e)] x)) (s/lookup t e)))
             (is (= (set (for [[id x] expected :when (= v x)] id)) (s/seek-value t v)))
+            (is (= (sort (for [[id x] expected :when (= v x)] [id x])) (sort (s/seek-rows t v))))
+            (when index?
+              ;; The entries depend on the facts alone, not on the edits
+              ;; that led to them or on how a fresh table is filled.
+              (is (= (expected-index expected) (:index t)))
+              (is (= (:index t) (:index (s/load-table initial (to-array expected)))))
+              (is (= (count (filter #(= v (second %)) expected)) (s/seek-count t v))))
             (is (= (set (filter #(> (second %) v) expected)) (set (s/scan t '> v))))
             (is (= facts (set (s/entries base))))
             (recur (inc n) (conj history [t expected]))))))))
+
+(deftest an-index-entry-is-a-bare-id-or-a-set
+  ;; nil is no entity. Zero is an ID here, though a transaction refuses it.
+  (is (= [0 1 1 2 9] (mapv s/entry-count [nil 0 7 #{1 2} (set (range 9))])))
+  (is (= [#{} #{0} #{7} #{1 2}] (mapv s/entry-set [nil 0 7 #{1 2}])))
+  (is (every? set? (map s/entry-set [nil 0 7 #{1 2}])))
+  (is (= [[] [0] [7] [1 2]] (mapv #(sort (s/reduce-entry conj [] %)) [nil 0 7 #{1 2}])))
+  (is (= [:init 1 1 3] (mapv #(s/reduce-entry (fn [n _] (if (keyword? n) 1 (inc n))) :init %)
+                             [nil 0 7 #{1 2 3}])))
+  ;; A reducing function may stop early, as it may over any collection.
+  (is (= [:stop :stop] (mapv #(s/reduce-entry (fn [_ _] (reduced :stop)) nil %) [0 #{4 5 6}])))
+  (is (= [[] [[0 :v]] [[7 :v]] [[1 :v] [2 :v]]]
+         (mapv #(sort (s/entry-rows (fn [e] [e :v]) %)) [nil 0 7 #{1 2}])))
+  ;; A negation only asks whether a set has a row, so the rest are not made.
+  (let [made (atom 0)
+        rows (s/entry-rows #(do (swap! made inc) [%]) (set (range 100)))]
+    (is (zero? @made))
+    (is (some? (seq rows)))
+    (is (< @made 100))
+    (is (= 100 (count rows) @made)))
+  (let [spec {:type :string :index? true :block-size 2}
+        rows [[0 "zero"] [0 "both"] [3 "both"] [4 "four"] [4294967295 "last"]]
+        t (add-all spec rows)
+        read (fn [t v] [(s/seek-value t v) (s/seek-count t v) (vec (s/select-ids t '= v))
+                        (s/reduce-matches t '= v #(conj %1 [%2 %3]) [])
+                        (get (s/value-counts t) v)])
+        alone (s/apply-delta t {[3 "both"] -1})
+        gone (s/apply-delta alone {[0 "both"] -1 [0 "zero"] -1})]
+    (is (= {"zero" 0 "both" #{0 3} "four" 4 "last" 4294967295} (:index t)))
+    (is (= (:index t) (:index (load-all spec rows)) (expected-index rows)))
+    (is (= [#{0} 1 [0] [[0 "zero"]] 1] (read t "zero")))
+    (is (= [[[0 "zero"]] [[0 "both"] [3 "both"]] [[4294967295 "last"]] []]
+           (mapv #(sort (s/seek-rows t %)) ["zero" "both" "last" "absent"])))
+    (is (= [[[0 "both"]] [] []]
+           [(s/seek-rows alone "both") (s/seek-rows gone "both") (s/seek-rows gone "zero")]))
+    (is (= [#{0 3} 2 [0 3] :unordered 2] (assoc (read t "both") 3 :unordered)))
+    (is (= #{[0 "both"] [3 "both"]} (set (s/reduce-matches t '= "both" #(conj %1 [%2 %3]) []))))
+    (is (= [#{4294967295} 1 [4294967295] [[4294967295 "last"]] 1] (read t "last")))
+    (is (= [#{} 0 [] [] nil] (read t "absent") (read gone "both") (read gone "zero")))
+    ;; The set of two shrinks to the ID zero, which is still an entry.
+    (is (= {"zero" 0 "both" 0 "four" 4 "last" 4294967295} (:index alone)))
+    (is (= [#{0} 1 [0] [[0 "both"]] 1] (read alone "both")))
+    (is (= {"four" 4 "last" 4294967295} (:index gone)))
+    ;; The parent still has its set.
+    (is (= {"zero" 0 "both" #{0 3} "four" 4 "last" 4294967295} (:index t)))))
+
+(deftest index-entries-follow-the-facts
+  ;; One value gains eighteen entities and loses them in another order, past
+  ;; the sizes at which a set and the map of entries change their own layout.
+  (doseq [kind [:keyword :int :ref :any]
+          :let [value (fn [i] (case kind :keyword (keyword (str "v" i)) :any [i] i))
+                spec {:type kind :index? true :block-size 4}
+                shared (value 1000)
+                ids [12 3 4294967295 7 1 30 9 2 18 5 11 6 21 14 8 10 16 13]
+                start (into #{[40 (value 40)]} (map #(vector (+ 50 %) (value (mod % 11)))) (range 30))
+                step (fn [w] (fn [[t rows] e]
+                               (let [pair [e shared]]
+                                 [(s/apply-delta t {pair w}) ((if (pos? w) conj disj) rows pair)])))
+                grown (vec (reductions (step 1) [(add-all spec start) start] ids))
+                shrunk (vec (reductions (step -1) (peek grown) (sort ids)))]]
+    (testing (name kind)
+      (is (= (concat (range 19) (range 18 -1 -1))
+             (map #(s/seek-count (first %) shared) (concat grown shrunk))))
+      (is (= [nil 12 #{12 3} 4294967295 nil]
+             (mapv #(get (:index (first %)) shared) [(grown 0) (grown 1) (grown 2) (shrunk 17) (shrunk 18)])))
+      (doseq [[t rows] (concat grown shrunk)]
+        (is (= (expected-index rows) (:index t)))
+        (is (= (:index t) (:index (add-all spec rows)) (:index (load-all spec rows))))
+        (is (every? #(or (number? %) (and (set? %) (< 1 (count %)))) (vals (:index t))))
+        (is (= (into #{} (keep (fn [[e v]] (when (= v shared) e))) rows) (s/seek-value t shared)))
+        (is (= (vec (sort (keep (fn [[e v]] (when (= v shared) e)) rows)))
+               (vec (s/select-ids t '= shared))))))))

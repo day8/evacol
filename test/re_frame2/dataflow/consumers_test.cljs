@@ -85,7 +85,7 @@
           child (d/db-with db [[:db/add 12 :active false]])]
       (if many?
         (is (= #{[2 2]} (d/q q db)))
-        (with-redefs [s/seek-value forbidden]
+        (with-redefs [s/seek-value forbidden s/seek-rows forbidden]
           (is (= #{[2 2]} (d/q q db)))
           (is (= #{[1 1]} (d/q q child)))))
       (doseq [snap [db child (d/db-with child [[:db/retract 11 :active]]) db]

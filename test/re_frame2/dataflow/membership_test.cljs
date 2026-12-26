@@ -189,3 +189,199 @@
                (d/q '[:find (count ?e) :where [?e :sizes ?s] [(not= ?s 1)]] db)))
         (is (= #{[8]} (d/q '[:find (count ?e) :where [?e :sizes ?s] [(>= ?s 24)]] db)))
         (is (= ['=] @seen))))))
+
+;; A reverse-index entry is a bare ID for one entity and a set for several.
+;; Each reader below is checked against a plain filter over d/datoms while a
+;; value gains and loses entities.
+
+(def ^:private entry-schema
+  {:label {:type :string :index? true :block-size 4}
+   :code {:type :string :unique? true :block-size 4}
+   :tags {:type :keyword :many? true :index? true :block-size 4}
+   :boss {:type :ref :block-size 4}
+   :friends {:type :ref :many? true :block-size 4}
+   :flag {:type :boolean}
+   ;; Unindexed values of each type, on entities of their own. A join binds
+   ;; a value here and enters the indexed attribute through :reverse.
+   :alias {:type :string} :kind {:type :keyword} :probe {:type :int}})
+
+(def ^:private probe-of
+  {:label :alias :code :alias :tags :kind :boss :probe :friends :probe :reach :probe})
+
+(def ^:private entry-rows
+  ;; "x", :t and the references to 5 each start with one entity, number 3.
+  [{:db/id 1 :label "a" :code "c1" :tags [:all] :boss 2 :friends [2 6]}
+   {:db/id 2 :label "a" :code "c2" :tags [:all :u] :flag true}
+   {:db/id 3 :label "x" :code "c3" :tags [:all :t] :boss 5 :friends [5]}
+   {:db/id 5 :label "b" :code "c5" :boss 2 :flag true}
+   {:db/id 6 :label "c" :tags [:all] :flag false}
+   {:db/id 7 :label "d" :boss 6}
+   {:db/id 9 :flag true}
+   {:db/id 4294967295 :label "e" :tags [:all] :friends [2]}
+   {:db/id 1001 :alias "x" :kind :t :probe 5}
+   {:db/id 1002 :alias "a" :kind :all :probe 2}
+   {:db/id 1003 :alias "absent" :kind :absent :probe 9}
+   {:db/id 1004 :alias "c1" :kind :u :probe 6}
+   {:db/id 1005 :alias "x" :kind :t :probe 5}])
+
+(def ^:private entry-views
+  {:holders '[:find ?e :where [?e :label "x"]]
+   :tagged '[:find (count ?e) :where [?e :tags :t]]
+   :by-label '[:find ?v (count ?e) :where [?e :label ?v]]
+   :by-tag '[:find ?v (count ?e) :where [?e :tags ?v]]
+   :joined '[:find ?x ?e :where [?x :alias ?v] [?e :label ?v]]
+   :reports '[:find ?p ?e :where [?p :flag true] [?e :boss ?p]]
+   :report-count '[:find (count ?e) :where [?p :flag true] [?e :boss ?p]]
+   :unheld '[:find ?x :where [?x :alias ?v] (not [_ :label ?v])]
+   :coded '[:find ?x ?e :where [?x :alias ?v] [?e :code ?v]]})
+
+(defn- holders
+  "The naive answer: every stored pair of the attribute, filtered by value."
+  [db a v]
+  (into (sorted-set) (keep (fn [[e x]] (when (= x v) e))) (d/datoms db a)))
+
+(defn- expected-index
+  "One entity is a bare ID, several are a set, and none leaves no entry."
+  [db a]
+  (reduce-kv (fn [m v es] (assoc m v (if (= 1 (count es)) (first es) es)))
+             {}
+             (reduce (fn [m [e v]] (update m v (fnil conj #{}) e)) {} (d/datoms db a))))
+
+(defn- reachable [db a]
+  ;; Positive-length paths, by repeated joins over the stored pairs.
+  (let [edges (set (d/datoms db a))]
+    (loop [pairs edges]
+      (let [more (into pairs (for [[x y] pairs [y2 z] edges :when (= y y2)] [x z]))]
+        (if (= more pairs) pairs (recur more))))))
+
+(defn- check-entries
+  "Every reader of one attribute's reverse index, for values held by no
+   entity, by one and by several."
+  [db a probes]
+  (let [table (get-in db [:tables a])
+        pairs (vec (d/datoms db a))
+        labels (into {} (d/datoms db :label))
+        probe (probe-of a)
+        single? (not (get-in db [:schema a :many?]))]
+    (is (true? (:indexed? (d/table-info db a))))
+    (is (= (expected-index db a) (:index table)) (str a " index"))
+    (is (= (frequencies (map second pairs)) (storage/value-counts table)))
+    (is (= (set (map vec (frequencies (map second pairs))))
+           (d/q [:find '?v '(count ?e) :where ['?e a '?v]] db)))
+    ;; The join reaches the index with a value bound by an earlier pattern.
+    (is (= (set (for [[x v] (d/datoms db probe) [e w] pairs :when (= v w)] [x e]))
+           (d/q [:find '?x '?e :where ['?x probe '?v] ['?e a '?v]] db)))
+    (is (= (set (for [[x v] (d/datoms db probe) :when (empty? (holders db a v))] [x]))
+           (d/q [:find '?x :where ['?x probe '?v] (list 'not ['_ a '?v])] db)))
+    (doseq [v probes
+            :let [ids (holders db a v)
+                  rows (set (map vector ids))
+                  ask (fn [find & more]
+                        [(d/q (into [:find] (concat find [:where ['?e a v]] more)) db)
+                         (d/q (into [:find] (concat find [:in '$ '?v :where ['?e a '?v]] more)) db v)])]]
+      (testing (str a " " (pr-str v) " held by " (count ids))
+        (is (= ids (storage/seek-value table v)))
+        (is (set? (storage/seek-value table v)))
+        (is (= (count ids) (storage/seek-count table v)))
+        (is (= (vec ids) (vec (storage/select-ids table '= v))))
+        (is (= (mapv #(vector % v) ids)
+               (sort (storage/reduce-matches table '= v #(conj %1 [%2 %3]) []))))
+        (is (= [rows rows] (ask ['?e])))
+        (is (= (repeat 2 (counted ids)) (ask ['(count ?e)])))
+        (is (= (repeat 2 (if (seq ids) #{[(count ids) (count ids)]} #{}))
+               (ask ['(count ?e) '(count-distinct ?e)])))
+        ;; A second membership sorts the IDs and intersects them.
+        (is (= (repeat 2 (set (for [e ids :when (contains? labels e)] [e])))
+               (ask ['?e] '[?e :label _])))
+        (is (= (repeat 2 (counted (filter labels ids)))
+               (ask ['(count ?e)] '[?e :label _])))
+        ;; A projection reduces over the entry and reads another column.
+        (is (= (repeat 2 (set (for [e ids :when (contains? labels e)] [e (labels e)])))
+               (ask ['?e '?l] '[?e :label ?l])))
+        (when single?
+          (is (= (repeat 2 (set (for [e ids] [e v]))) (ask ['?e '?w] ['?e a '?w]))))))))
+
+(deftest index-entries-for-one-entity-several-and-none
+  (let [base (reduce-kv (fn [db k q] (d/materialise db k q))
+                        (d/closure (d/db-with (d/empty-db entry-schema) entry-rows) :reach :boss)
+                        entry-views)
+        last-id 4294967295
+        txs [;; A second entity, then a third.
+             [[:db/add 7 :label "x"] [:db/add 7 :tags :t] [:db/add 7 :boss 5] [:db/add 7 :friends 5]]
+             [{:db/id last-id :label "x" :tags [:t] :boss 5 :friends [5]}]
+             ;; The first holder leaves: by replacement, and by retraction.
+             [[:db/add 3 :label "y"] [:db/retract 3 :tags :t] [:db/add 3 :boss 9]
+              [:db/retract 3 :friends 5]]
+             ;; One entity again, and not the one the value started with.
+             [[:db/retract 7 :label "x"] [:db/retract 7 :tags :t] [:db/retract 7 :boss]
+              [:db/retract 7 :friends 5]]
+             [[:db/retract last-id :label] [:db/retract last-id :tags :t]
+              [:db/retract last-id :boss 5] [:db/retract last-id :friends 5]]
+             ;; Held again after having no entry at all.
+             [[:db/add 6 :label "x"] [:db/add 6 :tags :t] [:db/add 6 :boss 5] [:db/add 6 :friends 5]]
+             ;; Two unique values change hands in one transaction.
+             [[:db/add 1 :code "c2"] [:db/add 2 :code "c1"]]
+             [[:db/add 1 :code "c3"] [:db/add 2 :code "c2"] [:db/add 3 :code "c1"]]
+             [[:db/add 1 :friends 5]]
+             [[:db/retractEntity 9]]
+             [[:db/retractEntity 5]]
+             [[:db/retractEntity 2] [:db/retractEntity 1001]]
+             [[:db/add 7 :boss 6] [:db/add 3 :boss 6] [:db/retractEntity 6]]]
+        stages (vec (reductions d/db-with base txs))
+        held (fn [a v] (mapv #(count (holders % a v)) (take 7 stages)))]
+    ;; One, two, three, two, one, none and one again.
+    (is (= [1 2 3 2 1 0 1] (held :label "x") (held :tags :t) (held :boss 5) (held :friends 5)))
+    (is (= [[3] [3 7] [3 7 last-id] [7 last-id] [last-id] [] [6]]
+           (mapv #(vec (holders % :label "x")) (take 7 stages))))
+    (is (= [[1 2 3] [2 1 3] [3 2 1]]
+           (mapv (fn [db] (mapv #(first (holders db :code %)) ["c1" "c2" "c3"]))
+                 [(stages 6) (stages 7) (stages 8)])))
+    ;; The entities retracted below are referred to by none, one and two others.
+    (is (= [[1 5] [6] [3] []] (mapv #(vec (holders (stages 9) :boss %)) [2 5 9 6])))
+    (is (= [[1 last-id] [1 6] [] [1]] (mapv #(vec (holders (stages 9) :friends %)) [2 5 9 6])))
+    ;; Later stages are built before any is read. Each keeps its own index.
+    (doseq [[i db] (map-indexed vector stages)
+            :let [restored (d/restore (d/snapshot db))
+                  fresh (d/db-with (d/empty-db entry-schema)
+                                   (for [a (keys entry-schema) [e v] (d/datoms db a)] [:db/add e a v]))]]
+      (testing (str "stage " i)
+        (check-entries db :label ["x" "a" "b" "c" "y" "absent" ""])
+        (check-entries db :code ["c1" "c2" "c3" "c5" "absent"])
+        (check-entries db :tags [:t :all :u :absent])
+        (check-entries db :boss [5 2 6 9 3 1 4294967295 4000])
+        (check-entries db :friends [5 2 6 9 4000])
+        (check-entries db :reach [5 2 6 9 3 4000])
+        (is (= (reachable db :boss) (d/view db :reach) (set (d/datoms db :reach))))
+        (doseq [[k q] entry-views]
+          (is (= (d/q q db) (d/view db k) (d/view restored k)) (str k)))
+        (is (= (set (for [[e p] (d/datoms db :boss) [p2 f] (d/datoms db :flag)
+                          :when (and (= p p2) f)] [p e]))
+               (d/view db :reports)))
+        (is (= (counted (d/view db :reports)) (d/view db :report-count)))
+        (doseq [a (conj (keys entry-schema) :reach)]
+          (is (= (get-in db [:tables a :index]) (get-in restored [:tables a :index])) (str a)))
+        (doseq [a (keys entry-schema)]
+          (is (= (get-in db [:tables a :index]) (get-in fresh [:tables a :index])) (str a)))))
+    ;; A retracted entity leaves no fact and no reference behind, whether
+    ;; one entity referred to it or several did.
+    (doseq [[i gone] [[10 [9]] [11 [9 5]] [12 [9 5 2 1001]] [13 [9 5 2 1001 6]]]
+            e gone
+            :let [db (stages i)]]
+      (is (nil? (d/pull db '[*] e)))
+      (doseq [a [:boss :friends :reach]]
+        (is (empty? (holders db a e)))
+        (is (not (contains? (get-in db [:tables a :index]) e)))
+        (is (= #{} (d/q [:find '?x :where ['?x a e]] db)))))
+    ;; A unique value is refused while one entity has it, and a refused
+    ;; transaction leaves the parent's entries as they were.
+    (let [db (stages 8)
+          before (get-in db [:tables :code :index])]
+      (is (= {"c1" 3 "c2" 2 "c3" 1 "c5" 5} before))
+      (doseq [tx [[[:db/add 6 :code "c1"]]
+                  [[:db/add 1 :code "c2"]]
+                  [[:db/add 1 :code "c2"] [:db/add 2 :code "c3"] [:db/add 6 :code "c3"]]]]
+        (is (thrown-with-msg? js/Error #"Unique value already in use" (d/db-with db tx))))
+      (is (identical? before (get-in db [:tables :code :index])))
+      (is (= {"c1" 3 "c2" 1 "c3" 2 "c5" 5}
+             (get-in (d/db-with db [[:db/add 1 :code "c2"] [:db/add 2 :code "c3"]])
+                     [:tables :code :index]))))))
