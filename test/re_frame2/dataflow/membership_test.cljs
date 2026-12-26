@@ -120,3 +120,72 @@
           (is (= #{[11]} (d/q [:find '(count ?e) :in '$ '?k
                                :where ['?e a '?v] '[(not= ?v ?k)]] db k)))))
       (finally (simd/disable!)))))
+
+(def ^:private coded-schema
+  {:name {:type :string :block-size 4} :kind {:type :keyword :block-size 4}
+   :ok {:type :boolean :block-size 4} :misc {:type :any :block-size 4}
+   :at {:type :long :block-size 4}
+   :tags {:type :keyword :many? true :block-size 4}
+   :sizes {:type :long :many? true :block-size 4}})
+
+(def ^:private coded-rows
+  ;; Blocks of four: all distinct, two with their own codes for "a", one without it.
+  (map-indexed (fn [i s]
+                 (let [e (inc i)]
+                   {:db/id e :name s :kind (keyword s) :ok (= "a" s)
+                    :misc (nth [1 "1" :one [1] {:n 1}] (mod e 5)) :at (* 10 e)
+                    :tags [(keyword s) :all] :sizes [e (* 2 e) (* 3 e)]}))
+               ["a" "b" "c" "d" "a" "a" "b" "a" "b" "a" "b" "e" "x" "y" "x"]))
+
+(deftest counts-on-codes-match-the-id-scan
+  (let [db (d/db-with (d/empty-db coded-schema) coded-rows)
+        edited (d/db-with db [[:db/retract 5 :name "a"] [:db/add 2 :name "a"]
+                              [:db/add 16 :kind :a] [:db/add 9 :ok true]
+                              [:db/add 3 :misc [1]]])
+        ask (fn [db k find a & tests]
+              (d/q (into [:find find :in '$ '?k :where] (cons ['?e a '?v] tests)) db k))]
+    (doseq [db [db edited]
+            [a probes] {:name ["a" "b" "d" "e" "x" "absent" ""]
+                        :kind [:a :b :d :absent]
+                        :ok [true false]
+                        :misc [1 "1" :one [1] {:n 1} :absent]}
+            k probes
+            :let [values (map second (d/datoms db a))
+                  hits (count (filter #(= k %) values))
+                  rest (- (count values) hits)]]
+      (testing (str a " " (pr-str k))
+        (is (= (if (pos? hits) #{[hits]} #{})
+               (d/q [:find '(count ?e) :in '$ '?k :where ['?e a '?k]] db k)
+               (ask db k '(count ?e) a '[(= ?v ?k)])
+               (counted (ask db k '?e a '[(= ?v ?k)]))))
+        (is (= (if (pos? rest) #{[rest]} #{})
+               (ask db k '(count ?e) a '[(not= ?v ?k)])
+               (counted (ask db k '?e a '[(not= ?v ?k)]))))))
+    ;; On a single-valued attribute the count reads codes or numbers alone.
+    (with-redefs [storage/select-ids (fn [& _] (throw (js/Error. "Listed IDs for a count")))]
+      (doseq [[n where] [[5 '[[?e :name "a"]]]
+                         [10 '[[?e :name ?v] [(not= ?v "a")]]]
+                         [4 '[[?e :kind :b]]]
+                         [11 '[[?e :kind ?v] [(not= ?v :b)]]]
+                         [10 '[[?e :ok false]]]
+                         [3 '[[?e :misc [1]]]]
+                         [6 '[[?e :at ?v] [(>= ?v 100)]]]
+                         [14 '[[?e :at ?v] [(not= ?v 70)]]]]]
+        (is (= #{[n]} (d/q (into '[:find (count ?e) :where] where) db)) (pr-str where)))
+      (is (= #{} (d/q '[:find (count ?e) :where [?e :name "absent"]] db))))
+    ;; A count is a number of entities. Rows stand for entities only on a
+    ;; single-valued attribute, so a many-valued one still lists its IDs.
+    (let [seen (atom [])
+          count-rows storage/count-matches]
+      (with-redefs [storage/count-matches (fn [table op k]
+                                            (swap! seen conj op)
+                                            (count-rows table op k))]
+        (is (= #{[5]} (d/q '[:find (count ?e) :where [?e :kind :a]] db)))
+        (is (= ['=] @seen))
+        (is (= #{[5]} (d/q '[:find (count ?e) :where [?e :tags :a]] db)))
+        (is (= #{[15]}
+               (d/q '[:find (count ?e) :where [?e :tags ?t] [(not= ?t :none)]] db)
+               (d/q '[:find (count ?e) :where [?e :sizes ?s] [(> ?s 0)]] db)
+               (d/q '[:find (count ?e) :where [?e :sizes ?s] [(not= ?s 1)]] db)))
+        (is (= #{[8]} (d/q '[:find (count ?e) :where [?e :sizes ?s] [(>= ?s 24)]] db)))
+        (is (= ['=] @seen))))))

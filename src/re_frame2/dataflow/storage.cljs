@@ -475,17 +475,46 @@
                    (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
        init blocks))))
 
+(defn- count-code [^Block b k]
+  ;; How many rows of this block hold k? Its code differs from block to block.
+  (let [code (code-for (.-dictionary b) k)
+        vs (.-vs b)]
+    (cond
+      (neg? code) 0
+      ;; In a distinct string block each code is one row.
+      (nil? vs) 1
+      ;; As in emit-code!, byte codes are read row by row and wider ones
+      ;; are left to the builtin.
+      (instance? js/Uint8Array vs)
+      (let [n (alength vs)]
+        (loop [i 0 total 0]
+          (if (== i n) total
+              (recur (inc i) (if (== code (aget vs i)) (inc total) total)))))
+      :else (loop [i (.indexOf vs code) total 0]
+              (if (neg? i) total
+                  (recur (.indexOf vs code (inc i)) (inc total)))))))
+
 (defn count-matches
   "Count rows in one single-valued column. Nil asks for the ordinary ID scan."
   [table op k]
-  (cond
-    (nil? op) (:rows table)
-    (and (= :int (:type table)) (number? k))
-    (let [count-block (simd/counter op k)]
-      (reduce-kv (fn [n _ token]
-                   (let [^Block b (block token)]
-                     (+ n (count-block (.-vs b) nil -1))))
-                 0 (:blocks table)))))
+  (let [total (fn [f]
+                (reduce-kv (fn [n _ token] (+ n (f (block token)))) 0 (:blocks table)))]
+    (if (nil? op)
+      (:rows table)
+      (case (:type table)
+        ;; An exact value is one code in each block. Every other row differs.
+        (:string :keyword :any :boolean)
+        (when (or (= op '=) (= op 'not=))
+          (let [hits (total #(count-code % k))]
+            (if (= op '=) hits (- (:rows table) hits))))
+        :int
+        (when (number? k)
+          (let [count-block (simd/counter op k)]
+            (total (fn [^Block b] (count-block (.-vs b) nil -1)))))
+        (:long :double :ref)
+        (when (number? k)
+          (total (fn [^Block b] (cmp/tally (.-vs b) op k))))
+        nil))))
 
 (defn- aligned-fold
   "Use positions only if both sides prove the same consecutive IDs. Discard

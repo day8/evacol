@@ -215,14 +215,68 @@
       (testing (str kind " " op " " k)
         (is (= matches (vec (s/scan t op k))))
         (is (= (mapv first matches) (vec (s/select-ids t op k))))
-        (is (= matches (s/reduce-matches t op k #(conj %1 [%2 %3]) [])))))
+        (is (= matches (s/reduce-matches t op k #(conj %1 [%2 %3]) [])))
+        (is (= (count matches) (s/count-matches t op k)))))
     ;; Equality accepts any constant. A number never equals another type.
     (doseq [[op f] (select-keys comparisons ['= 'not=])
             k ["7" :seven true nil [7]]
             :let [matches (filterv #(f (second %) k) rows)]]
       (testing (str kind " " op " " (pr-str k))
         (is (= matches (vec (s/scan t op k))))
-        (is (= (mapv first matches) (vec (s/select-ids t op k))))))))
+        (is (= (mapv first matches) (vec (s/select-ids t op k))))
+        ;; No count without a number: the caller lists the IDs instead.
+        (is (nil? (s/count-matches t op k)))))))
+
+(defn- check-counts
+  "The ID scan is the oracle. A count lists no ID and must still agree."
+  [t probes]
+  (let [rows (vec (s/entries t))]
+    (doseq [k probes
+            [op f] {'= = 'not= not=}]
+      (testing (str op " " (pr-str k))
+        (is (= (count (filter #(f (second %) k) rows))
+               (alength (s/select-ids t op k))
+               (s/count-matches t op k)))))))
+
+(deftest counts-on-dictionary-codes
+  (doseq [index? [false true]]
+    (let [t (add-all {:type :string :block-size 4 :index? index?}
+                     (mapv vector (range 1 16)
+                           ["a" "b" "c" "d"     ; all distinct: the code is the row
+                            "a" "a" "b" "a"     ; "a" has code 0
+                            "b" "a" "b" "e"     ; "a" has code 1
+                            "x" "y" "x"]))      ; no "a" in this dictionary
+          probes ["a" "b" "d" "e" "x" "q" "absent" "" :a 1 nil]]
+      (is (nil? (:codes (s/string-block t 1))))
+      (is (= [0 0 1 0] (:codes (s/string-block t 5))))
+      (is (= ["b" "a" "e"] (:strings (s/string-block t 9))))
+      (is (= ["x" "y"] (:strings (s/string-block t 13))))
+      (check-counts t probes)
+      ;; Edits turn the distinct block into a coded one and add a new string.
+      (check-counts (s/apply-delta t {[2 "b"] -1 [2 "a"] 1 [6 "a"] -1 [6 "q"] 1 [14 "y"] -1})
+                    probes)
+      (is (= 15 (s/count-matches t nil nil)))
+      (is (nil? (s/count-matches t 'starts-with? "a")))
+      (is (nil? (s/count-matches t '< "b"))))
+    (check-counts (add-all {:type :keyword :block-size 4 :index? index?}
+                           (mapv vector (range 1 14)
+                                 [:a :b :a :c :b :b :b :b :c :a :d :a :e]))
+                  [:a :b :c :d :e :absent "a" nil])
+    ;; A boolean block keeps both codes, even when it holds only false.
+    (check-counts (add-all {:type :boolean :block-size 4 :index? index?}
+                           (mapv vector (range 1 10)
+                                 [true false true true false false false false true]))
+                  [true false nil 1 "true"])
+    (check-counts (add-all {:type :any :block-size 4 :index? index?}
+                           (mapv vector (range 1 13)
+                                 [1 "1" :one [1] {:n 1} #{1} [1] 1 false 0 1.5 "1"]))
+                  [1 "1" :one [1] {:n 1} #{1} false 0 1.5 true 2 :absent nil])
+    ;; Over 256 distinct values in one block: two-byte codes, few rows each.
+    (doseq [[kind value] [[:string #(str "v" %)] [:keyword #(keyword (str "v" %))]]]
+      (let [t (add-all {:type kind :index? index?}
+                       (mapv #(vector % (value (mod % 300))) (range 1 401)))]
+        (is (= 800 (:bytes (s/table-info t))))
+        (check-counts t (map value [0 1 99 100 101 299 300]))))))
 
 (defn- random-generator [seed]
   (let [state (volatile! seed)]
