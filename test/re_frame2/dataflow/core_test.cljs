@@ -147,6 +147,22 @@
     (is (= 1 (count (get-in b [:arrangements :tags]))))
     (is (= {} (:work (d/with a [[:db/add 1 :active true]]))))))
 
+(deftest arrangements-group-rows-by-key
+  (let [edges '[:find ?e ?f :where [?e :tags ?tag] [?f :tags ?tag]]
+        index #(get-in % [:arrangements :tags [1]])
+        grouped #(reduce (fn [m [_ v :as row]] (update m [v] (fnil conj #{}) row))
+                         {} (d/datoms % :tags))
+        a (d/materialise (db) :edges edges)
+        b (d/db-with a [[:db/retract 1 :tags :east] [:db/add 1 :tags :north]
+                        [:db/retract 3 :tags]])
+        rebuilt (d/materialise (d/drop-view b :edges) :edges edges)
+        bare (d/db-with b [[:db/retract 1 :tags] [:db/retract 2 :tags]])]
+    (is (= (grouped a) (index a)))
+    (is (= (grouped b) (index b) (index rebuilt)))
+    (is (= (hash (index b)) (hash (index rebuilt))))
+    (is (nil? (index (d/drop-view b :edges))))
+    (is (= {} (index bare) (index (d/materialise (d/drop-view bare :edges) :edges edges))))))
+
 (deftest constant-before-any-binding-scans-once
   (let [paths (fn [query & inputs]
                 (let [probe (apply d/materialise (db) :probe query inputs)]

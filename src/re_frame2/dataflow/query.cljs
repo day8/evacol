@@ -201,9 +201,18 @@
 
 (defn- alter-index [index k row w]
   (if (pos? w)
-    (update index k (fnil conj #{}) row)
+    (assoc index k (conj (get index k #{}) row))
     (let [remaining (disj (get index k) row)]
       (if (seq remaining) (assoc index k remaining) (dissoc index k)))))
+
+(defn- index-rows [right-key rows]
+  ;; Only the map is transient. A transient bucket would keep its spare
+  ;; slots for as long as a view retains the index.
+  (persistent!
+   (reduce (fn [m row]
+             (let [k (right-key row)]
+               (assoc! m k (conj (get m k #{}) row))))
+           (transient {}) rows)))
 
 (defn arrange
   "Build each required lookup once. Attributes already sorted by E or
@@ -213,8 +222,7 @@
    (reduce (fn [d {:keys [access source cols right-key]}]
              (if (and (= access :arranged) (not (get-in d [:arrangements source cols])))
                (let [index (or (when reuse (reuse source cols))
-                               (reduce #(alter-index %1 (right-key %2) %2 1)
-                                       {} (rows d source)))]
+                               (index-rows right-key (rows d source)))]
                  (assoc-in d [:arrangements source cols] index))
                d))
            db steps)))
