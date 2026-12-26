@@ -9,8 +9,8 @@ then runs the steps and returns the rows that `:find` asks for.
 No planner estimates costs or chooses a join order. The steps keep the
 written order. A few fixed rules decide when the leading clauses can
 be answered a whole column at a time: by a scan over a typed array, by
-intersecting sorted arrays of entity IDs, or by a count that builds no
-row. Those strategies may read the columns in an order other than the
+intersecting sorted arrays of entity IDs, by a count that builds no
+row, or by an aggregate folded from one column. Those strategies may read the columns in an order other than the
 written one, which never changes the result.
 
 The examples use three employees. The schema also declares `:manager`,
@@ -33,10 +33,19 @@ facts at first.
 ## One step for each clause, in the order written { #clause-order }
 
 Compiling a query turns each clause of `:where` into one step and
-keeps the steps in the order of the clauses. `d/q` compiles the query
-on every call. A [materialised view](views.md) compiles it once, with
-the same compiler, and keeps
-[the same steps](differential.md#steps).
+keeps the steps in the order of the clauses. A
+[materialised view](views.md) compiles its query once, with the same
+compiler, and keeps [the same steps](differential.md#steps).
+
+`d/q` remembers the steps of each query vector it has compiled, one
+set of steps for each vector. It reuses them when the next call passes
+the same vector object with inputs equal to the last ones, and a
+database whose schema has not changed since. A query held in a `def`
+and called without inputs is therefore compiled once. A query is
+compiled again when its vector is built anew for the call, when an
+input differs from the previous call's or is a collection, or when it
+reads a view made by `d/materialise`. The steps hold no facts, so
+reusing them never changes a result.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
@@ -95,14 +104,16 @@ and the value, and six access paths.
 | `:entity` | The entity is known and the value is not. | [Finds the ID](storage.md#lookup-by-entity-id) in the EV table and reads the values stored for it. |
 | `:exact` | Both positions are known. | Finds the ID and checks that it has that value. |
 | `:reverse` | The value is known, the entity is not, and the attribute has a [reverse index](indexes.md#reverse-index). | Looks the value up in the reverse index. |
-| `:literal` | The value is known, the entity is not, the attribute has no reverse index, and no variable is bound yet. | Scans the V column once for the value. |
-| `:arranged` | The value is known, the entity is not, the attribute has no reverse index, and some variable is already bound. | Looks the value up in an [arrangement](#arrangements). |
+| `:literal` | The value is a constant, the entity is not known, the attribute has no reverse index, and no earlier clause has bound a variable. | Scans the V column once for the value. |
+| `:arranged` | The value is known, the entity is not, the attribute has no reverse index, and the value is an `:in` input or an earlier clause has bound a variable. | Looks the value up in an [arrangement](#arrangements). |
 
-The last two differ in how often the step can run. When no variable is
-bound, the value must be a constant written in the query and the step
-runs once, so a single scan is enough. When a variable is bound, the
-step can run once for each of many bindings, and an index pays for
-itself. An `:in` input counts as a bound variable.
+The last two differ in how often the step can run. Until a clause
+binds a variable, only the single starting binding reaches the step,
+so a constant is found by one scan. Once a variable is bound, the step
+can run once for each of many bindings, and an index pays for itself.
+A value that arrives as an `:in` input is looked up in an arrangement
+even in the first clause, so that queries which differ only in that
+input can [share the arrangement](re-frame2.md#shared-arrangements).
 
 A [view clause](queries.md#view-clauses), `[(:view :name) …]`, reads
 the rows of a view. It is `:scan` when none of its columns is known
@@ -150,8 +161,8 @@ In `engineers` the department pattern comes first and has a constant
 value, so it is `:literal`. When the salary and name patterns run,
 `?e` is bound, so both are `:entity`. In the third query the
 department pattern comes after `?e` is bound, so both of its positions
-are known. In the fourth, the department arrives as an input, which
-counts as bound, and `:dept` has no reverse index. In the last,
+are known. In the fourth, the department arrives as an input and
+`:dept` has no reverse index, so the step uses an arrangement. In the last,
 `:manager` is a reference, and every reference has a reverse index.
 
 A view uses a step's access path when it is built, and afterwards only
@@ -249,6 +260,7 @@ clauses that remain and on `:find`.
 | One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](#counts-for-each-value), fused with the test where it can be. |
 | The membership tests are followed by one pattern that reaches the tested entity through a single-valued reference. `:find` only counts the referring entity. | [Set sizes in the reference's reverse index](#counts-through-a-reference). |
 | `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](#late-materialisation). |
+| `:find` holds only aggregates of one value. The membership tests, if any, are followed by the one pattern that binds that value from a numeric column. | A [column aggregate](#column-aggregates). |
 | Anything else. | ID intersection over the leading membership tests. Each surviving ID starts one binding, and the remaining steps run step by step. With no leading membership test, the whole query runs step by step. |
 
 The strategy never changes the result. It changes which columns are
@@ -452,15 +464,15 @@ in the same loop. It produces a number. No array of IDs is written
 and no row is built on the way. Combining the two operations in one
 pass is called **operator fusion**.
 
-`d/q` fuses a count in three cases. Each is built on one membership
-test that compares an `:int` attribute with a number, which the table
-calls the integer test.
+`d/q` fuses a count in three cases. The second and third are built on
+an **integer test**, a membership test that compares an `:int`
+attribute with a number.
 
 | `:where` holds | `:find` holds | What the pass does |
 | --- | --- | --- |
-| The integer test alone, on a single-valued attribute | `(count ?e)` | Counts the matching values in the V column. The E column is not read. |
-| The integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
-| The integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the code at that position. |
+| One membership test on a single-valued attribute: a number column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
+| An integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
+| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the code at that position. |
 
 The second and third cases read two tables by position. That is valid
 only when the two tables line up: they have the same blocks, and each
@@ -618,8 +630,8 @@ attribute. A view of this shape
 
 **Limits.** With membership tests added, the query has to find the
 entities that pass first, in a fused count when it can be. A join, a
-second grouping variable, a `sum` or another `:with` variable needs
-the individual bindings.
+second grouping variable, a `sum` for each value or another `:with`
+variable needs the individual bindings.
 
 ### Counts through a single-valued reference { #counts-through-a-reference }
 
@@ -653,6 +665,53 @@ query lists the referring entities and counts the distinct ones. It
 does the same when a further clause tests the referring entity, when
 `:with` names another variable, or when `:find` asks for anything
 besides the count.
+
+## An aggregate of one numeric column is folded from the column { #column-aggregates }
+
+A query that aggregates one value and has no grouping variable is
+answered by one pass over that value's column. No binding is built.
+The pass keeps a row count, an [exact total](aggregates.md#numeric-behaviour),
+a minimum and a maximum, and the single result row is made from them
+at the end.
+
+The pass is used when all of these hold.
+
+* Every `:find` term is `sum`, `avg`, `min` or `max` of the value, or
+  a `count`.
+* The value is bound by one pattern on an `:int`, `:long` or `:double`
+  attribute, and no other clause uses it. That pattern is the last
+  clause, and any clause before it is a membership test on the same
+  entity.
+* The [counting basis](aggregates.md#basis) holds both the entity and
+  the value, as it does with `:with ?e`. Each stored
+  `[entity value]` pair is then one row of the basis. `min` and `max`
+  are folded without the entity in the basis as well, because a
+  repeated value does not change them.
+
+With no membership test, the pass reads the whole V column. With
+membership tests, `d/q` [intersects their IDs](#id-intersection) and
+reads the value of each surviving ID.
+
+For example, the first query below totals every salary and finds the
+largest. The second averages the salaries of the engineers.
+
+```clojure
+(d/q '[:find (sum ?pay) (max ?pay) :with ?e :where [?e :salary ?pay]]
+     staff)
+;; => #{[320000 120000]}
+
+(d/q '[:find (avg ?pay)
+       :with ?e
+       :where [?e :dept :engineering] [?e :salary ?pay]]
+     staff)
+;; => #{[107500]}
+```
+
+**Limits.** A query with a grouping variable runs step by step, and so
+does `count-distinct`. A `sum`, an `avg` or a `count` whose basis
+lacks the entity is over the distinct values and runs step by step. So
+does an aggregate of a `:ref` or a non-numeric attribute, and one of a
+many-valued attribute that follows a membership test.
 
 ## The direction of a join decides its cost { #joins }
 

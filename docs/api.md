@@ -150,8 +150,10 @@ Evaluates `query` against `db` and returns a set of rows. Each row is a
 vector with one element for each entry of `:find`. `inputs` supplies
 one value for each variable that follows `$` in `:in`, in order.
 
-Nothing is kept between calls. Throws when the query has a section or
-a clause form that
+No result is kept between calls. Only the compiled steps of a query
+vector are remembered, as
+[How a query runs](execution.md#clause-order) describes. Throws when
+the query has a section or a clause form that
 [the language omits](queries.md#limits).
 
 The language is defined in [Datalog queries](queries.md#query-shape)
@@ -358,7 +360,9 @@ elements that pass the same comparison. Throws when `values` is not an
 `Int32Array`, `op` is not one of the six symbols or `k` is not a
 number.
 
-Both functions are what a query's scans call. They work whether or not
-the module is loaded, and an application has no need to call them.
+Both functions work whether or not the module is loaded. A query's
+scans run the same loops through two internal functions,
+`simd/counter` and `simd/selector`, which resolve the comparison once
+for a whole column. An application has no need to call any of them.
 
 Explained in [WebAssembly SIMD](simd.md#enabling).

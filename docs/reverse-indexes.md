@@ -3,13 +3,14 @@
 In this run a [reverse index](indexes.md#reverse-index) made
 exact-value lookups and counts quicker, and the gain grew with the
 size of the table. With one million employees, **counting one team's
-members** took 5.3 ms without an index and 0.069 ms with one. The
-index gave no help to a query that returns thousands of IDs or to one
-that tests a range. **Returning the same 62,500 IDs** took 43.6 ms
-without the index and 56.2 ms with it. The index also added load
-time, memory and time on each edit. At one million employees, the
-index on team took the load from 3026.7 ms to 4593.1 ms, retained
-89.86 MiB more heap and took an edit from 21.1 µs to 57.8 µs.
+members** took 1.375 ms without an index and 0.004 ms with one. The
+index gave little to a query that returns thousands of IDs and nothing
+to one that tests a range. **Returning the same 62,500 IDs** took
+29 ms without the index and 23.5 ms with it, and the pages of the two
+settings overlapped. The index also added load time, memory and time
+on each edit. At one million employees, the index on team took the
+load from 660.9 ms to 1204.4 ms, retained 78.41 MiB more heap and
+took an edit from 8.6 µs to 9.4 µs.
 [When a reverse index is worth adding](indexes.md#when-to-add) gives
 the rule that follows from these figures.
 
@@ -28,16 +29,16 @@ fresh `d/q` call.
 
 An exact match on a string that one employee has was quicker with the
 reverse index at every size. Without the index the time grew with the
-table. With it, every lookup took under a tenth of a millisecond. At
-one million employees the lookup took 3.9 ms without the index and
-0.091 ms with it.
+table. With it, every lookup took about 0.003 ms. At one million
+employees the lookup took 3 ms without the index and 0.003 ms with
+it.
 
 | Employees | Find one ID (ms) | Absent path (ms) | Approx. hits to break even |
 | ---: | ---: | ---: | ---: |
-| 1,000 | 0.131 → 0.078 | 0.084 → 0.042 | 40 |
-| 10,000 | 0.206 → 0.094 | 0.106 → 0.05 | 130 |
-| 100,000 | 0.45 → 0.056 | 0.363 → 0.042 | 600 |
-| 1,000,000 | 3.9 → 0.091 | 3.8 → 0.055 | 730 |
+| 1,000 | 0.013 → 0.003 | 0.01 → 0.003 | 180 |
+| 10,000 | 0.035 → 0.003 | 0.023 → 0.002 | 290 |
+| 100,000 | 0.175 → 0.003 | 0.138 → 0.002 | 440 |
+| 1,000,000 | 3 → 0.003 | 2.55 → 0.002 | 420 |
 
 Each employee has a string such as `"profile/7000"`. The strings happen
 to be distinct. The schema doesn't declare a uniqueness constraint.
@@ -46,17 +47,17 @@ match because another employee could have the same path. The final
 column estimates the number of successful lookups that would recover
 the extra load time, assuming no edits.
 
-A 3.9 ms scan may be fine for a screen that opens once. At one million
-employees the index saves about 3.81 ms on each hit, but adds 2.77 seconds
-to loading and retains about 161 MiB of extra JavaScript heap.
+A 3 ms scan may be fine for a screen that opens once. At one million
+employees the index saves about 3 ms on each hit, but adds 1.25 seconds
+to loading and retains about 54 MiB of extra JavaScript heap.
 
 ## Counting a team or listing its members { #counting-a-team-or-listing-its-members }
 
-With the reverse index, a count of one team and a count of all 16 teams
-each took under a tenth of a millisecond at every size. Without it,
-both counts grew with the table, to 5.3 ms and 8.6 ms at one million
-employees. Returning one team's IDs gained nothing from the index. At
-one million employees it took 43.6 ms without the index and 56.2 ms
+With the reverse index, a count of one team took about 0.004 ms and a
+count of all 16 teams about 0.012 ms, at every size. Without it, both
+counts grew with the table, to 1.375 ms and 5.3 ms at one million
+employees. Returning one team's IDs gained little from the index. At
+one million employees it took 29 ms without the index and 23.5 ms
 with it.
 
 The three queries are a count of one team, the IDs of the same team and
@@ -70,38 +71,39 @@ a count of the members of each of the 16 teams.
 
 | Employees | Return one team's IDs (ms) | Count one team (ms) | Count all 16 teams (ms) |
 | ---: | ---: | ---: | ---: |
-| 1,000 | 0.188 → 0.138 | 0.072 → 0.056 | 0.097 → 0.097 |
-| 10,000 | 0.675 → 0.7 | 0.169 → 0.078 | 0.225 → 0.08 |
-| 100,000 | 3.1 → 3 | 0.625 → 0.069 | 0.975 → 0.081 |
-| 1,000,000 | 43.6 → 56.2 | 5.3 → 0.069 | 8.6 → 0.091 |
+| 1,000 | 0.033 → 0.028 | 0.005 → 0.003 | 0.019 → 0.013 |
+| 10,000 | 0.156 → 0.144 | 0.015 → 0.003 | 0.059 → 0.012 |
+| 100,000 | 1.55 → 1.6 | 0.128 → 0.004 | 0.488 → 0.011 |
+| 1,000,000 | 29 → 23.5 | 1.375 → 0.004 | 5.3 → 0.012 |
 
 With the index, both counts use a
 [count shortcut](execution.md#count-shortcuts). They read the sizes of
 existing sets, one for a single team and 16 for the grouped count.
-Without it, the grouped count counts the codes inside each block. The
-count of one team scans the codes for the matching IDs and counts
-them.
+Without it, both counts are taken from the codes inside each block.
+The grouped count tallies every code, and the count of one team counts
+the rows that hold that team's code.
 
-The ID query has to build a set of one-element rows either way.
-In each of the three runs at one million employees, returning IDs from
-the indexed set took longer than scanning the compact column and
-returning the matching IDs. Timings include constructing the result
-and exclude rendering the list in the browser.
+The ID query has to build a set of one-element rows either way, and
+that work is most of its time. At one million employees the three
+pages without the index took 22.4, 29 and 30 ms, and the three with it
+took 23.3, 23.5 and 25 ms. At 100,000 employees the medians were
+1.55 ms and 1.6 ms. Timings include constructing the result and
+exclude rendering the list in the browser.
 
 ## Exact salaries and salary ranges { #exact-salaries-and-salary-ranges }
 
 A reverse index serves [exact values only](indexes.md#exact-values-only).
-An exact salary lookup at one million employees took 15.4 ms without
-the index and 0.072 ms with it. Both range queries scan the same
+An exact salary lookup at one million employees took 5.25 ms without
+the index and 0.007 ms with it. Both range queries scan the same
 integer column with either setting, so the index gives them nothing to
 use.
 
 | Employees | Exact salary, return IDs (ms) | Range, return IDs (ms) | Range, count only (ms) |
 | ---: | ---: | ---: | ---: |
-| 1,000 | 0.131 → 0.069 | 0.275 → 0.275 | 0.109 → 0.106 |
-| 10,000 | 0.325 → 0.059 | 1.45 → 1.3 | 0.313 → 0.213 |
-| 100,000 | 2 → 0.063 | 13.1 → 11.6 | 2.05 → 1.4 |
-| 1,000,000 | 15.4 → 0.072 | 148.7 → 135.7 | 17.9 → 9.9 |
+| 1,000 | 0.015 → 0.003 | 0.066 → 0.052 | 0.005 → 0.005 |
+| 10,000 | 0.061 → 0.003 | 0.525 → 0.488 | 0.013 → 0.013 |
+| 100,000 | 0.438 → 0.002 | 5.3 → 5.1 | 0.1 → 0.094 |
+| 1,000,000 | 5.25 → 0.007 | 68.9 → 58.6 | 1 → 0.85 |
 
 The integer salary repeats every 100,000 employees. The exact query
 returns one ID at the first three sizes and ten at one million.
@@ -109,33 +111,36 @@ The range is `salary >= 140000`. At one million employees, 200,000
 qualify.
 
 Only equality uses the [reverse index](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs).
-The map has no ordering by salary. In a separate check at one million
-employees, I reused one Chromium page for six loads (on, off, off, on,
-on, off). The median range count took 14.5 ms off and 13.7 ms on.
-The gap shrank from 8 ms to 0.8 ms. I wouldn't use the fresh-page
-difference as a reason to index a range query.
+The map has no ordering by salary, and both settings run the same
+scan. The range columns still differ a little between fresh pages. At
+one million employees the count took 1 ms off and 0.85 ms on. In a
+separate check at that size, I reused one Chromium page for six loads
+(on, off, off, on, on, off) and ran it three times. The range count
+took between 0.8 and 1.3 ms with the index off and between 0.825 and
+1.2 ms with it on. I wouldn't use the fresh-page difference as a
+reason to index a range query.
 
 ## Load time, memory and writes { #load-time-memory-and-writes }
 
 The reverse index made every load longer, retained extra heap and added
 time to each edit of the indexed attribute. For example, at one million
-employees the index on the profile path took the load from 2615.5 ms to
-5387.8 ms and retained 160.53 MiB more.
+employees the index on the profile path took the load from 870 ms to
+2116.7 ms and retained 53.72 MiB more.
 
 | Attribute | Employees | Load (ms) | Extra heap (MiB) | Edit (µs) |
 | --- | ---: | ---: | ---: | ---: |
-| Profile | 1,000 | 4.7 → 6.8 | 0.16 | 19.5 → 20.3 |
-| Profile | 10,000 | 28.4 → 42.8 | 1.22 | 24.2 → 28.9 |
-| Profile | 100,000 | 241.2 → 477.6 | 13.21 | 36.7 → 44.5 |
-| Profile | 1,000,000 | 2615.5 → 5387.8 | 160.53 | 42.2 → 46.9 |
-| Team | 1,000 | 3.8 → 7.2 | 0.10 | 17.6 → 25.8 |
-| Team | 10,000 | 25.9 → 39.5 | 0.16 | 16.8 → 23.8 |
-| Team | 100,000 | 213 → 369.8 | 3.45 | 18 → 25.8 |
-| Team | 1,000,000 | 3026.7 → 4593.1 | 89.86 | 21.1 → 57.8 |
-| Salary | 1,000 | 4.1 → 6.4 | 0.20 | 16.4 → 21.1 |
-| Salary | 10,000 | 22.3 → 39.1 | 1.37 | 20.3 → 28.1 |
-| Salary | 100,000 | 210.4 → 354.8 | 12.99 | 23.4 → 30.5 |
-| Salary | 1,000,000 | 2339.2 → 4091.5 | 45.44 | 22.7 → 28.1 |
+| Profile | 1,000 | 1.3 → 3 | 0.05 | 7.6 → 9.4 |
+| Profile | 10,000 | 9 → 18.4 | 0.27 | 7.4 → 10.2 |
+| Profile | 100,000 | 90.6 → 166.9 | 3.28 | 15.2 → 18.7 |
+| Profile | 1,000,000 | 870 → 2116.7 | 53.72 | 15.2 → 19.5 |
+| Team | 1,000 | 1.3 → 2.2 | 0.09 | 6.6 → 8 |
+| Team | 10,000 | 9.2 → 14.5 | 0.18 | 6.8 → 8 |
+| Team | 100,000 | 74 → 135.4 | 3.06 | 8 → 9.8 |
+| Team | 1,000,000 | 660.9 → 1204.4 | 78.41 | 8.6 → 9.4 |
+| Salary | 1,000 | 1.1 → 1.9 | 0.09 | 7.2 → 8.6 |
+| Salary | 10,000 | 8.8 → 15.7 | 0.41 | 7.6 → 9.2 |
+| Salary | 100,000 | 64.1 → 113.7 | 3.07 | 8.4 → 10.5 |
+| Salary | 1,000,000 | 739.7 → 1062.7 | 34.02 | 8.2 → 9 |
 
 Each row measures a separate database with a single attribute per entity.
 The heap column gives the extra memory retained with the index on.
@@ -146,6 +151,15 @@ The columns' typed arrays have identical sizes in each pair. The extra
 heap is the difference between two estimates of retained JavaScript heap,
 including the index's maps and sets. It excludes typed-array backing
 storage, peak construction memory and browser process overhead.
+
+The extra heap follows the number of entities that share a value. The
+entry for a value that one entity has
+[holds that entity's ID and no set](indexes.md#maintenance). The
+profile paths are all distinct, so their index retains between 34 and
+56 bytes for each employee. A salary has one holder up to 100,000
+employees and ten at one million, where its index grows from 3.07 MiB
+to 34.02 MiB. Each of the 16 teams has one set, which holds a
+sixteenth of the employees.
 
 ## The break-even estimate { #does-the-index-pay-for-itself }
 
@@ -160,12 +174,12 @@ extra work = extra load time + number of edits × extra time per edit
 reads to break even = extra work / read saving per call
 ```
 
-For one million employees, counting one team saves about 5.23 ms.
-The extra load takes 1,566 ms, so it takes about **300 counts** to
+For one million employees, counting one team saves about 1.37 ms.
+The extra load takes 544 ms, so it takes about **400 counts** to
 recover that time. If 10,000 people change teams, the measured extra
-36.7 µs per edit adds about 367 ms. The estimate rises to **370 counts**.
-For a screen that only lists the members, this run shows no read saving
-to recover the cost.
+0.8 µs per edit adds about 8 ms, which leaves the estimate at about
+400 counts. For a screen that only lists the members, this run shows
+no dependable read saving to recover the cost.
 
 These estimates assume the measured mix of values and a steady cost per
 call. They are rough guides. For a screen that reads the same query on
@@ -189,10 +203,10 @@ to `out/indexes/pages.csv`.
 
 [Workloads and answer checks](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes.cljs) ·
 [Chromium runner](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/bench-indexes.mjs) ·
-[Recorded page medians](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes-2026-12-25.csv)
+[Recorded page medians](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes-2026-12-27.csv)
 
-* **Environment.** 25 December 2026, Windows, Intel Core Ultra 9 275HX,
-  headless Chromium 147.0.7727.15 and the [acdb429 engine](https://github.com/day8/re-frame2-dataflow/tree/acdb429)
+* **Environment.** 27 December 2026, Windows, Intel Core Ultra 9 275HX,
+  headless Chromium 147.0.7727.15 and the [b9b46f8 engine](https://github.com/day8/re-frame2-dataflow/tree/b9b46f8)
   compiled with advanced optimisation. Optional WebAssembly SIMD was off.
 * **Design.** Three pairs of fresh pages per attribute and size, 72 pages
   overall. The order was off/on, on/off, off/on. Each pair used identical

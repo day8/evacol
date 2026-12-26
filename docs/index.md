@@ -26,9 +26,9 @@ Datalog views.
   differential dataflow, materialised views update as the underlying
   facts change. Multiple re-frame2 subscriptions can share a view until
   the last subscriber disappears.
-* **Small implementation and bundle.** Approximately 3,000 lines of
+* **Small implementation and bundle.** Approximately 3,400 lines of
   ClojureScript. Adding Dataflow to our sample application costs just
-  22.5 KiB of gzipped JavaScript, or 24.4 KiB with live queries.
+  20.9 KiB of gzipped JavaScript, or 24.3 KiB with live queries.
 
 ## How does Dataflow relate to re-frame2?
 
