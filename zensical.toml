@@ -8,35 +8,45 @@ site_dir = "out/site"
 extra_css = ["stylesheets/dataflow.css"]
 nav = [
   { "Home" = "index.md" },
-  { "EAV and Datalog" = "eav.md" },
-  { "About indexes" = "about-indexes.md" },
-  { "EV per A" = "storage.md" },
-  { "EA and pulls" = "ea.md" },
-  { "Reverse indexes" = "indexes.md" },
-  { "WebAssembly SIMD" = "simd.md" },
-  { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
-  { "How novel is EV per A?" = "novel.md" },
-  { "Differential dataflow" = [
-    { "How a view stays current" = "views.md" },
+  { "Install and run" = "start.md" },
+  { "The database" = [
+    { "EAV and Datalog" = "eav.md" },
+    { "Database values" = "values.md" },
+    { "Pull" = "pull.md" },
+    { "Datalog queries" = "queries.md" },
+    { "Aggregates" = "aggregates.md" },
+  ] },
+  { "Storage and query execution" = [
+    { "Indexes in an EAV database" = "about-indexes.md" },
+    { "EV per A" = "storage.md" },
+    { "Blocks" = "blocks.md" },
+    { "The entity directory" = "ea.md" },
+    { "Reverse indexes" = "indexes.md" },
+    { "How a query runs" = "execution.md" },
+    { "WebAssembly SIMD" = "simd.md" },
+    { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
+    { "How novel is EV per A?" = "novel.md" },
+  ] },
+  { "Views" = [
+    { "Materialised views" = "views.md" },
+    { "How a view is maintained" = "differential.md" },
+    { "Derived attributes" = "derive.md" },
+    { "Transitive closure" = "recursion.md" },
     { "Browser playground" = "playground.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
   { "re-frame2 (optional)" = [
-    { "Shared subscriptions" = "re-frame2.md" },
+    { "Live queries" = "re-frame2.md" },
   ] },
   { "Performance" = [
-    { "When a view pays off" = "performance.md" },
-    { "Dataflow vs DataScript" = "datascript-benchmarks.md" },
-    { "Index benchmarks" = "reverse-indexes.md" },
-    { "Costs and bundle size" = "measurements.md" },
+    { "DataScript benchmarks" = "datascript-benchmarks.md" },
+    { "Reverse index benchmarks" = "reverse-indexes.md" },
+    { "Measured costs" = "measurements.md" },
   ] },
-  { "Guides and reference" = [
-    { "Setup and API guide" = "start.md" },
-    { "Values and transactions" = "values.md" },
-    { "Datalog queries" = "queries.md" },
-    { "Aggregates" = "aggregates.md" },
-    { "Graph queries" = "recursion.md" },
-    { "Coming from DataScript" = "datascript.md" },
+  { "Reference" = [
+    { "API reference" = "api.md" },
+    { "Differences from DataScript" = "datascript.md" },
+    { "How Dataflow is tested" = "testing.md" },
   ] },
 ]
 

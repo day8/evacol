@@ -25,7 +25,7 @@
   <!-- The two columns share a position within a block. The dashed row is computed. -->
   <circle cx="46" cy="41" r="16" fill="#193550"/>
   <text x="46" y="47" class="step">1</text>
-  <text x="74" y="49" class="title">What does Bob earn?</text>
+  <text x="74" y="49" class="title">Lookup by ID: Bob’s salary</text>
   <text x="930" y="47" text-anchor="end" class="note">Both blocks have consecutive IDs starting at 101.</text>
 
   <rect x="337" y="76" width="148" height="225" rx="10" fill="#e1f5ed"/>
@@ -63,8 +63,8 @@
   <path d="M30 325H930" class="rule"/>
   <circle cx="46" cy="364" r="16" fill="#193550"/>
   <text x="46" y="370" class="step">2</text>
-  <text x="74" y="372" class="title">Who works in Sydney?</text>
-  <text x="930" y="370" text-anchor="end" class="note">Now add a string attribute, <tspan class="code key">:office</tspan>, for the same people.</text>
+  <text x="74" y="372" class="title">Scan by value: the Sydney office</text>
+  <text x="930" y="370" text-anchor="end" class="note">A string attribute, <tspan class="code key">:office</tspan>, for the same people.</text>
 
   <text x="30" y="422" class="caption">Dictionary · two strings</text>
   <text x="440" y="422" class="caption centre">V · one-byte codes</text>

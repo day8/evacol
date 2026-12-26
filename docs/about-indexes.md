@@ -4,52 +4,90 @@ hide:
   - path
 ---
 
-# About indexes
+# Indexes: several sorted copies, or one table per attribute
 
-**What does Bob earn?** Turn the question around. **Who earns $95,000?**
+An **index** is data ordered so that a lookup goes straight from what
+is known to what is wanted, without reading everything else.
 
-Both questions lead to the same fact, `[102 :salary 95000]`. In the
-first case we start with Bob's ID, `102`. In the second we start with
-the amount, `95000`. How do we find the fact quickly from either end?
+In an EAV database, what is known is part of a fact. The pattern
+`[102 :salary ?pay]` supplies an entity and an attribute and asks for
+the value. `[?e :salary 95000]` supplies the attribute and the value
+and asks for the entity. Both match the same fact,
+`[102 :salary 95000]`, from opposite ends. The indexes a database
+keeps decide which of those lookups are quick.
 
-A common approach in EAV databases is to keep several **covering
-indexes**, each ordering the facts differently. Dataflow relies mainly
-on **one EV table per attribute**. It uses compact columns and vectorised
-scans to answer many questions from that one layout.
+Most EAV databases keep several **covering indexes**, each holding
+all the facts in a different sorted order. Dataflow keeps **one EV
+table per attribute** and makes it cheap to scan, with two smaller
+structures for the lookups a scan serves badly.
 
-## Covering indexes
+## An index is judged by its key, its entry and its upkeep { #what-an-index-gives-you }
 
-An **index** helps you find data using something you already know.
-Imagine a salary index that says “$95,000 → row 17”. You still have
-to read row 17 to learn the employee's ID.
+An index has a **key**, the part a lookup supplies, and an **entry**,
+the part it returns. Three properties decide how useful it is.
 
-Now store “$95,000 → employee 102” instead. The entry gives you the
-ID directly. This is a [covering index](https://www.sqlite.org/queryplanner.html#covering_indexes)
-for that query because it contains both the search key and the answer.
-Ask for the employee's name too and you need another fact.
+* **Where a lookup can start.** An index keyed by salary helps when a
+  salary is known. It does nothing for a question that starts from an
+  employee's ID.
+* **Whether the entry is the answer.** An entry can simply point to
+  the place where the answer is stored, which costs a second read. A
+  [covering index](https://www.sqlite.org/queryplanner.html#covering_indexes)
+  contains the answer itself.
+* **What it costs to keep.** An index is extra data. It takes memory,
+  and an edit has to update every index that contains the changed
+  fact.
 
-### Why keep facts in several orders?
+For example, a salary index could hold “$95,000 → row 17”. Learning
+the employee's ID then takes a second read, of row 17. An index that
+holds “$95,000 → employee 102” gives the ID directly. It covers the
+question “who earns $95,000?” It does not cover the employee's name,
+which is another fact.
 
-Take the names and salaries of three employees. An **EAV** index
-sorts these six facts first by entity, then by attribute, then by
-value. Change the order of the letters and you change which facts
-sit together.
+## A covering index is a sorted copy of every fact { #covering-indexes }
 
-Choose a question. The table shows the same six facts in the order
-that helps answer it. **Bold** marks the search key.
+The conventional design sorts the complete set of facts and keeps the
+sorted copy as an index. Every entry is a whole fact, so the index
+covers whatever it finds. What remains to choose is the order, and an
+index is named after it. **EAV** sorts by entity, then by attribute,
+then by value.
+
+### A sorted index is quick only from its leading parts { #why-keep-facts-in-several-orders }
+
+A sorted index answers a lookup quickly only when the lookup supplies
+the leading parts of its order. In EAV, all the facts about one entity
+sit together. A lookup that supplies the entity goes straight to them.
+One that supplies the entity and the attribute arrives at a single
+value. One that supplies only a value gets no help from EAV, because
+value is the last thing it sorts by. The matching facts could be
+anywhere.
+
+A fact has three parts, so there are six possible orders, and no
+single one puts every useful combination first. A database that wants
+several kinds of lookup to be quick keeps the same facts in several
+orders. Three of them cover the common cases.
+
+| Index | Sorted by | Quick when the lookup supplies | For example |
+| --- | --- | --- | --- |
+| EAV | Entity, attribute, value | The entity, with or without the attribute | Everything about Bob |
+| AEV | Attribute, entity, value | The attribute, with or without the entity | Every salary |
+| AVE | Attribute, value, entity | The attribute and a value, or a range of values | Who earns $95,000? |
+
+For example, the six facts below are the names and salaries of three
+employees. Each choice shows them in one index order. **Bold** marks
+the parts that the lookup supplies.
 
 <div id="index-orders" markdown="1">
 
 <fieldset>
-  <legend>Which facts do you need?</legend>
-  <label><input type="radio" name="order" value="eav" checked> Bob's record</label>
-  <label><input type="radio" name="order" value="aev"> All salaries</label>
-  <label><input type="radio" name="order" value="ave"> Who earns $95,000?</label>
+  <legend>Sort the six facts as</legend>
+  <label><input type="radio" name="order" value="eav" checked> EAV, for everything about Bob</label>
+  <label><input type="radio" name="order" value="aev"> AEV, for all salaries</label>
+  <label><input type="radio" name="order" value="ave"> AVE, for who earns $95,000</label>
 </fieldset>
 
 <div class="df-eav" markdown="1">
 
-**EAV** groups facts by entity. Start at ID `102` and read until the ID changes.
+**EAV** keeps each entity's facts together. Bob's facts are the run that begins at ID `102` and ends where the ID changes.
 
 | Entity | Attribute | Value |
 | --- | --- | --- |
@@ -64,7 +102,7 @@ that helps answer it. **Bold** marks the search key.
 
 <div class="df-aev" markdown="1">
 
-**AEV** groups facts by attribute. Read the `:salary` entries in employee ID order.
+**AEV** keeps each attribute's facts together, in entity order. The salaries are the run that begins at `:salary` and ends where the attribute changes.
 
 | Attribute | Entity | Value |
 | --- | --- | --- |
@@ -79,7 +117,7 @@ that helps answer it. **Bold** marks the search key.
 
 <div class="df-ave" markdown="1">
 
-**AVE** orders each attribute by value. Look up `:salary` and `95000` together to get ID `102`.
+**AVE** orders each attribute's facts by value. A search for `:salary` and `95000` together arrives at ID `102`.
 
 | Attribute | Value | Entity |
 | --- | --- | --- |
@@ -94,13 +132,21 @@ that helps answer it. **Bold** marks the search key.
 
 </div>
 
-The order matters even when two indexes contain exactly the same facts.
-In AEV, finding `:salary` is easy, but `95000` could be anywhere among
-the salaries. In AVE the salary amounts themselves are in order.
+AEV and AVE hold exactly the same facts and both begin with the
+attribute, yet they serve different lookups. In AEV, finding
+`:salary` is easy, but `95000` could be anywhere among the salaries.
+In AVE the amounts themselves are in order.
 
-### How a Datalog query uses them
+### A query turns each pattern into one index lookup { #how-a-query-uses-them }
 
-Suppose we want the **name** of everyone earning $95,000.
+A query engine turns each pattern in `:where` into one index lookup.
+It chooses the index whose leading parts are the ones the pattern
+supplies. A variable bound by an earlier pattern counts as supplied
+in a later one, so the value found by one lookup becomes the key for
+the next. That hand-over is how a join is carried out.
+
+For example, the query below asks for the name of everyone earning
+$95,000.
 
 ```edn
 [:find ?name
@@ -108,16 +154,19 @@ Suppose we want the **name** of everyone earning $95,000.
         [?e :name ?name]]
 ```
 
-1. The first pattern supplies an attribute and value. An AVE lookup
+1. The first pattern supplies an attribute and a value. An AVE lookup
    returns `102`, binding `?e` to Bob's ID.
-2. The second pattern is now `[102 :name ?name]`. An EAV lookup using
+2. The second pattern is now `[102 :name ?name]`. An EAV lookup with
    `102` and `:name` returns `"Bob"`.
 
-Each lookup supplies the missing part of its pattern. Passing the ID
-from one to the other performs the join. The answer is `#{["Bob"]}`.
+The answer is `#{["Bob"]}`.
 
-Each additional order takes space. When Bob gets a raise, every index
-containing his salary has to reflect the new amount.
+### Each extra order costs memory and work on every edit { #what-the-extra-orders-cost }
+
+Each additional order takes space, and each has to be kept current.
+When Bob gets a raise, every index containing his salary has to
+reflect the new amount. So a database chooses which orders to keep,
+and for which attributes.
 
 [DataScript](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core#datoms)
 keeps EAVT and AEVT for every fact. Its AVET covers references, unique
@@ -131,79 +180,100 @@ VAET for references. Datalog itself doesn't prescribe a set of indexes.
 `T` identifies the transaction that asserted a fact. If Bob's name and
 salary arrived together, they share a transaction ID. A later raise
 gives his new salary a new transaction ID. His name keeps its original
-one. That lets you ask which current facts came from the same update.
+one. That shows which current facts came from the same update.
 DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
 
 Dataflow stores the current facts in each database value. The EV tables
-carry no transaction IDs. To see what changed in an edit, inspect
-`d/with`. For undo, keep the earlier database value.
+carry no transaction IDs. The [report](values.md#transaction-report)
+from `d/with` lists what a transaction changed, and keeping the
+earlier database value is how an edit is undone.
 
 </details>
 
-## Dataflow's indexes
+## Dataflow stores each fact once and scans a column { #dataflows-indexes }
 
-Dataflow has three ways to look up stored facts. The EV tables hold
-every fact, the EA directory records which fields exist, and reverse
-indexes cover selected attributes. Queries can also build temporary
-indexes for joins.
+Dataflow makes a different trade. It stores each fact once, in a
+layout that is compact and quick to read in bulk. A lookup that
+follows the layout's order is a direct read. A lookup that goes
+against it becomes a scan of one column. Two smaller structures
+handle the cases where a scan is the wrong tool.
 
-### EV per A
+A pattern in a Dataflow query always names its attribute, so every
+lookup begins by choosing a table. The table below sets the two
+designs side by side.
 
-This is the workhorse. Each attribute (A) is a dictionary key. It
-selects a table with two columns, entity IDs (E) and values (V),
-ordered by ID. That gives us the access pattern of AEV. Here are
-the two columns for `:salary`, turned sideways.
+| The lookup supplies | With covering indexes | In Dataflow |
+| --- | --- | --- |
+| Entity and attribute | Search EAV | Find the ID in the attribute's EV table |
+| Attribute | Read a run of AEV | Read the attribute's EV table |
+| Attribute and an exact value | Search AVE | Scan the V column, or use a reverse index |
+| Attribute and a range of values | Read a run of AVE | Scan the V column |
+| Entity alone | Read a run of EAV | Read the entity directory, then each EV table it names |
 
-```text
-Employee ID   101      102      103
-Salary     120000    95000   105000
-```
+A query can also build an index of its own, an
+[arrangement](execution.md#arrangements), when a join needs one.
 
-Read down the middle to find Bob's salary. To go the other way, scan
-the salary vector for `95000` and read the ID at the matching position.
-Then look up that ID in the `:name` table. The query still returns
-`#{["Bob"]}`.
+### An EV table gives the access of AEV { #ev-per-a }
 
-What makes the scan practical? The paired vectors let Dataflow use
-techniques from modern analytical databases.
+Each attribute (A) selects an [EV table](storage.md#ev-table): two
+columns of equal length, entity IDs (E) and values (V), ordered by ID.
+The same position in both columns describes one fact. Choosing the
+table by attribute and reading it in ID order is what AEV offers.
+There is no second copy sorted by value.
 
-* **Read fewer bytes.** These three salaries occupy 12 bytes in a
-  JavaScript `Int32Array`. Consecutive IDs need only a starting ID.
-* **Compare codes.** When office names repeat, the database can look
-  up a name once in a block's dictionary and scan its integer codes.
-* **Process a block at a time.** A vectorised scan applies a test
-  across a column without building employee records. On longer integer
-  columns, optional WebAssembly SIMD can compare several values in one
-  instruction.
+To go from a value to an entity, Dataflow scans the V column and reads
+the ID at each matching position. A scan looks at every value of the
+attribute, so its cost grows with the table, where the cost of a
+sorted search hardly grows at all. Dataflow accepts that because
+[a scan of a typed column is cheap](execution.md#vectorised-scans).
 
-### EA and pulls
+For example, the `:salary` table of the six facts holds the IDs
+`101 102 103` beside the salaries `120000 95000 105000`. Bob's salary
+is found by searching the IDs for `102`. “Who earns $95,000?” is
+answered by scanning the salaries and reading the ID at the matching
+position.
 
-To display Bob's whole record, the **entity directory** tells `d/pull`
-which attributes belong to `102`. In our six-fact example it holds
-`#{:name :salary}`. The values come from the two EV tables.
+### The entity directory does the job of EAV for a pull { #entity-directory }
 
-A pull is optional. The Datalog query above already returns the name.
-Its patterns specify the attributes, so it skips the individual
-directory entries. Some counts can use a summary of how many entities
-have each combination of attributes.
+The EV tables are reached by attribute. Given only an entity ID, they
+can't say which tables hold something for it without asking each one.
+The [entity directory](ea.md#entity-directory) maps every ID to the
+set of attributes that entity has, and holds no values.
+[`d/pull`](pull.md#pull) reads that entry, then fetches each value
+from its EV table.
 
-### Reverse indexes
+For example, the entry for `102` in the six facts is
+`#{:name :salary}`. A pull of everything about Bob reads those two
+tables and no others.
 
-If we ask about exact salaries repeatedly, we can add a reverse index
-on `:salary`. It maps `95000` to the set of IDs `#{102}`, saving the
-scan. This gives us an AVE-style equality lookup. The map doesn't keep
-salaries in order, so a range such as `>= 100000` still uses the column.
+### A reverse index gives the exact-match half of AVE { #reverse-index }
 
-Start with the scan for ordinary attributes. Add `:index? true` where
-repeated equality lookups justify the extra memory and work on edits.
-References and unique attributes get a reverse index automatically.
+A [reverse index](indexes.md#reverse-index) belongs to one attribute.
+It maps each distinct value to the set of entity IDs that have it, so
+an exact match needs no scan. It is a map, not a sorted list, so a
+range such as `>= 100000` still scans the column. References and
+unique attributes have one automatically, and any other attribute has
+one when its schema entry says `:index? true`.
 
-## What changes when Bob gets a raise?
+For example, a reverse index on `:salary` maps `95000` to `#{102}`.
+“Who earns $95,000?” becomes one lookup.
 
-Suppose Bob now earns $105,000, the same as Nora.
+## An edit updates every structure that holds the fact { #what-an-edit-costs }
+
+An edit has to update every structure that contains the changed fact.
+With covering indexes, that is every order the fact appears in. In
+Dataflow it is one block of one EV table, plus the reverse index if
+the attribute has one. The entity directory changes only when an
+entity gains or loses an attribute.
+
+For example, suppose Bob gets a raise to $105,000, the same as Nora.
+A database with all three covering orders removes
+`[102 :salary 95000]` from EAV, AEV and AVE and inserts
+`[102 :salary 105000]` at its sorted position in each. Dataflow does
+the following.
 
 | Structure | Work for this edit |
 | --- | --- |
-| EV per A | Replace the amount beside ID `102` in the salary block. The names stay untouched. |
-| EA directory | None. Bob still has the same attributes. |
-| Reverse index on salary, if enabled | Remove the entry for `95000` and add Bob to Nora's set, giving `105000 → #{102 103}`. |
+| EV table for `:salary` | Replace the amount beside ID `102` in the salary block. The names stay untouched. |
+| Entity directory | None. Bob still has the same attributes. |
+| Reverse index on `:salary`, if enabled | Remove the entry for `95000` and add Bob to Nora's set, giving `105000 → #{102 103}`. |

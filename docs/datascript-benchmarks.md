@@ -1,24 +1,23 @@
-# Dataflow vs DataScript
+# Dataflow and DataScript timed on the same workloads { #dataflow-vs-datascript }
+
+**Dataflow was faster on the fresh queries, grouped counts and bulk
+loads in this run. DataScript handled individual inserts and removals
+faster.** Counting the salaries above $50,000 among 20,000 people took
+0.225 ms in Dataflow and 25.5 ms in DataScript. Loading 16,384
+employees in a single transaction took 64.7 ms in Dataflow and
+414.4 ms in DataScript. Adding 1,024 people with one transaction per
+person took 71.4 ms in Dataflow and 43.4 ms in DataScript. The biggest
+differences came from how much of the answer the caller needed and
+whether it could reuse work from a previous query.
+
+Both libraries did the same work on the same data, in one optimised
+ClojureScript build in headless Chromium.
 
 <!-- results:run -->
 
 2026-12-26 · [Dataflow 76173dd](https://github.com/day8/re-frame2-dataflow/tree/76173dd2d70601ac9172b94ae934329b7df27eae) · DataScript 1.8.1 · Chromium 147.0.7727.15
 
 <!-- /results:run -->
-
-**Dataflow was faster on the fresh directory queries, grouped counts and
-bulk loads in this run. DataScript handled individual inserts and removals
-faster.** The biggest differences came from how much of the answer the
-caller needed and whether it could reuse work from a previous query.
-
-[Explore all results](https://day8.github.io/re-frame2-dataflow/compare/) ·
-[Download the interactive comparison](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/comparison.html) ·
-[Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv)
-
-Use the explorer online or download the HTML to open offline. Choose a workload and
-size, search by operation or show just the cases where DataScript was
-quicker. The [HTML file](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/comparison.html) includes all
-sizes, block-size controls and measurements unique to Dataflow.
 
 <!-- results:overview -->
 
@@ -27,19 +26,33 @@ Of 84 paired cases, Dataflow had the lower median in **71**, DataScript in **12*
 <!-- /results:overview -->
 
 These are local measurements of a prototype. The tally gives every case
-equal weight, including related queries at different sizes. A small timing
-difference can reflect noise. Use the rows that match your application.
+equal weight, including related queries at different sizes. A small
+timing difference can reflect noise. The rows that resemble an
+application's own work are the ones that bear on it.
+
+[Explore all results](https://day8.github.io/re-frame2-dataflow/compare/) ·
+[Download the interactive comparison](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/comparison.html) ·
+[Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv)
+
+The explorer holds every case of the run. It filters by workload and
+size, searches by operation and can show only the cases where DataScript
+was quicker. The download is the same
+[HTML file](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/comparison.html),
+for use offline. It includes all sizes, block-size controls and the
+measurements unique to Dataflow.
 
 **Reading the tables.** Lower time wins. A 2× ratio means the quicker
 operation took half as long. A dash means only Dataflow was measured.
 One millisecond (ms) is 1,000 microseconds (µs).
 
-## What does a wider answer cost?
+## A wider answer costs more { #what-does-a-wider-answer-cost }
 
-Suppose a screen shows how many people earn over $50,000. The user
-expands the number to see the people, then asks to see each salary.
-These queries select the same 9,994 people out of 20,000. Neither library
-has a reverse index on these fields.
+The cost of a fresh query depends on how much of the answer the caller
+asks for. The four queries below select the same 9,994 people out of
+20,000, those with a salary above $50,000. The first returns a count,
+the second the IDs and the last two the IDs with the salaries. Dataflow
+had the lower median for all four, and its lead was greatest for the
+count.
 
 <!-- results:salary -->
 
@@ -52,15 +65,17 @@ has a reverse index on these fields.
 
 <!-- /results:salary -->
 
-Counting can finish in the salary column. Returning IDs requires building
-9,994 result tuples. Including salaries gives each tuple another field.
-The last row supplies the same threshold through `:in`.
+Neither library has a reverse index on these attributes. In Dataflow
+the count [finishes in the salary column](execution.md#vectorised-scans).
+Returning IDs requires building 9,994 result rows. Including salaries
+gives each row another column. The last row supplies the same threshold
+through `:in`.
 
-### Filtering and projecting several fields
+### Selecting and returning several attributes { #filtering-and-projecting-several-fields }
 
-The [people fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
-gives each person a name, surname, age, sex, salary and zero or more aliases.
-Every row below runs a fresh query on that 20,000-person database.
+Dataflow also had the lower median for every query that selects people
+by one or two attributes and returns further attributes of the same
+people. Each row below is a fresh query on the 20,000-person database.
 
 <!-- results:people -->
 
@@ -76,9 +91,15 @@ Every row below runs a fresh query on that 20,000-person database.
 
 <!-- /results:people -->
 
-Here is the three-field query with both filters first. The benchmark
-also tries reading surname and age before filtering by sex. Both orders
-must produce exactly the same set of tuples.
+The [people fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
+gives each person a name, surname, age, sex, salary and zero or more
+aliases.
+
+The query below is the three-attribute case with its two
+constant-valued patterns first, which is the fifth row of the table.
+The benchmark also runs it with the surname and age patterns ahead of
+the pattern on sex. Both orders must produce exactly the same set of
+rows.
 
 ```clojure
 [:find ?e ?last ?age
@@ -86,39 +107,29 @@ must produce exactly the same set of tuples.
         [?e :last-name ?last] [?e :age ?age]]
 ```
 
-Dataflow can check the two independent filters before reading surnames
-and ages because each person has at most one of each. A person may have
-multiple aliases, so that query takes a [different path](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#returning-several-fields).
-The two alias cases differ only in the name supplied. Testing a name that
-exists matters because a miss can avoid constructing the result entirely.
+Dataflow can check the two constant-valued patterns
+[before it reads surnames and ages](execution.md#late-materialisation),
+because each person has at most one of each. A person may have several
+aliases, so the alias queries take a
+[different path](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#returning-several-fields).
+The two alias cases differ only in the name supplied. The case with
+hits matters because a miss can avoid constructing the result entirely.
 
-### What about joins?
+### Joins between entities were not timed { #what-about-joins }
 
-The timings above tell you about filtering people and returning fields from
-the same person. They don't predict how long a general join will take.
-Consider two questions about a staff directory.
+Every query above stays on one entity. It selects people and returns
+attributes of the same people. The tables do not time a join that goes
+from one entity to another, such as finding the employees who report to
+a given set of managers, and the timings above do not predict what such
+a join costs. [How a query runs](execution.md#joins) describes the
+access path that each direction of a join takes and what it costs.
 
-* **Who manages this employee?** Once you have the manager's entity ID,
-  you can look up that person's name by ID.
-* **Who reports to these managers?** Suppose each employee has an
-  unindexed integer `:manager-code`. If one manager reaches this join,
-  Dataflow can scan the column for that code. With several managers it
-  can build a temporary lookup for the entire column, even when few
-  people match. A `:ref` attribute already has a reverse index.
+### Fetching a page of records { #fetching-a-page-of-records }
 
-The [general evaluator](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/query.cljs)
-can also produce many intermediate matches before returning a small result.
-Measure the full query. Put selective clauses early and compare a
-reverse index on the relevant attribute if the
-same value lookup recurs. For a fixed query that stays on screen,
-include the cost of building and updating a view.
-The tables here do not time the manager example.
-
-### Fetching a page of records
-
-When the application already has the IDs, `pull-many` fetches names, ages
-and salaries in caller order. Compare a 40-row viewport with a larger export
-from the same 20,000 people.
+`pull-many` fetches names, ages and salaries for IDs the application
+already has, in the caller's order. Dataflow had the lower median for a
+40-row viewport and for a 1,024-row export from the same 20,000 people.
+Scattered IDs cost it more than consecutive ones at both sizes.
 
 <!-- results:pulls -->
 
@@ -131,12 +142,15 @@ from the same 20,000 people.
 
 <!-- /results:pulls -->
 
-## Fresh queries and transactions
+[Pull many](pull.md#pull-many) describes how Dataflow reads a batch of
+IDs.
 
-A second fixture has 16,384 employees and two facts per employee. One in
-four works in Engineering. Both databases index department and leave salary
-unindexed. The screen lists engineers earning at least $100,000. Employee 1
-gets a raise from $67,919 to $110,000, so the list grows by one.
+## Fresh queries and transactions { #fresh-queries-and-transactions }
+
+On a second fixture of 16,384 employees, Dataflow had the lower median
+for the load, the pull, the single edit and each of the four rows that
+run a fresh query. The single-value edit was nearly equal in the two
+libraries.
 
 <!-- results:employees -->
 
@@ -152,11 +166,24 @@ gets a raise from $67,919 to $110,000, so the list grows by one.
 
 <!-- /results:employees -->
 
-### The code behind the raise
+The fixture has two facts per employee. One in four works in
+Engineering. Both databases index department and leave salary
+unindexed. The last two rows list the engineers earning at least
+$100,000. In the last row, employee 1 first gets a raise from $67,919
+to $110,000, so the list grows by one.
 
-Run these blocks in order with both libraries available. The
-[benchmark build](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/shadow-cljs.edn) supplies the two
-ClojureScript namespaces. The [runnable fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/browser.cljs)
+### The code behind the raise { #the-code-behind-the-raise }
+
+The fixture builds 16,384 employees, each with a department and a
+salary, and loads the same rows into a Dataflow database and a
+DataScript database. The benchmark fixture has its own attribute
+names: `:dept` holds a string and the salary is `:pay`, where the
+other pages use a keyword for `:dept` and call the salary `:salary`.
+The code below shows the fixture, the query and the edit that the
+benchmark runs for the last row, for both libraries. The
+[benchmark build](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/shadow-cljs.edn)
+supplies the two ClojureScript namespaces. The
+[harness](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/browser.cljs)
 uses the same inputs.
 
 ```clojure
@@ -189,10 +216,21 @@ uses the same inputs.
 The query returns actual IDs. Calling `count` consumes the result in the
 timer. The harness compares the complete answers separately.
 
-## Why a filter changes the result
+## Grouped counts, with and without a predicate { #why-a-filter-changes-the-result }
 
-How many employees work in each department? How many of them earn at
-least $100,000? Both queries return two numbers.
+A count grouped by an indexed attribute needs no scan in Dataflow. It
+reads the sizes of the sets in that attribute's reverse index, which is
+one of the [count shortcuts](execution.md#count-shortcuts). A predicate
+on another attribute removes the shortcut, because the reverse index on
+department says nothing about salary. The query then has to test
+salaries and
+[count the matching department codes](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#counting-a-selection-by-department).
+Dataflow had the lower median in both cases, by a wider margin without
+the predicate.
+
+The two queries below count the employees in each department, first all
+of them and then those earning at least $100,000. Both return two
+numbers.
 
 ```clojure
 (def grouped
@@ -221,20 +259,17 @@ least $100,000? Both queries return two numbers.
 
 <!-- /results:groups -->
 
-Dataflow can read the first answer from the sizes of two sets in the
-department index. That index says nothing about salary. The filtered query
-has to test salaries and [count the matching department codes](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#counting-a-selection-by-department).
 The last two rows use separate databases of the same size with one team
-attribute per employee. Every team has the same number of members.
-They show how the number of groups affects the work of building a result.
+attribute per employee and no reverse index. Every team has the same
+number of members. They show how the number of groups affects the work
+of building a result.
 
-## How much does each transaction cost?
+## The cost of transactions, singly and in batches { #how-much-does-each-transaction-cost }
 
-The [write fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
-adds five facts per person, in a fixed order. Each of the first four rows
-builds the same database of 1,024 people. Each of the last three starts
-with that database and removes every odd ID. Times cover **all transactions
-in the row**. The interactive comparison also has the 128-person run.
+DataScript was faster at individual inserts and removals. Dataflow was
+faster when the same people were added in one transaction, and the two
+libraries were nearly equal when the removals were made in one
+transaction.
 
 <!-- results:writes -->
 
@@ -250,19 +285,26 @@ in the row**. The interactive comparison also has the 128-person run.
 
 <!-- /results:writes -->
 
-DataScript was faster at individual inserts and removals. Dataflow had
-the shortest bulk load. Its initial loader
-can pack the columns directly from staged additions. These timings cover
-a vector loaded before any queries are active. With separate
-commits, each child snapshot must preserve its parent. Changing several
-fields together also lets the entity directory
-publish a single final set of fields per person. Batch only when readers
-can wait for the whole transaction.
+The [write fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
+adds five facts per person, in a fixed order. Each of the first four rows
+builds the same database of 1,024 people. Each of the last three starts
+with that database and removes every odd ID. Times cover **all transactions
+in the row**. The interactive comparison also has the 128-person run.
 
-### Does a smaller block help?
+Dataflow had the shortest bulk load. Its
+[initial loader](values.md#load-an-initial-batch) packs the columns
+directly from the staged additions. These timings cover a vector loaded
+before any query is active. With separate transactions, each new
+database [must leave its parent intact](blocks.md#updating). Changing
+several attributes of a person in one transaction also lets the
+[entity directory](ea.md#entity-directory) publish a single final field
+set for that person. A batch suits edits whose readers can wait for the
+whole transaction.
 
-These Dataflow controls change only the target block size. The same
-1,024 people are added, or half of them removed.
+### The effect of a smaller block { #does-a-smaller-block-help }
+
+With 64 rows per block in place of the default 512, Dataflow's times
+for one transaction per person fell in both cases measured.
 
 <!-- results:blocks -->
 
@@ -273,15 +315,25 @@ These Dataflow controls change only the target block size. The same
 
 <!-- /results:blocks -->
 
-A smaller block can reduce copying during an edit. It can also mean
-visiting more blocks during a scan. Measure both workloads before choosing
-a block size.
+These Dataflow controls change only the target
+[block size](blocks.md#block-size). The same 1,024 people are added, or
+half of them removed. A smaller block can reduce copying during an
+edit. It can also mean visiting more blocks during a scan, which this
+table does not time. A choice of block size needs both workloads
+measured.
 
-## When a maintained view pays off
+## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
-Return to the engineers' salary example. If the screen stays open,
-`d/materialise` computes the initial answer and retains enough information
-to update it when facts change.
+At 16,384 employees, building a [materialised view](views.md) of the
+engineers' salary query above took 33.9 ms. One raise followed by a
+read of the view took 0.03281 ms, and one raise followed by a fresh
+query took 2.25 ms.
+[When a view repays its cost](views.md#when-a-view-pays-off) gives the
+general rule.
+
+The code below materialises the `eligible` query on the employee
+fixture. `d/materialise` computes the initial result and retains enough
+information to update it when facts change.
 
 ```clojure
 (def live (d/materialise db :eligible eligible))
@@ -312,15 +364,16 @@ At 16,384 employees, the view costs 33.9 ms to build. Each edit and read costs 0
 <!-- /results:payoff -->
 
 This estimate divides setup time by the saving on each edit. Each sample
-starts at the same parent snapshot. Moving an entire department could
+starts at the same parent database. Moving an entire department could
 change many more rows. Rendering and subscription setup are outside the
 timer.
 
-### Editing a wider result
+### Editing a wider result { #editing-a-wider-result }
 
-In the 20,000-person fixture one edit removes a person from the three-field
-answer. Each row is a separate measurement. The last row times the entire
-edit and read together.
+With the three-attribute result of the people fixture kept as a view,
+one edit followed by a read of the view was much quicker than the same
+edit followed by a fresh query, in either library. The cost to set
+against that is the build of the view.
 
 <!-- results:peopleViews -->
 
@@ -335,18 +388,28 @@ edit and read together.
 
 <!-- /results:peopleViews -->
 
-The read accesses a persistent set and counts its tuples. Rendering all
-1,248 remaining rows would add work. Compare the fresh-query row across
-libraries to isolate fresh execution. Compare the final row with the
-fresh-query row to assess the benefit of paying for a view up front.
+In the 20,000-person fixture, one edit removes a person from the
+three-attribute result. Each row is a separate measurement. The last
+row times the entire edit and read together. The read accesses a
+persistent set and counts its rows. Rendering all 1,248 remaining rows
+would add work. The fresh-query row compares fresh execution across the
+two libraries. The final row, set against the fresh-query row, shows
+what paying for a view up front buys.
 
-## Graph reachability
+## Graph reachability { #graph-reachability }
 
-Which pairs of vertices are connected by one or more edges? Dataflow
-builds a maintained closure and DataScript evaluates a
-recursive rule. In the last column Dataflow updates its existing closure
-after cutting an edge, while DataScript applies the same edit and reruns
-the rule. **Each time pair lists Dataflow / DataScript.**
+After one edge is cut, Dataflow updated its
+[transitive closure](recursion.md#closure) faster than DataScript
+evaluated a recursive rule again, on every shape measured. Building the
+closure from nothing was faster in Dataflow on the chains and the two
+smaller trees, and faster in DataScript on the two larger trees.
+
+Each case asks which pairs of vertices are connected by one or more
+edges. Dataflow builds a closure with `d/closure` and DataScript
+evaluates a recursive rule. In the last column Dataflow updates its
+existing closure after an edge is cut, while DataScript applies the
+same edit and reruns the rule. **Each time pair lists Dataflow /
+DataScript.**
 
 <!-- results:graphs -->
 
@@ -362,14 +425,15 @@ the rule. **Each time pair lists Dataflow / DataScript.**
 
 <!-- /results:graphs -->
 
-DataScript built some wide trees faster. The cut always starts at a root,
-so only one starting vertex needs its reachable set recomputed. Removing
-an edge with many ancestors could change the balance substantially.
+The cut always starts at a root, so only one starting vertex needs its
+reachable set recomputed. Removing an edge with many ancestors could
+change the balance substantially.
 
-## Run the comparison
+## The commands that reproduce this run { #run-the-comparison }
 
-Install [Node and a JDK](start.md#run-the-examples). From the repository
-root, run the following commands. The first compilation fetches DataScript.
+The comparison runs from the repository root, with
+[Node and a JDK](start.md#run-the-examples) installed. The first
+compilation fetches DataScript.
 
 ```sh
 npm ci
@@ -378,48 +442,55 @@ npm run test:datascript
 npm run bench:datascript
 ```
 
-The test command checks answers without timing them. The benchmark command
-runs all four suites in one optimised browser build. For a shorter run,
-use `npm run bench:datascript -- --suite people`. The other choices are
-`employees`, `writes` and `graphs`. If the compiler says that
-`shadow-cljs` is missing in the benchmark subdirectory, the command uses
-the installation in the repository root.
+`npm run test:datascript` checks answers without timing them.
+`npm run bench:datascript` runs all four suites in one optimised
+browser build. `npm run bench:datascript -- --suite people` is a
+shorter run of one suite. The other suites are `employees`, `writes`
+and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+benchmark subdirectory, the command uses the installation in the
+repository root.
 
 The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/run.mjs) saves samples and work counters
 as JSON under `out/datascript/`. It writes page medians to `all.csv` or
 the selected suite's CSV. Repeat runs replace those local outputs.
 
-### Compare two builds
+### A comparison of two Dataflow builds { #compare-two-builds }
 
-Save the first compiled script. In PowerShell use
-`Copy-Item out/datascript/main.js out/before.js`. In a POSIX shell use
-`cp out/datascript/main.js out/before.js`. Keep the harness, fixtures
-and dependencies identical. Change the implementation and run
+The runner can time two builds of Dataflow against each other. The
+first compiled script is saved under another name, with
+`Copy-Item out/datascript/main.js out/before.js` in PowerShell or
+`cp out/datascript/main.js out/before.js` in a POSIX shell. The harness,
+fixtures and dependencies stay identical. After the implementation
+changes, the saved script is passed as the baseline.
 
 ```sh
 npm run bench:datascript -- --suite people --baseline out/before.js
 ```
 
 The runner alternates builds on fresh pages. A positive Dataflow change
-in milliseconds means the new build took longer. Compare the difference
-with the spread of page medians and repeat close results.
+in milliseconds means the new build took longer. The difference means
+something only when set against the spread of page medians, and a close
+result needs repeating.
 
-### Refresh the published numbers
+### How the published numbers are refreshed { #refresh-the-published-numbers }
 
-To record a new comparison, start with committed library and benchmark
-sources and run `npm run bench:datascript -- --record`. This runs every
-suite and updates the [CSV](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.csv),
+`npm run bench:datascript -- --record` records a new comparison. It
+requires committed library and benchmark sources. It runs every suite
+and updates the [CSV](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.csv),
 [run details](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.json), tables and interactive
-file together. Review the interpretation of the results before committing.
-The command makes local edits and leaves publication to the maintainer.
+file together. The command makes local edits and leaves publication to
+the maintainer, who reviews the interpretation of the results before
+committing.
 
-To regenerate from the recorded CSV without timing anything, run
-`npm run docs:datascript`. Edit the prose outside the marked results
-sections. CI runs `npm run docs:datascript -- --check` to catch drift.
-It also checks [answer compatibility](datascript.md#what-we-actually-check).
+`npm run docs:datascript` regenerates the tables and the interactive
+file from the recorded CSV without timing anything. On this page it
+rewrites only the marked results sections, so prose is edited outside
+them. CI runs
+`npm run docs:datascript -- --check` to catch drift. It also checks
+[answer compatibility](testing.md#datascript-cross-checks).
 Elapsed time never gates a merge.
 
-## How the timings were collected
+## How the timings were collected { #how-the-timings-were-collected }
 
 <!-- results:machine -->
 
@@ -433,14 +504,14 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 * The [timing loop](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/timing.cljs)
   alternates which library runs first. Short calls run in batches. Each
   size uses three fresh pages. Each page uses five warmups and 21 samples,
-  or two warmups and seven samples for employee loads, writes, three-field
-  view builds and graphs. The tables use the median of the three page
-  medians. Ratios use those times before display rounding.
+  or two warmups and seven samples for employee loads, writes,
+  three-attribute view builds and graphs. The tables use the median of
+  the three page medians. Ratios use those times before display rounding.
 * The [workloads](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls and block-size controls are specific to this comparison.
 * The harness checks full results outside the timers. The write cases
-  compare all final facts against the expected set. The [branching history](datascript.md#what-we-actually-check)
+  compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,
   network traffic, serialisation and UI work.

@@ -3,7 +3,7 @@
   <title id="title">How a wildcard pull reconstructs Bob’s record</title>
   <desc id="description">Pull employee 102. The entity directory maps IDs 101, 102 and 103 to a
     shared set of attribute names. It contains no employee values. Each name selects an EV table
-    in the attribute dictionary. Look up 102 in each table to find Bob, engineering and 95000.
+    among the EV tables. Looking up 102 in each table finds to find Bob, engineering and 95000.
     The returned map is {:db/id 102 :name "Bob" :dept :engineering :salary 95000}.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
@@ -50,7 +50,7 @@
   <!-- Each attribute name is a key. The entity ID stays the same for all three lookups. -->
   <circle cx="488" cy="41" r="16" fill="#193550"/>
   <text x="488" y="47" class="step">2</text>
-  <text x="516" y="49" class="title">Attribute dictionary</text>
+  <text x="516" y="49" class="title">EV tables</text>
   <text x="930" y="47" text-anchor="end" class="note">Find <tspan class="code bob">102</tspan> in each table.</text>
   <text x="472" y="83" class="note">Table key</text>
   <text x="711" y="83" class="note centre">E · ID</text>
