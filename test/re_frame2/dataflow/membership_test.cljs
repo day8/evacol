@@ -1,5 +1,5 @@
 (ns re-frame2.dataflow.membership-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [re-frame2.dataflow :as d]
             [re-frame2.dataflow.simd :as simd]
             [re-frame2.dataflow.storage :as storage]))
@@ -66,3 +66,57 @@
            (d/q '[:find ?e :where [?e :ok false] [?e :class :x]] a)))
     (is (= #{[4294967295]}
            (d/q '[:find ?e :where [?e :ok ?f] [(= ?f false)] [?e :class :y]] a)))))
+
+(def ^:private comparisons {'= = 'not= not= '< < '<= <= '> > '>= >=})
+
+(def ^:private numeric-schema
+  {:int {:type :int :block-size 4} :long {:type :long :block-size 4}
+   :double {:type :double :block-size 4} :ref {:type :ref :block-size 4}
+   :tag {:type :keyword :block-size 4}})
+
+(def ^:private numeric-rows
+  ;; No entity 6: the second block of every attribute stores ID offsets.
+  (mapv (fn [e i l x r] {:db/id e :int i :long l :double x :ref r
+                         :tag (nth [:a :b :c] (mod e 3))})
+        (remove #{6} (range 1 13))
+        [-2147483648 -7 -1 0 1 7 8 2147483647 7 -1 0]
+        [-9007199254740991 -2147483649 -1 0 7 8 2147483648 9007199254740991 7 0 -1]
+        [-1.0E300 -2147483648.5 -0.5 0 0.5 7 7.25 2147483647.5 1.0E300 7 -0.5]
+        [1 7 8 255 256 65535 65536 2147483647 2147483648 4294967295 7]))
+
+(defn- counted [rows]
+  (if (seq rows) #{[(count rows)]} #{}))
+
+(deftest numeric-filters-match-a-naive-filter-over-datoms
+  ;; Every operator meets every numeric type and constants that are
+  ;; fractional, negative and outside int32. A query accepts only finite
+  ;; numbers, so the storage tests cover NaN and the infinities.
+  (let [db (d/db-with (d/empty-db numeric-schema) numeric-rows)
+        tag (into {} (d/datoms db :tag))
+        constants [-9007199254740991 -2147483649 -2147483648 -7 -0.5 0 0.5 7 7.25 8
+                   2147483647 2147483647.5 2147483648 4294967295 4294967296 1.0E300]]
+    (doseq [k [js/NaN js/Infinity]]
+      (is (thrown? js/Error (d/q '[:find ?e :in $ ?k :where [?e :int ?v] [(< ?v ?k)]] db k))))
+    (try
+      (doseq [backend [simd/disable! simd/enable!]]
+        (backend)
+        (doseq [a [:int :long :double :ref]
+                [op f] comparisons
+                k constants
+                :let [hits (into [] (keep (fn [[e v]] (when (f v k) e))) (d/datoms db a))
+                      where [['?e a '?v] [(list op '?v '?k)]]
+                      ask (fn [head & more] (d/q (-> head (into where) (into more)) db k))]]
+          (testing (str a " " op " " k)
+            (is (= (set (map vector hits)) (ask '[:find ?e :in $ ?k :where])))
+            (is (= (counted hits) (ask '[:find (count ?e) :in $ ?k :where])))
+            (is (= (counted (filter #(= :a (tag %)) hits))
+                   (ask '[:find (count ?e) :in $ ?k :where [?e :tag :a]])))
+            (is (= (set (map vec (frequencies (map tag hits))))
+                   (ask '[:find ?t (count ?e) :in $ ?k :where] '[?e :tag ?t])))))
+        ;; An exact constant of another type matches no number.
+        (doseq [a [:int :long :double]
+                k ["7" :seven]]
+          (is (= #{} (d/q [:find '?e :in '$ '?k :where ['?e a '?k]] db k)))
+          (is (= #{[11]} (d/q [:find '(count ?e) :in '$ '?k
+                               :where ['?e a '?v] '[(not= ?v ?k)]] db k)))))
+      (finally (simd/disable!)))))

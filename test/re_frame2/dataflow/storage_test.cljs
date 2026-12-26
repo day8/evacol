@@ -185,6 +185,45 @@
         (is (= (filterv #(f (second %) k) rows)
                (vec (s/scan t op k))))))))
 
+(def ^:private comparisons {'= = 'not= not= '< < '<= <= '> > '>= >=})
+
+(def ^:private numbers
+  {:int [-2147483648 -7 -1 0 1 7 8 2147483647 7 -1 0]
+   :long [-9007199254740991 -2147483649 -1 0 7 8 2147483648 9007199254740991 7 0 -1]
+   :double [-1.0E300 -2147483648.5 -0.5 0 0.5 7 7.25 2147483647.5 1.0E300 7 -0.5]
+   :ref [1 7 8 255 256 65535 65536 2147483647 2147483648 4294967295 7]})
+
+(def ^:private thresholds
+  [-2147483649 -2147483648 -7 -0.5 0 0.5 7 7.25 8 2147483647 2147483648
+   4294967295 4294967296 js/Infinity (- js/Infinity) js/NaN])
+
+(defn- numeric-table [kind]
+  ;; Eleven rows in blocks of four. No entity 6, so the second block stores
+  ;; offsets while the other two count up from their first ID.
+  (let [rows (mapv vector (remove #{6} (range 1 13)) (numbers kind))]
+    [rows (add-all {:type kind :block-size 4} rows)]))
+
+(deftest every-comparison-on-every-numeric-type
+  ;; The oracle is a plain filter over the rows that were stored.
+  (doseq [kind (keys numbers)
+          :let [[rows t] (numeric-table kind)]]
+    (is (= 3 (:blocks (s/table-info t))))
+    (is (= rows (vec (s/entries t))))
+    (doseq [[op f] comparisons
+            k thresholds
+            :let [matches (filterv #(f (second %) k) rows)]]
+      (testing (str kind " " op " " k)
+        (is (= matches (vec (s/scan t op k))))
+        (is (= (mapv first matches) (vec (s/select-ids t op k))))
+        (is (= matches (s/reduce-matches t op k #(conj %1 [%2 %3]) [])))))
+    ;; Equality accepts any constant. A number never equals another type.
+    (doseq [[op f] (select-keys comparisons ['= 'not=])
+            k ["7" :seven true nil [7]]
+            :let [matches (filterv #(f (second %) k) rows)]]
+      (testing (str kind " " op " " (pr-str k))
+        (is (= matches (vec (s/scan t op k))))
+        (is (= (mapv first matches) (vec (s/select-ids t op k))))))))
+
 (defn- random-generator [seed]
   (let [state (volatile! seed)]
     (fn [bound]

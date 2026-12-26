@@ -362,15 +362,6 @@
                    :else (count-selected-block! m b ids j))))]
     (persistent! (first (reduce-kv step [(transient {}) 0] blocks)))))
 
-(defn- offsets-where [n hit?]
-  (let [out (js/Uint32Array. n)]
-    (loop [i 0 j 0]
-      (if (== i n)
-        (.subarray out 0 j)
-        (if (hit? i)
-          (do (aset out j i) (recur (inc i) (inc j)))
-          (recur (inc i) j))))))
-
 (defn- code-for [dict x]
   ;; JS identity agrees with value equality for strings. Structured values
   ;; (including keywords) still need ClojureScript equality.
@@ -441,28 +432,33 @@
                                  (emit! out j source i) j))))
           (emit-code! out used source vs code))))))
 
-(defn- matching-offsets [^Block b op k pred typed-int?]
+(defn- int-selector [table op k]
+  ;; Resolve the comparison once. It then serves every block of the column.
+  (when (and op (= :int (:type table)) (number? k))
+    (simd/selector op k)))
+
+(defn- matching-offsets [^Block b op k pred select-ints]
   (let [vs (.-vs b)]
     (cond
-      typed-int? (simd/select-i32 vs op k)
+      select-ints (select-ints vs)
       (.-dictionary b)
       (let [out (array)]
         (emit-dict! out 0 false b op pred k nil)
         out)
-      :else (offsets-where (length b) #(pred (aget vs %) k)))))
+      :else (cmp/select vs op k))))
 
 (defn reduce-matches
   "Pass one [E V] at a time as separate arguments. Only the current
    block's offsets are live. An indexed equality already supplies E and V."
-  [{:keys [blocks index type]} op k f init]
+  [{:keys [blocks index] :as table} op k f init]
   (if (and index (= op '=))
     (reduce (fn [acc e] (f acc e k)) init (get index k))
     (let [pred (cmp/predicates op)
-          int? (and (= :int type) (number? k))]
+          select-ints (int-selector table op k)]
       (reduce-kv
        (fn [acc _ token]
          (let [b (block token)
-               offsets (when op (matching-offsets b op k pred int?))
+               offsets (when op (matching-offsets b op k pred select-ints))
                n (if offsets (alength offsets) (length b))]
            (loop [i 0 out acc]
              (if (== i n) out
@@ -476,10 +472,11 @@
   (cond
     (nil? op) (:rows table)
     (and (= :int (:type table)) (number? k))
-    (reduce-kv (fn [n _ token]
-                 (let [^Block b (block token)]
-                   (+ n (simd/count-i32 (.-vs b) op k))))
-               0 (:blocks table))))
+    (let [count-block (simd/counter op k)]
+      (reduce-kv (fn [n _ token]
+                   (let [^Block b (block token)]
+                     (+ n (count-block (.-vs b) nil -1))))
+                 0 (:blocks table)))))
 
 (defn- aligned-fold
   "Use positions only if both sides prove the same consecutive IDs. Discard
@@ -501,7 +498,8 @@
   (when (and op (= :int (:type numbers)) (number? k)
              (not (and (= op '=) (:index numbers)))
              (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
-    (let [pred (get cmp/predicates op)]
+    (let [pred (get cmp/predicates op)
+          count-block (simd/counter op k)]
       (aligned-fold
        numbers labels 0
        (fn [n ^Block a ^Block b]
@@ -509,7 +507,8 @@
                vs (.-vs a) codes (.-vs b)]
            (cond
              (neg? code) n
-             codes (+ n (simd/count-i32 vs op k codes code))
+             ;; Aligned blocks have one label for each number.
+             codes (+ n (count-block vs codes code))
              ;; A distinct string block uses the row number as its code.
              (pred (aget vs code) k) (inc n)
              :else n)))))))
@@ -519,28 +518,29 @@
   [filter-table op k groups]
   (when (and (= :int (:type filter-table)) op (number? k)
              (not (and (= op '=) (:index filter-table))))
-    (some->
-     (aligned-fold
-      filter-table groups (transient {})
-      (fn [out ^Block a ^Block b]
-        (let [positions (simd/select-i32 (.-vs a) op k)
-              n (alength positions) dict (.-dictionary b) vs (.-vs b)]
-          (cond
-            (zero? n) out
-            (and dict vs)
-            (let [bins (js/Uint32Array. (alength dict))]
-              (dotimes [i n]
-                (let [code (aget vs (aget positions i))]
-                  (aset bins code (inc (aget bins code)))))
-              (merge-bins! out dict bins))
-            :else
-            (loop [i 0 m out]
-              (if (== i n) m
-                  (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
-     persistent!)))
+    (let [select (simd/selector op k)]
+      (some->
+       (aligned-fold
+        filter-table groups (transient {})
+        (fn [out ^Block a ^Block b]
+          (let [positions (select (.-vs a))
+                n (alength positions) dict (.-dictionary b) vs (.-vs b)]
+            (cond
+              (zero? n) out
+              (and dict vs)
+              (let [bins (js/Uint32Array. (alength dict))]
+                (dotimes [i n]
+                  (let [code (aget vs (aget positions i))]
+                    (aset bins code (inc (aget bins code)))))
+                (merge-bins! out dict bins))
+              :else
+              (loop [i 0 m out]
+                (if (== i n) m
+                    (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
+       persistent!))))
 
-(defn- select-block [b op k pred typed-int?]
-  (let [offsets (matching-offsets b op k pred typed-int?)]
+(defn- select-block [b op k pred select-ints]
+  (let [offsets (matching-offsets b op k pred select-ints)]
     (when (pos? (alength offsets))
       (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))))
 
@@ -561,7 +561,7 @@
 (defn- scan-ids [table op k]
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
-        int? (and (= :int (:type table)) (number? k))
+        select-ints (int-selector table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
@@ -569,7 +569,7 @@
           (let [^Block b (block token)]
             (if (and op (.-dictionary b))
               (emit-dict! out used true b op pred k scratch)
-              (emit-positions! out used b (when op (matching-offsets b op k pred int?))))))]
+              (emit-positions! out used b (when op (matching-offsets b op k pred select-ints))))))]
     (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
 
 (defn select-ids
@@ -598,11 +598,11 @@
 (defn scan
   "Ordered matching rows. Callers validate column and bound types."
   [table op k]
-  (let [pred (get cmp/predicates op)
-        typed-int? (and (= :int (:type table)) (number? k))]
+  (let [pred (get cmp/predicates op)]
     (when-not pred
       (throw (ex-info "Unknown comparison" {:op op})))
-    (block-seq table #(select-block % op k pred typed-int?))))
+    (let [select-ints (int-selector table op k)]
+      (block-seq table #(select-block % op k pred select-ints)))))
 
 (defn seek-value
   "IDs carrying v, via the optional persistent reverse index or a scan."
