@@ -2,6 +2,7 @@
   "Compile a finite, data-only Datalog subset. Both evaluators share the
    language and row matcher. Batch evaluation never uses incremental state."
   (:require [clojure.string :as str]
+            [re-frame2.dataflow.binding :as binding]
             [re-frame2.dataflow.comparison :as cmp]
             [re-frame2.dataflow.facts :as facts]
             [re-frame2.dataflow.histogram :as histogram]
@@ -92,8 +93,8 @@
       (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
     {:kind :pattern :source source :terms terms :cols cols
      :negative? negative? :access access :next-bound (into bound vars)
-     :left-key (fn [binding] (mapv #(resolve-term binding %) key-terms))
-     :right-key (fn [row] (mapv row cols))}))
+     :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
+     :right-key (fn [row] (binding/pick row cols))}))
 
 (defn- compile-clause [db bound clause]
   (cond
@@ -224,7 +225,7 @@
                 (fn [m cols index]
                   (assoc m cols
                          (or (when reuse (reuse source cols))
-                             (reduce-kv #(alter-index %1 (mapv %2 cols) %2 %3) index delta))))
+                             (reduce-kv #(alter-index %1 (binding/pick %2 cols) %2 %3) index delta))))
                 {} indexes))
      db)))
 
@@ -436,12 +437,13 @@
                                        read))) more))
         slots (into {entity 0} (map-indexed (fn [i [_ _ _ v]] [v (inc i)]) columns))
         positions (mapv #(or (get slots %) (dec (.push values (seed %)))) terms)
+        slot #(aget values %)
         emit (fn [out e v]
                (aset values 0 e)
                (aset values 1 v)
                (loop [i 0]
                  (if (== i (alength readers))
-                   (conj! out (mapv #(aget values %) positions))
+                   (conj! out (binding/pick slot positions))
                    (if-some [x ((aget readers i) e)]
                      (do (aset values (+ 2 i) x) (recur (inc i)))
                      out))))]

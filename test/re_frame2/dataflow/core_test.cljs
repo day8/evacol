@@ -97,6 +97,23 @@
     (is (= #{[1]} (d/q '[:find ?e :where [?e :name "Ada"]] a)))
     (is (= #{[1]} (d/q '[:find ?e :where [?e :tags :design]] a)))))
 
+(deftest tuples-are-ordinary-vectors
+  ;; Scan, join, value-count and grouped results, fresh and maintained.
+  (let [a (db)]
+    (doseq [query '[[:find ?e ?n :where [?e :salary ?v] [(>= ?v 100)] [?e :name ?n]]
+                    [:find ?n ?v :where [?e :name ?n] [?e :boss ?b] [?b :salary ?v]]
+                    [:find ?tag (count ?e) :where [?e :tags ?tag]]
+                    [:find ?b (count ?e) (sum ?v) :where [?e :boss ?b] [?e :salary ?v]]]
+            rows [(d/q query a) (d/view (d/materialise a :rows query) :rows)]]
+      (is (seq rows))
+      (doseq [tuple rows
+              :let [copy (into [] tuple)]]
+        (is (vector? tuple))
+        (is (= copy tuple))
+        (is (= (hash copy) (hash tuple)))
+        (is (= (conj copy :x) (conj tuple :x)))
+        (is (= (assoc copy 0 :x) (assoc tuple 0 :x)))))))
+
 (deftest derived-recursion-and-dependents
   (let [a (-> (db)
               (d/closure :above :boss)

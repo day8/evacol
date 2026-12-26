@@ -104,9 +104,9 @@
   (if basis
     (let [rows (into #{} (map #(binding/retain % basis)) bindings)]
       (into #{} (map (fn [[k group]]
-                       (mapv #(if (symbol? %) (get k %) (batch-value group %)) terms)))
+                       (binding/pick #(if (symbol? %) (get k %) (batch-value group %)) terms)))
             (group-by #(binding/retain % keys) rows)))
-    (into #{} (map #(mapv % terms)) bindings)))
+    (into #{} (map #(binding/pick % terms)) bindings)))
 
 (defn- checked-add [previous weight]
   (let [n (+ previous weight)]
@@ -124,7 +124,7 @@
   [{:keys [terms basis support]} changes]
   (let [projected (reduce-kv
                    (fn [m b w]
-                     (add-weight m (if basis (binding/retain b basis) (mapv b terms)) w))
+                     (add-weight m (if basis (binding/retain b basis) (binding/pick b terms)) w))
                    {} changes)]
     (reduce-kv
      (fn [[counts delta] row w]
@@ -163,7 +163,7 @@
                         max (ffirst (rseq (get-in group [:freq v])))
                         sum (rounded (get group v) 1)
                         avg (rounded (get group v) (:n group))))))]
-      (assoc group :tuple (mapv value terms)))))
+      (assoc group :tuple (binding/pick value terms)))))
 
 (defn- aggregate [{:keys [keys terms sums indexes groups]} delta]
   ;; Publish each touched group once, after cancellations. A temporary
