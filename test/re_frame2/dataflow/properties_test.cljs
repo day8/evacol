@@ -33,7 +33,15 @@
     '[:find ?a ?b :where [?a :tags ?t] [?a :dept ?d] [?b :dept ?d] [?b :tags ?t]]]
    [:payroll
     '[:find ?d (sum ?pay) (count ?e)
-      :where [?e :dept ?d] [?e :salary ?pay] [?e :tags ?t]]]])
+      :where [?e :dept ?d] [?e :salary ?pay] [?e :tags ?t]]]
+   ;; Fresh, the next three are folded from the salary column. The fourth
+   ;; adds distinct salaries, which needs the rows.
+   [:pay-range
+    '[:find (count ?e) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay) :where [?e :salary ?pay]]]
+   [:top-pay '[:find (max ?pay) :where [?e :salary ?pay]]]
+   [:engineering-pay
+    '[:find (sum ?pay) (min ?pay) :with ?e :where [?e :dept :engineering] [?e :salary ?pay]]]
+   [:pay-levels '[:find (sum ?pay) :where [?e :salary ?pay]]]])
 
 (defn- attach [db]
   (reduce (fn [db [k q]] (d/materialise db k q))
@@ -62,6 +70,8 @@
                                    [e v]))]))
         twice (set (for [[e row] rows] [e (* (:salary row) 2)]))
         by-name (frequencies (map :name people))
+        pay (map :salary people)
+        engineering-pay (map :salary (filter #(= :engineering (:dept %)) people))
         seniors (filter #(and (= :engineering (:dept %))
                               (>= (:salary %) 100000)) people)]
     {:rows rows
@@ -84,7 +94,14 @@
       ;; Each tagged employee contributes once, even with many tags or a
       ;; salary shared by other employees in the same department.
       :payroll (set (for [[dept ps] (group-by :dept (filter :tags people))]
-                      [dept (reduce + (map :salary ps)) (count ps)]))}}))
+                      [dept (reduce + (map :salary ps)) (count ps)]))
+      :pay-range #{[(count pay) (reduce + pay) (/ (reduce + pay) (count pay))
+                    (reduce min pay) (reduce max pay)]}
+      :top-pay #{[(reduce max pay)]}
+      :engineering-pay (if (seq engineering-pay)
+                         #{[(reduce + engineering-pay) (reduce min engineering-pay)]}
+                         #{})
+      :pay-levels #{[(reduce + (distinct pay))]}}}))
 
 (defn- difference [old new]
   (into {}

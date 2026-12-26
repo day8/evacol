@@ -34,7 +34,7 @@
        :basis (when (seq aggs) (into [] (distinct) (concat keys (map second aggs) with-vars)))
        :support {} :groups {} :result #{}})))
 
-(defn- finite [x]
+(defn finite [x]
   (when-not (js/Number.isFinite x)
     (throw (ex-info "Expected a finite aggregate number" {:value x})))
   x)
@@ -59,7 +59,7 @@
         signed (js/BigInt (if (neg? x) (- significand) significand))]
     (bit-shift-left signed (js/BigInt (max 0 (dec exponent))))))
 
-(defn- add-number [total x]
+(defn add-number [total x]
   (if (and (number? total) (js/Number.isSafeInteger x)
            (js/Number.isSafeInteger (+ total x)))
     (+ total x)
@@ -70,7 +70,7 @@
         i
         (Exact. n)))))
 
-(defn- rounded [total divisor]
+(defn rounded [total divisor]
   (if (number? total)
     (/ total divisor)
     ;; Divide the exact total before rounding. Choose a spacing that keeps

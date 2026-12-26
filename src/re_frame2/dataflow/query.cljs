@@ -447,6 +447,54 @@
                      out))))]
     (persistent! (storage/reduce-matches table op k emit (transient #{})))))
 
+(defn- fold-column
+  "Aggregate one numeric column without building a binding. With E and V in
+   the basis, each stored pair is one basis row. Without E the basis rows are
+   the distinct values, and only min and max ignore how often a value repeats."
+  [db entity scans tail {:keys [terms basis sums]}]
+  (let [{:keys [source access] [e v] :terms} (first tail)
+        table (get-in db [:tables source])
+        pairs? (some #{e} basis)
+        fits? (fn [term]
+                (and (seq? term)
+                     (case (first term)
+                       (min max) (= v (second term))
+                       (sum avg) (and pairs? (= v (second term)))
+                       count pairs?
+                       false)))]
+    (when (and (= 1 (count tail)) (#{:int :long :double} (:type table))
+               (every? fits? terms) (some #{v} basis) (not= e v)
+               ;; Either access path means this step is the first to bind V,
+               ;; so the pattern is not negated and V is no input. The
+               ;; reader below returns one value for each selected ID.
+               (if scans
+                 (and (= e entity) (= access :entity)
+                      (not (get-in db [:schema source :many?])))
+                 (= access :scan)))
+      (let [sum? (seq sums)
+            acc #js [0 0 js/Infinity (- js/Infinity)]
+            step (fn [acc _ x]
+                   (project/finite x)
+                   (aset acc 0 (inc (aget acc 0)))
+                   (when sum? (aset acc 1 (project/add-number (aget acc 1) x)))
+                   (aset acc 2 (min (aget acc 2) x))
+                   (aset acc 3 (max (aget acc 3) x))
+                   acc)]
+        (if scans
+          (let [ids (matching-ids db scans)
+                read (storage/column-reader table)]
+            (dotimes [i (alength ids)]
+              (when-some [x (read (aget ids i))] (step acc nil x))))
+          (storage/reduce-matches table nil nil step acc))
+        (let [[n total low high] acc]
+          (if (zero? n)
+            #{}
+            #{(mapv (fn [[op]]
+                      (case op
+                        count n min low max high
+                        (project/rounded total (if (= 'sum op) 1 n))))
+                    terms)}))))))
+
 (defn- scan-batch [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
         terms (:terms projection)
@@ -454,9 +502,11 @@
         columns (when (and (nil? (:basis projection)) (seq tail))
                   (projection-columns db steps seed))
         buckets (when (and scans (= 1 (count tail)) (:basis projection))
-                  (disjoint-count db entity scans tail projection))]
+                  (disjoint-count db entity scans tail projection))
+        folded (fold-column db entity scans tail projection)]
     (cond
       buckets buckets
+      folded folded
       group
       (let [all (into (or scans []) (:scans group))
             table (get-in db [:tables (:source group)])
