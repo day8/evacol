@@ -15,9 +15,10 @@ Datalog views.
   query scans quickly using JavaScript typed arrays and optional
   WebAssembly SIMD.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
-  differential dataflow, materialised views update as the underlying
-  facts change. Multiple re-frame2 subscriptions can share a view until
-  the last subscriber disappears.
+  [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
+  [materialised views](https://day8.github.io/re-frame2-dataflow/views/)
+  update as the underlying facts change. Multiple re-frame2
+  subscriptions can share a view until the last subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
   ClojureScript. Adding Dataflow to our sample application costs just
   20.9 KiB of gzipped JavaScript, or 24.3 KiB with live queries.
