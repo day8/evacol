@@ -1,129 +1,246 @@
-# EA and pulls
+# The entity directory: which attributes each entity has
 
-A Datalog query gives you two employee IDs. You click one to open
-Bob's profile. Given only his ID, how does Dataflow know which
-attribute tables to read?
+The [EV tables](storage.md#ev-table) are reached by attribute, so an
+ID on its own doesn't say which tables hold a fact about that entity.
+The **entity directory** records it. It maps each entity ID to the set
+of attributes that entity has, and it holds no values.
+[`d/pull`](pull.md#pull) reads the entry for the ID, then fetches each
+value from that attribute's EV table.
 
-A **pull** assembles a record for a known ID. You can call it directly
-or use it after a query. If the query already returns everything the
-screen needs, you're done.
+## The entity directory maps an ID to its attributes { #entity-directory }
 
-## What the directory knows
+The entity directory has one entry for each entity that has at least
+one fact. The entry is the set of that entity's attributes. By analogy
+with EV, its shape is EA: an entity beside its attributes.
 
-Dataflow keeps an entity directory.
-Each entity ID (E) points to the set of attributes (A) present on that
-entity. That's the **EA** in the title. For Bob, the entry is `102 → #{:name :dept :salary}`.
-
-The directory contains no name, department or salary *values*. A pull uses
-these keys to read the values from the EV tables and assemble a
-ClojureScript map.
-
-![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](entity-pull.svg)
-
-A wildcard pull, `(d/pull db '[*] 102)`, visits those three tables.
-Even if the database has hundreds of other attributes, the pull can skip
-them. For a name tag, `(d/pull db [:name] 102)` checks that Bob has a
-name and reads just that value.
-
-## Find people, then pull their profiles
-
-Try the two operations separately in a [fresh REPL](start.md#start-a-clojurescript-repl).
-In this example Nora's salary hasn't been recorded.
+The examples use three employees. The [schema](values.md#schema) also
+declares `:skill`, which can hold many values, and `:manager`, whose
+value is another employee's ID. In `db` nobody has either. In `staff`,
+Bob reports to Maya and Nora reports to Bob.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 
 (def db
-  (-> (d/empty-db {:name   {:type :string}
-                   :dept   {:type :keyword}
-                   :salary {:type :int}})
+  (-> (d/empty-db {:name    {:type :string}
+                   :dept    {:type :keyword}
+                   :salary  {:type :int}
+                   :skill   {:type :keyword :many? true}
+                   :manager {:type :ref}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
-                  {:db/id 103 :name "Nora" :dept :sales}])))
+                  {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(def engineers (d/q '[:find ?e :where [?e :dept :engineering]] db))
-engineers ;; => #{[101] [102]}
+(def staff
+  (d/db-with db [[:db/add 102 :manager 101]
+                 [:db/add 103 :manager 102]]))
 ```
 
-The pattern `[?e :dept :engineering]` already names the attribute.
-The query goes straight to the department column or its reverse index.
-No pull takes place.
+Each of the three employees in `db` has a name, a department and a
+salary, so the directory of `db` has three entries.
 
-Now pull one complete profile, then just the names of the engineers.
-The query returns a set, so we sort the IDs to choose a display order.
-
-```clojure
-(d/pull db '[*] 102) ;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
-(d/pull-many db [:name] (sort (map first engineers)))
-;; => [{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"}]
-
-(d/pull db [:name :salary] 103) ;; => {:db/id 103 :name "Nora"}
-(d/pull db '[*] 999)           ;; => nil
+```text
+101 → #{:name :dept :salary}
+102 → #{:name :dept :salary}
+103 → #{:name :dept :salary}
 ```
 
-A missing field is omitted. A missing entity returns `nil`. For a long
-scrolling list, you can [pull just the visible page](values.md#pull-a-page-of-results).
+Bob's name, department and salary are not here. They are in the
+`:name`, `:dept` and `:salary` tables, each beside the ID `102`.
 
-## Does Datalog use EA?
+Without the directory, a pull of every attribute, written `'[*]`,
+would have to ask every table in the schema whether it holds something
+for the ID, and the cost would grow with the number of declared
+attributes. With it, the pull goes to the tables named in the entry
+and to no others.
 
-`d/q` doesn't look up individual EA entries. It can use a related
-summary for some counts. Entities with the same attributes share one
-**field set**, and Dataflow keeps a count for each set.
+### How pull uses the entry { #how-pull-uses-the-entry }
+
+`d/pull` turns an ID into a map as follows.
+
+1. It looks up the ID in the directory. If there is no entry, the
+   result is `nil` and no table is read.
+2. It decides which attributes to fetch. For `'[*]` that is the whole
+   entry. For a vector of attribute names it is each requested
+   attribute that the entry contains.
+3. For each of those attributes it
+   [finds the ID in the EV table](storage.md#lookup-by-entity-id) and
+   puts the value, or the set of values, into the map.
+
+![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](entity-pull.svg)
+
+The table below lists the tables that three pulls read in `db`, whose
+schema declares five attributes.
+
+| Pull | Entry found | Tables read |
+| --- | --- | --- |
+| `(d/pull db '[*] 102)` | `#{:name :dept :salary}` | `:name`, `:dept`, `:salary` |
+| `(d/pull db [:name :manager] 102)` | `#{:name :dept :salary}` | `:name` |
+| `(d/pull db [:name] 999)` | None | None |
+
+The first pull reads three tables and leaves `:skill` and `:manager`
+alone. A schema with hundreds of attributes would add nothing to its
+work. The second pull finds no `:manager` in Bob's entry, so it never
+searches that table.
+
+[`d/pull-many`](pull.md#pull-many) with a vector of attribute names
+uses the directory to tell which of the IDs exist, then reads each
+requested table for the whole batch. With `'[*]` it performs one pull
+for each ID.
+
+A [derived attribute](derive.md#derive) is entered in the directory
+like a stored one, so a pull with `'[*]` returns it as well.
+
+### A query doesn't read the entries { #a-query-doesnt-read-the-entries }
+
+A Datalog query never looks up an entry in the directory. Each of its
+patterns names an attribute, so the query already knows which table to
+read. What a query can use is the
+[count kept for each field set](#field-sets).
+
+## Entities with the same attributes share a field set { #field-sets }
+
+A **field set** is one immutable set of attribute names, shared by
+every entity that has exactly those attributes. The directory doesn't
+keep a separate set for each entity. An entry points at a field set,
+and entities with the same attributes point at the same one. A million
+employees who each have a name, a department and a salary share a
+single field set.
+
+Beside each field set, the database keeps a **count** of the entities
+that currently use it.
+
+In `db`, all three employees share one field set,
+`#{:name :dept :salary}`, and its count is 3. In `staff`, Bob and Nora
+also have a manager, so there are two.
 
 | Field set | Employees | Count |
 | --- | --- | ---: |
-| `#{:name :dept :salary}` | Maya and Bob | 2 |
-| `#{:name :dept}` | Nora | 1 |
+| `#{:name :dept :salary}` | Maya | 1 |
+| `#{:name :dept :salary :manager}` | Bob and Nora | 2 |
 
-How many people have both a department and a salary? The wildcard
-`_` means we only care that a value exists.
+The counts say how many entities have each set of attributes, without
+any entry or any value being read. A count query that tests only
+whether attributes are present
+[is answered from them](execution.md#field-set-counts).
+
+For example, the query below counts the employees who have both a
+department and a manager.
 
 ```clojure
-(def complete '[:find (count ?e)
-                :where [?e :dept _] [?e :salary _]])
-(d/q complete db) ;; => #{[2]}
+(def managed '[:find (count ?e) :where [?e :dept _] [?e :manager _]])
+
+(d/q managed staff) ;; => #{[2]}
 ```
 
-Only the first field set contains both attributes. Its count gives the
-answer without inspecting individual directory entries or reading any
-salaries. Asking who earns **at least $100,000** would require values.
-The field sets alone can't tell us that.
+Only the second field set contains both `:dept` and `:manager`, and
+its count is 2.
+
+## The directory changes only when an entity gains or loses an attribute { #when-the-directory-changes }
+
+A transaction changes the directory only for the entities whose set of
+attributes is different afterwards. A transaction that changes values
+and leaves every entity with the same attributes doesn't touch it, and
+the new database shares the whole directory with the earlier one.
+
+| Edit | Effect on the directory |
+| --- | --- |
+| The first fact about a new ID | A new entry |
+| A fact for an attribute the entity didn't have | The entry changes to the field set that includes the attribute |
+| A new value for an attribute the entity already has | None |
+| One value more, or one fewer, for a many-valued attribute that keeps at least one | None |
+| Retracting the only value the entity has for an attribute | The entry changes to the field set without the attribute |
+| Retracting the entity's last fact | The entry is removed, and `d/pull` returns `nil` |
+
+When an entry changes from one field set to another, the count of the
+old one falls by one and the count of the new one rises by one. A
+field set whose count reaches zero is dropped from the new database.
+The earlier database keeps its own entries and counts.
+
+The two databases above show the second case. From `db` to `staff`,
+Bob and Nora each gained `:manager`. Their two entries changed to a
+new field set, and the count of the original fell from 3 to 1. Two
+skills for Bob would add one attribute, `:skill`, to his entry, and a
+third skill would change nothing.
+
+The example below retracts Nora's manager, which returns her entry to
+the field set it had in `db`.
+
+```clojure
+(def promoted (d/db-with staff [[:db/retract 103 :manager]]))
+
+(d/pull promoted '[*] 103)
+;; => {:db/id 103 :name "Nora" :dept :sales :salary 105000}
+(d/q managed promoted) ;; => #{[1]}
+(d/q managed staff)    ;; => #{[2]}
+```
+
+In `promoted`, the field set with `:manager` has a count of 1. `staff`
+still reports 2, from its own counts.
+
+[`[:db/retractEntity e]`](values.md#retraction) removes every fact
+about an entity, and with them its entry.
+
+```clojure
+(def departed (d/db-with staff [[:db/retractEntity 103]]))
+
+(d/pull departed '[*] 103) ;; => nil
+(d/pull staff [:name] 103) ;; => {:db/id 103 :name "Nora"}
+```
+
+`departed` has no entry for `103`. `staff` still has Nora's.
 
 <details id="how-the-directory-stores-fields" markdown="1">
-<summary>How the directory stores fields</summary>
+<summary>How the directory is stored</summary>
 
-Entities with the same attributes share one immutable set of field names.
-Suppose five employees have a name and a team. Two also have a badge.
+The directory has two forms. Both answer the same lookup, from an ID
+to its field set.
+
+The first form is an ordinary persistent map from entity ID to field
+set. The three employees on this page are held this way.
+
+The second form divides the entity IDs into **pages** of 512
+consecutive IDs: 1 to 512, 513 to 1,024, and so on. Page boundaries
+are fixed. They have nothing to do with where an EV table splits into
+[blocks](blocks.md#blocks). Each page takes one of four layouts,
+depending on how many entities it holds and how many field sets they
+use.
+
+| Entities on the page | Layout of the page |
+| --- | --- |
+| Fewer than 32 | A small map from position to field set |
+| 32 or more, using up to 255 field sets | A list of the page's field sets, and one byte for each of the 512 IDs holding a code into that list |
+| All 512, using one field set | The list alone, with no codes |
+| Using more than 255 field sets | One direct reference to a field set for each ID |
+
+For example, suppose a page holds forty employees with IDs 101 to 140.
+Maya has a name, a department and a salary. The other thirty-nine also
+have a manager.
 
 ```text
-Entity ID      1   2   3   4   5   6   …
-Field-set code 1   1   2   1   2   0   …
+Entity ID        …  100  101  102  103  …  140  141  …
+Field-set code   …    0    1    2    2  …    2    0  …
 
 0  absent
-1  #{:name :team}          3 employees
-2  #{:name :team :badge}   2 employees
+1  #{:name :dept :salary}
+2  #{:name :dept :salary :manager}
 ```
 
-The codes illustrate a slice of a packed page. Each page spans 512 IDs,
-regardless of where the EV columns split into blocks. Code numbers are
-local to a page. Up to 255 combinations fit in a byte per ID. A full page
-with a single field set omits the codes altogether. More diverse pages
-can hold direct references, and pages with fewer than 32 entities use
-small maps. The example above on its own would fit in a small map.
+Code `0` marks an ID with no entity. The other codes index the page's
+own list, so a code has no meaning outside its page.
 
-The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
-a bulk `db-with` into an empty database when the input is a
-sequence of additions and at least half the occupied
-pages have 32 or more entries. Sparse loads and databases started with
-individual transactions can keep the ordinary persistent map. Both forms
-provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)
-include sparse data and retaining old versions.
+The form is chosen when the database is first loaded. An
+[initial batch](values.md#load-an-initial-batch) of additions loaded
+into an empty database builds pages when at least half of the occupied
+pages hold 32 or more entities. Otherwise it builds the persistent map.
+Later transactions edit whichever form the database has, so a database
+that starts small and grows one transaction at a time keeps the map.
+[Measured costs](measurements.md#directory-and-columns) gives the
+memory retained for uniform, varied and sparse data.
 
-The database counts the entities using each set. Some existence queries
-can add those counts directly. A change of fields copies only affected
-pages, grouping edits across base attributes. Losing the last member
-of a field set drops it from that snapshot. Older snapshots keep their
-original entries. Changing a value without changing the fields leaves
-the directory alone.
+A transaction works out the final field set of each entity whose
+attributes changed, however many of its attributes were edited. In the
+paged form it then copies only the pages that contain such an entity.
+Every other page is shared with the earlier database.
 
 </details>

@@ -1,0 +1,390 @@
+# How Dataflow is tested: checked examples, cross-checks and browser suites
+
+Dataflow is checked in five ways. The `clojure` code blocks on the
+pages listed in
+[scripts/tutorial.mjs](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/tutorial.mjs)
+are run, and each printed result is compared with the real one. The
+examples on `datascript-benchmarks.md`, `re-frame2.md` and `start.md`
+are not run by that script. The storage and query engine are compared
+with simple reference models. Query results are compared with
+DataScript's. The re-frame2 integration is run against the re-frame2
+sources. The built site and the playground are driven in a browser.
+
+A further check, for maintainers, confirms that the embedded
+WebAssembly module matches its C source. CI runs every check in the
+table below on each push and pull request, and the site is published
+only from a run on `main` in which they all pass. The commands run
+from the repository root after the [setup](start.md#run-the-examples).
+The browser checks also need Chromium, which
+`npx playwright install chromium` installs.
+
+| What is checked | Command | Also needs |
+| --- | --- | --- |
+| Documentation examples | `npm run tutorial` | |
+| Engine against reference models | `npm test`, `npm run test:release` | |
+| Query results against DataScript | `npm test`, `npm run test:datascript` | Chromium for the second |
+| re-frame2 integration | `npm run test:integration` | The re-frame2 core sources |
+| Playground | `npm run build`, then `npm run test:browser` | Chromium |
+| Built site | `npm run site`, then `npm run test:site` | Chromium and uv |
+| Embedded WebAssembly | `node wasm/build.mjs --check` | Clang and LLD 23 |
+
+## Documentation examples { #documentation-examples }
+
+Every `clojure` code block on a checked page is run, and each value
+written after [`;; =>`](start.md#reading-the-examples) is compared
+with the value the code returns. A page that shows a wrong result
+fails the check.
+
+```sh
+npm run tutorial
+```
+
+The command runs `scripts/tutorial.mjs`, which turns each page named
+in its list into a ClojureScript namespace. It then compiles those
+namespaces and runs them in Node.
+
+* **Which fences run.** Only a fence tagged `clojure` that starts at
+  the left margin. A fence with any other tag, such as `edn`, `text`,
+  `sh` or `cljs`, is skipped.
+* **Each page is one session.** The `clojure` fences of a page are
+  joined from top to bottom into one namespace, so a later block can
+  use what an earlier one defined. A `(require '[…])` on a line of its
+  own moves into the namespace declaration. A name defined on one page
+  is not visible on another.
+* **How a `;; =>` line is compared.** The line ends one example. The
+  forms since the previous example in the same fence are evaluated in
+  order, and the value of the last one is compared with the text after
+  `;; =>`, read as quoted data. The comparison is ClojureScript `=`,
+  so a set or a map matches whatever order it is printed in. The
+  expected value has to fit on that one line.
+* **Other forms run for their effect.** Forms with no `;; =>` after
+  them in their fence, such as a closing `def`, are evaluated and not
+  compared.
+
+A passing example prints its page, line and value, and the run ends
+with a `PASS` line that counts the examples and the pages. A mismatch
+stops the run and reports the page, the line, the expected value and
+the actual one. An example that throws is reported with its page and
+line. The script also rejects an unclosed fence, a `;; =>` with no
+expression or no expected value, and a listed page that has no
+`;; =>` at all.
+
+All the pages run in one Node process. A setting that is global to
+the process, such as the [SIMD switch](simd.md#enabling), carries over
+from one page to the pages that run after it.
+
+The check establishes that the examples return the values shown, in a
+development build under Node. It does not cover a page that is missing
+from the script's list or a fence with another tag. Code that needs
+re-frame2 cannot run here and is left to the
+[integration check](#re-frame2-integration). The check compares values
+only. A statement in prose, a timing or a published benchmark figure
+is compared with nothing. The benchmark tables have one narrower
+check: `npm run docs:datascript -- --check` fails when the
+[DataScript comparison](datascript-benchmarks.md) page is out of step
+with the recorded results.
+
+## Library tests against reference models { #storage-and-simd-tests }
+
+The library tests compare the engine with reference models that use
+none of its machinery: a plain set of `[entity value]` pairs, ordinary
+entity maps, a breadth-first search and a test applied to one array
+element at a time. The same edits go to the engine and to the model,
+and the two must agree.
+
+```sh
+npm test
+npm run test:release
+```
+
+`npm test` compiles the test namespaces under `test/` and runs them in
+Node. `npm run test:release` runs the same assertions on the advanced
+ClojureScript build.
+
+* **Storage.** The
+  [storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/storage_test.cljs)
+  check typed round trips, dictionary widths, runs of consecutive
+  entity IDs, numeric comparisons, block sharing across branches and
+  retained parents. A deterministic test compares transactions with a
+  plain set of pairs, both with and without a
+  [reverse index](indexes.md#reverse-index).
+* **SIMD.** The
+  [SIMD tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/simd_test.cljs)
+  compare the scalar path and the WebAssembly path with elementwise
+  predicates. They cover subarrays, signed limits, tails, chunk
+  boundaries and retained results. Under Node the WebAssembly module
+  is required to load, so a fallback to the scalar path cannot
+  silently replace the SIMD checks.
+* **Generated histories.** The
+  [property tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/properties_test.cljs)
+  maintain an independent model of ordinary entity maps. Each branch
+  checks the facts, the results, the signed changes, the retained
+  parent database and the reuse of an unchanged result's identity.
+* **Transitive closure.** The
+  [closure tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/closure_test.cljs)
+  compare with fresh breadth-first searches. They include a cycle that
+  loses its only link from outside and pairs that are reachable by
+  more than one path.
+* **Aggregates.** The
+  [aggregation tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/project_test.cljs)
+  compare incremental and full group results across every transition
+  of a small set.
+* **Fresh queries and views.** A fresh query and a
+  [materialised view](views.md) are evaluated by different code. The
+  tests require both to return the same rows for the same query, which
+  checks each against the other. The two share the query compiler,
+  the row matcher, the [access-path](execution.md#access-paths) lookup
+  and the storage layer, so this comparison does not test those.
+
+These tests run in Node. Their generated histories come from fixed
+seeds, so every run repeats the same cases, and a pass says nothing
+about a history that was not generated.
+
+### A longer branching history { #branching-history }
+
+The generated history can be lengthened without recompiling. The
+default is 48 transactions for each of three fixed seeds. After
+`npm run test:release`, the same compiled checks run with a longer
+history when `DATAFLOW_HISTORY_STEPS` is set, to an integer of at
+least 48. The example below runs 1,024 transactions per seed. In a
+POSIX shell, run
+
+```sh
+DATAFLOW_HISTORY_STEPS=1024 node out/tests.js
+```
+
+In PowerShell, run
+
+```powershell
+$env:DATAFLOW_HISTORY_STEPS = '1024'
+node out/tests.js
+```
+
+Every fifth transaction branches from an older database. The reference
+model computes headcounts by name and tag, shared names, prefix
+matches, payroll and joins from plain employee maps. The checks
+compare each transaction's signed changes, view contents, fresh
+queries and result identity, then read every earlier database again.
+The history deliberately keeps the old states live, so memory
+consumption grows with the number of transactions.
+
+## DataScript cross-checks { #datascript-cross-checks }
+
+Query results are compared with DataScript 1.8.1 in two suites. One
+runs in Node against DataScript's published JavaScript package. The
+other runs in Chromium against its native ClojureScript API. In both,
+the same edits are applied to the two libraries, and each query must
+return the same rows from DataScript, from a fresh Dataflow query and
+from a materialised view.
+
+```sh
+npm test
+npm run test:datascript
+```
+
+The
+[reference test](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/datascript_test.cljs)
+is part of `npm test`. It uses DataScript 1.8.1 from npm, translating
+keyword attributes to the JavaScript API's strings. For each of 65
+database states it compares six results from DataScript with both a
+fresh query and a materialised view. The cases cover grouping, a
+numeric predicate, reference traversal, a self-join, negation and
+`:with`. That is 390 comparisons across six query shapes. Separate
+checks record the [differences](datascript.md#shared-names) for
+selected pulls, references, missing IDs and undeclared attributes.
+
+`npm run test:datascript` checks the native ClojureScript APIs in
+Chromium. The
+[browser suite](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/verify.cljs)
+compares both libraries with explicit answers for 12 small cases. It
+also exercises a regression adapted from DataScript issue 373, which
+checks Dataflow's original 4,096 indexed values after changes on two
+independent branches.
+
+A separate history in the browser suite runs 12 queries on an initial
+database and 48 transactions, branching from an earlier database every
+fifth transaction. Each transaction gets three answers. DataScript
+runs the query, Dataflow runs it on a database with no views, and
+Dataflow reads it from a materialised view. The suite checks the exact
+added and removed rows against the difference between the two
+DataScript answers, then rereads the parent and ultimately every saved
+database. The same command checks the
+[benchmark workloads](datascript-benchmarks.md#run-the-comparison)
+without collecting timings.
+
+These checks cover the query shapes they name. They cannot establish
+general DataScript compatibility.
+
+## re-frame2 integration { #re-frame2-integration }
+
+The integration check runs [live queries](re-frame2.md#live-query)
+against the real re-frame2 subscription cache, in real frames, with
+re-frame2's plain-atom adapter under Node. It verifies that
+subscribers share one result, that the result advances when the
+database changes and that the query is released with its last
+subscriber.
+
+```sh
+npm ci
+npm run test:integration
+```
+
+The command needs a `re-frame2` checkout beside this repository. It
+reads the core sources from `../re-frame2/implementation/core/src`.
+The compiler and React come from this repository's development
+dependencies. The test prints `PASS re-frame2 subscriptions` followed
+by the behaviours it checked. Shadow may warn that the child project
+has no local compiler. The command uses the root installation and
+writes to `integration/.shadow-cljs`.
+
+The integration project has its own database of two employees. The
+[pay example](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/smoke.cljs)
+moves Maya over the threshold, raises her salary again without
+changing membership, repeats a no-op, undoes an edit and branches.
+Invalid pay in the second row of a batch leaves both the current
+database and the one kept for undo intact. A further 24 edits check
+the count and the membership together.
+
+The
+[lifecycle checks](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs)
+verify sharing, disposal, one-shot reads, watches, argument and frame
+isolation, skipped edits, dependent subscriptions and frame
+destruction. They also check that a subsequent transaction finds no
+live reader after release.
+
+The check uses the plain-atom adapter, and CI runs it against one
+pinned revision of re-frame2. It does not establish how a UI adapter
+mounts and unmounts components. An application has to verify that with
+its own adapter.
+
+### Reproducing the pinned CI build { #pinned-ci-build }
+
+This procedure is for maintainers who need the same re-frame2 sources
+that CI uses. CI checks out
+[the re-frame2 core source](https://github.com/day8/re-frame2/tree/a76a8945390131f82093c926c37f70f356d59feb/implementation/core/src)
+at a fixed revision. A fresh checkout can reproduce this setup without
+the rest of the re-frame2 implementation or its dependencies. In a
+POSIX shell, start with an unused `integration/upstream` path.
+
+```sh
+npm ci
+git init integration/upstream
+git -C integration/upstream remote add origin https://github.com/day8/re-frame2.git
+git -C integration/upstream sparse-checkout set --no-cone '/implementation/core/src/'
+git -C integration/upstream fetch --depth=1 --filter=blob:none origin a76a8945390131f82093c926c37f70f356d59feb
+git -C integration/upstream checkout --detach FETCH_HEAD
+export REFRAME2_SRC=upstream/implementation/core/src
+npm run test:integration
+```
+
+`REFRAME2_SRC` resolves relative to `integration/`. It can also be an
+absolute path to the directory containing `re_frame/core.cljc`.
+
+### A REPL in the integration project { #integration-repl }
+
+The integration project's namespaces, such as `example.team`, are not
+on the library's source path. A REPL that can load them starts from
+`integration/`, with the same `REFRAME2_SRC` setting as the check.
+
+```sh
+cd integration
+node ../node_modules/shadow-cljs/cli/runner.js node-repl
+```
+
+When the REPL prints `ready!`, the forms below load the example's
+registrations and install the wrapped plain-atom adapter.
+
+```cljs
+(require '[example.team :as team])
+(require '[re-frame.core :as rf])
+(require '[re-frame.substrate.plain-atom :as plain])
+(require '[re-frame2.dataflow.live :as live])
+(rf/init! (live/adapter plain/adapter))
+```
+
+## Browser checks { #browser-checks }
+
+The playground, the built site and three small application bundles
+each have a check that drives Chromium through Playwright. Each of the
+three runs without network access and fails on a page error.
+
+The playground check needs `npm run build`, which compiles the
+release bundle and writes the single-file offline playground.
+
+```sh
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+[The browser check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/browser.mjs)
+exercises edits, cancellation, branches, undo and reset at two
+viewport widths using the actual release bundle. At the narrow width
+it loads the single-file offline playground and fails if that file
+requests any other resource. At each state it uses the playground's
+own verify button, which compares a fresh query with the view, and it
+checks that the page does not scroll sideways. It also works the
+string-column explorer and the filters of the offline benchmark
+comparison page.
+
+The site check needs the built site, and building it needs
+[uv](https://docs.astral.sh/uv/getting-started/installation/) to run
+the pinned version of Zensical.
+
+```sh
+npm run site
+npx playwright install chromium
+npm run test:site
+```
+
+[The site check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/test-site.mjs)
+serves the files in `out/site` under the path the site is published
+at, without contacting the live site. It loads every page with its
+icon and images, and requires every internal link to reach an existing
+page and anchor. It works the editable queries and the index-order
+selector, follows the redirects from retired URLs, opens the
+playground and the benchmark explorer, steps through both animated
+explainers, confirms that every page is in the sidebar and runs one
+search.
+
+`npm run size` builds three advanced bundles of a small re-frame2 app.
+Before printing their [sizes](measurements.md#browser-bundle-size), it
+verifies the initial render and four edits in each build offline in
+Chromium. It needs the re-frame2 sources, as the integration check
+does.
+
+CI also runs the Chromium benchmark, with `npm run bench:browser` and
+`node scripts/bench-browser.mjs --consumers`. That run checks the
+benchmark's answers. Its timings are informational.
+
+Chromium is the only browser these checks use.
+
+## Rebuilding the WebAssembly module { #rebuilding-the-wasm-module }
+
+This procedure is for maintainers who change the C source of the SIMD
+module. Normal development and tests only need the checked-in
+ClojureScript.
+
+The committed module is generated from
+[select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c)
+and embedded as base64 text in
+`src/re_frame2/dataflow/simd_bytes.cljs`. CI runs
+`node wasm/build.mjs --check` with Clang and LLD 23 on Linux to verify
+that the embedded bytes match the C source.
+
+To regenerate, use Node 18 or newer and Clang with a matching
+WebAssembly linker on PATH. The current bytes were generated with
+Clang and LLD 23.1.8 on Linux. From the repository root run
+
+```sh
+node wasm/build.mjs
+node wasm/build.mjs --check
+```
+
+The first command rewrites the embedded file. The second compares the
+generated source to the committed file and changes nothing. Both
+refuse a module that has imports. The script runs `clang-23` by
+default. Set `CLANG` to the compiler executable to use another
+installation. Different toolchains can emit different bytecode, so the
+check can fail under another compiler version with the C source
+unchanged.

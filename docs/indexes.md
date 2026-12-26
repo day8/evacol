@@ -1,102 +1,323 @@
-# Reverse indexes
-
-The department table can tell us where Bob works. What if we know
-the department and want to find everyone who works there?
+# Reverse indexes: from an exact value to its entities
 
 A **reverse index** maps each distinct value of one attribute to the
-set of entity IDs that have that value. The query stays the same
-whether you add the index or leave Dataflow to scan the column.
+set of entity IDs that have it. It answers “which entities have this
+value?” with one lookup in a map. Without it, the same question is
+answered by a scan of the attribute's values.
 
-| Starting point | Question in Datalog | Answer |
-| --- | --- | --- |
-| Employee `102` | `[102 :dept ?team]` | `:engineering` |
-| Department `:engineering` | `[?e :dept :engineering]` | `101` and `102` |
+A reverse index belongs to one attribute, and for most attributes it
+is optional. It never changes the result of a query, only the work
+that produces the result. In return it takes memory and adds work to
+every transaction that edits the attribute.
 
-## Look in the other direction
+## The same facts, keyed by value { #reverse-index }
 
-The EV table for `:dept` keeps
-employee IDs in order. Dataflow can locate `102` and read the department
-beside it. To find everyone in Engineering, it can scan the department
-values and collect the corresponding IDs.
+An attribute's [EV table](storage.md#ev-table) is ordered by entity
+ID. Given an ID, Dataflow finds it in the E column and reads the value
+beside it. Given a value, the table offers nowhere to start, and every
+value has to be tested. A reverse index holds the attribute's facts
+grouped the other way. Each distinct value is a key, and beside it is
+the set of IDs of the entities that have that value.
 
-Read each column below from top to bottom. The reverse index groups
-the same three facts by department.
+For example, three employees have the departments below. The table has
+a row for each fact. The index has an entry for each distinct value.
 
-| EV table for `:dept` | Additional reverse index for `:dept` |
+| EV table for `:dept` | Reverse index on `:dept` |
 | --- | --- |
 | `101 → :engineering` | `:engineering → #{101 102}` |
 | `102 → :engineering` | `:sales → #{103}` |
 | `103 → :sales` | |
 
-One lookup now gives us the set of engineers. Counting them can be as
-simple as reading the size of that set. In return we spend memory on the
-index and keep it current when employees change departments.
+Both columns state the same three facts, and each serves one direction
+of lookup.
 
-## Try it with and without the index
+| What is known | Pattern | Read from | Answer |
+| --- | --- | --- | --- |
+| The employee, `102` | `[102 :dept ?dept]` | EV table | `:engineering` |
+| The department, `:engineering` | `[?e :dept :engineering]` | Reverse index | `101` and `102` |
 
-Run these blocks in a [fresh REPL](start.md#start-a-clojurescript-repl).
-Choose `:index? true` in the schema for the attribute you want to index.
+The index is an addition to the EV table and never a replacement for
+it. The table still holds every fact and still answers every lookup by
+entity ID. For a [many-valued attribute](eav.md#many-values), an
+entity appears in the set of each value it has.
+
+## Declaring a reverse index { #declaring }
+
+An attribute has a reverse index when its [schema](values.md#schema)
+entry says `:index? true`. A reference or a unique attribute has one
+whether or not the schema asks for it.
+
+The schema is given to `d/empty-db`, so the choice is made when the
+database is created. The index is filled as facts are loaded and kept
+current by every later transaction.
+
+The two databases below hold the same three employees. `plain` has no
+reverse index. `indexed` has one on `:dept` and one on `:salary`.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 
-(def employees [{:db/id 101 :dept :engineering}
-                {:db/id 102 :dept :engineering}
-                {:db/id 103 :dept :sales}])
+(def employees
+  [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])
 
-(defn directory [indexed?]
-  (d/db-with (d/empty-db {:dept {:type :keyword :index? indexed?}})
+(def plain
+  (d/db-with (d/empty-db {:name   {:type :string}
+                          :dept   {:type :keyword}
+                          :salary {:type :int}})
              employees))
 
-(def plain (directory false))
-(def indexed (directory true))
+(def indexed
+  (d/db-with (d/empty-db {:name   {:type :string}
+                          :dept   {:type :keyword :index? true}
+                          :salary {:type :int     :index? true}})
+             employees))
+
+(:indexed? (d/table-info plain :dept))   ;; => false
+(:indexed? (d/table-info indexed :dept)) ;; => true
+```
+
+[`d/table-info`](blocks.md#measuring) describes one attribute's table.
+Its `:indexed?` entry says whether that attribute has a reverse index.
+
+### References and unique attributes are always indexed { #references-and-unique-attributes-are-always-indexed }
+
+Every attribute of type `:ref` and every attribute declared
+`:unique? true` has a reverse index. Dataflow needs these lookups for
+its own work. Each fact added to a
+[unique attribute](values.md#uniqueness) is checked by asking which
+entities have its value.
+[`[:db/retractEntity e]`](values.md#retraction) finds the references
+to `e` by asking which entities have `e` as a value. For these
+attributes `:index?` has no effect, and `:index? false` doesn't remove
+the index.
+
+The schema below never mentions `:index?`. Its reference and its
+unique attribute are indexed, and its plain string is not.
+
+```clojure
+(def links
+  (d/empty-db {:manager {:type :ref}
+               :email   {:type :string :unique? true}
+               :name    {:type :string}}))
+
+(mapv #(:indexed? (d/table-info links %)) [:manager :email :name])
+;; => [true true false]
+```
+
+## The query is the same with or without the index { #same-query }
+
+A query never mentions an index. `d/q` uses the reverse index when a
+pattern supplies an exact value for an indexed attribute and leaves
+the entity open. Otherwise it reads the EV table. The value can be a
+constant in the pattern, a [query input](queries.md#inputs), or a
+variable bound by an earlier pattern.
+[How a query runs](execution.md#access-paths) describes how each
+pattern gets its access path.
+
+The query below asks who works in Engineering. It runs unchanged
+against both databases.
+
+```clojure
 (def engineers '[:find ?e :where [?e :dept :engineering]])
 
 (d/q engineers plain)   ;; => #{[101] [102]}
 (d/q engineers indexed) ;; => #{[101] [102]}
 ```
 
-Now move Bob to Sales. Which sets need updating? Both the old and new
-departments change. Dataflow handles that as part of the transaction.
+Against `plain`, the query scans the three department values and keeps
+the IDs beside the matches. Against `indexed`, it reads the set stored
+under `:engineering`. The results are equal.
+
+In the next query the value comes from a variable. The first pattern
+reads Bob's department and binds `?d`. The second then has a value and
+no entity.
 
 ```clojure
-(def moved (d/db-with indexed [{:db/id 102 :dept :sales}]))
-(d/q engineers moved) ;; => #{[101]}
-(d/q '[:find ?e :where [?e :dept :sales]] moved) ;; => #{[102] [103]}
-(d/q engineers indexed) ;; => #{[101] [102]}
+(def colleagues '[:find ?e :where [102 :dept ?d] [?e :dept ?d]])
+
+(d/q colleagues plain)   ;; => #{[101] [102]}
+(d/q colleagues indexed) ;; => #{[101] [102]}
 ```
 
-Only the two department sets touched by Bob's move need updating.
-The previous snapshot still answers the query using its earlier index.
+With the index, the second pattern is one lookup under the value of
+`?d`. Without it, the query finds the matching rows by a scan, or by
+building an [arrangement](execution.md#arrangements) for that step.
 
-## What does the index cover?
+## A reverse index answers exact matches, not ranges { #exact-values-only }
 
-If you only need a headcount, the set already knows its size. If you
-want names, the index gives you IDs and Dataflow still has to read
-the name table.
+A reverse index is a map. It finds an entry by equality and keeps its
+keys in no order, so it serves a pattern that names one exact value
+and nothing else. A range predicate such as `[(>= ?pay 100000)]` scans
+the V column whether or not `:salary` is indexed. So does a
+[text predicate](queries.md#text-predicates) such as `starts-with?` on
+an indexed string. The
+[AVE order](about-indexes.md#why-keep-facts-in-several-orders) of a
+conventional EAV database keeps an attribute's values sorted, so it
+serves a range as well.
+
+For example, the first query below names one salary. The second asks
+for a range of them.
+
+```clojure
+(def exactly  '[:find ?e :where [?e :salary 95000]])
+(def at-least '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]])
+
+(d/q exactly indexed)  ;; => #{[102]}
+(d/q at-least indexed) ;; => #{[101] [103]}
+(d/q at-least plain)   ;; => #{[101] [103]}
+```
+
+`exactly` is one lookup under `95000`. `at-least` does the same work
+against either database, a
+[vectorised scan](execution.md#vectorised-scans) of the three
+salaries. The index on `:salary` plays no part in it. The
+[index benchmarks](reverse-indexes.md#exact-salaries-and-salary-ranges)
+time both kinds of query with the index on and off.
+
+## A lookup returns a set of entity IDs { #what-a-lookup-returns }
+
+A lookup returns the set of entity IDs stored under the value. When no
+entity has the value, there is no entry and the pattern matches
+nothing. Three consequences follow from the answer being a set of IDs
+and no more.
+
+**A count is the size of the set.** A set knows its size. A query that
+counts the entities with one value reads that number and visits no ID.
+For example, the query below counts the engineers.
 
 ```clojure
 (def headcount '[:find (count ?e) :where [?e :dept :engineering]])
+
 (d/q headcount indexed) ;; => #{[2]}
-(d/q headcount moved)   ;; => #{[1]}
+(d/q headcount plain)   ;; => #{[2]}
 ```
 
-As in an AVE lookup, you start with an attribute and an exact value.
-A reverse index is a map, so it has no value order to exploit for
-a range query.
+Against `indexed`, the 2 is the size of `#{101 102}`. Against `plain`,
+the query scans the column and counts the matches. A count for every
+department is read the same way, one set size for each value.
 
-## When should you add one?
+```clojure
+(d/q '[:find ?dept (count ?e) :where [?e :dept ?dept]] indexed)
+;; => #{[:engineering 2] [:sales 1]}
+```
 
-* **Start with the scan** for occasional searches. Compact columns can
-  be quick to scan. A reverse index on salary won't help a range test
-  such as `>= 100000`.
-* **Consider an index** for repeated exact matches, especially when you
-  want a count or just a few IDs. References and unique attributes
-  already have reverse indexes.
-* **Measure the result you actually return.** In the [million-employee
-  benchmark](reverse-indexes.md#counting-a-team-or-listing-its-members),
-  an index made the team count much faster, but returning all 62,500 IDs
-  took longer. Building the result still costs time.
+[Count shortcuts](execution.md#count-shortcuts) lists the counts that
+a query answers from set sizes.
 
-The index benchmarks include load time, writes,
-memory and a way to estimate how many lookups repay the extra work.
+**Other attributes still need their tables.** The index holds IDs. A
+query that wants anything else about those entities takes each ID to
+another attribute's EV table. For example, the query below returns
+each engineer's name beside the ID.
+
+```clojure
+(d/q '[:find ?e ?name
+       :where [?e :dept :engineering]
+              [?e :name ?name]]
+     indexed)
+;; => #{[101 "Maya"] [102 "Bob"]}
+```
+
+The index supplies `101` and `102`. The two names come from two
+[lookups by entity ID](storage.md#lookup-by-entity-id) in the `:name`
+table.
+
+**The result still has to be built.** Every ID in the set becomes a
+row of the result. When tens of thousands of entities share a value,
+building those rows can cost more than finding the IDs did, and the
+index saves only the finding. The set also has no order. A query that
+[intersects](execution.md#id-intersection) it with the IDs from
+another clause first copies the IDs into a sorted array.
+
+## What a transaction does to the index { #maintenance }
+
+A transaction keeps the index in step with the EV table. For each fact
+it removes from an indexed attribute, it takes the entity's ID out of
+the set for that fact's value. For each fact it adds, it puts the ID
+into the set for the new value. A set that becomes empty is removed
+together with its key, and a value seen for the first time gets a new
+set. The table and its index change in the same transaction.
+
+Only the sets for the values that the transaction removes or adds are
+replaced. Every other set is shared with the earlier database. The
+earlier database keeps its own index, as it keeps
+[everything else](values.md#database-values), and goes on answering
+from it.
+
+The example below moves Bob to Sales. One fact,
+`[102 :dept :engineering]`, is replaced by another,
+`[102 :dept :sales]`.
+
+```clojure
+(def moved (d/db-with indexed [{:db/id 102 :dept :sales}]))
+
+(d/q engineers moved) ;; => #{[101]}
+(d/q '[:find ?e :where [?e :dept :sales]] moved) ;; => #{[102] [103]}
+(d/q headcount moved) ;; => #{[1]}
+
+(d/q engineers indexed) ;; => #{[101] [102]}
+(d/q headcount indexed) ;; => #{[2]}
+```
+
+Two sets differ between the two databases.
+
+| Value | Set in `indexed` | Set in `moved` |
+| --- | --- | --- |
+| `:engineering` | `#{101 102}` | `#{101}` |
+| `:sales` | `#{103}` | `#{102 103}` |
+
+`moved` answers from the new sets. `indexed` still lists Bob as an
+engineer.
+
+This upkeep is the price of the index. Loading puts every fact of the
+attribute into a set. Each later edit to the attribute updates a set
+for the old value, the new value or both, on top of the change to the
+EV table. Edits to other attributes cost nothing extra. The sets also
+take memory beside the table, which they don't replace.
+
+A [snapshot](values.md#save-and-restore) doesn't contain the index.
+`d/restore` builds it again, from the schema in the snapshot, as it
+loads the facts.
+
+## When a reverse index is worth adding { #when-to-add }
+
+A reverse index is worth adding when an attribute is looked up by
+exact value often enough that the scans it saves outweigh what it
+costs: a longer load, slower edits to that attribute and more memory.
+It saves the most when the answer is a count or a few IDs. It saves
+the least when the answer is a large share of the table.
+
+| What you need | Where to start |
+| --- | --- |
+| An occasional exact match | Scan the column. Measure how often you repeat the lookup. |
+| Frequent equality lookups or counts | Estimate the payback for that attribute. |
+| Thousands of IDs for one value | Time the full result. Fetching IDs is only part of the job. |
+| Values above a threshold | Keep the scan. This index supports equality. |
+
+The scan is the place to start. A V column is compact and quick to
+scan, so an occasional exact match rarely justifies an index.
+References and unique attributes need no decision, because they are
+always indexed.
+
+The [index benchmarks](reverse-indexes.md#counting-a-team-or-listing-its-members)
+show both ends of the range. With one million employees in 16 teams,
+counting one team's members took 5.3 ms without an index and 0.069 ms
+with one. Returning the same 62,500 IDs took 43.6 ms without the index
+and 56.2 ms with it. The count reads the size of a set. The list has
+to build 62,500 rows either way, and in that run taking the IDs from
+the set was slower than scanning the column for them.
+
+Whether the saving repays the cost depends on how many lookups happen
+between one load and the next. In the same benchmark the index on the
+team attribute added 1,566 ms to the load, which about 300 counts
+repay. The
+[break-even estimate](reverse-indexes.md#does-the-index-pay-for-itself)
+gives the arithmetic, and the
+[cost tables](reverse-indexes.md#load-time-memory-and-writes) give the
+load time, memory and edit time for three kinds of attribute.
+
+A query whose result is read again after every transaction is a
+different case. A [materialised view](views.md#when-a-view-pays-off)
+keeps that result current, so the fresh query that an index would
+speed up runs far less often.

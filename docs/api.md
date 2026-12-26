@@ -1,0 +1,364 @@
+# API reference: every public function
+
+The library has three public namespaces.
+
+| Namespace | Alias on this site | Holds |
+| --- | --- | --- |
+| `re-frame2.dataflow` | `d` | The database: facts, queries, views, saving. |
+| `re-frame2.dataflow.live` | `live` | The optional connection to re-frame2 subscriptions. |
+| `re-frame2.dataflow.simd` | `simd` | The switch for the WebAssembly scan module. |
+
+Every other namespace under `re-frame2.dataflow` is internal and can
+change without notice.
+
+An entry gives a function's arguments, its return value and the
+conditions under which it throws, and links to the page that explains
+the idea. A function that “returns a database” returns a new immutable
+value and leaves its argument as it was.
+
+## The functions at a glance { #summary }
+
+| Function | What it does |
+| --- | --- |
+| [`d/empty-db`](#empty-db) | Creates a database from a schema. |
+| [`d/db-with`](#db-with) | Applies a transaction and returns the new database. |
+| [`d/with`](#with) | Applies a transaction and returns a report of what changed. |
+| [`d/pull`](#pull) | Returns one entity as a map. |
+| [`d/pull-many`](#pull-many) | Returns one map per entity ID, in the order given. |
+| [`d/datoms`](#datoms) | Returns the `[entity value]` pairs of one attribute. |
+| [`d/q`](#q) | Runs a Datalog query from scratch. |
+| [`d/materialise`](#materialise) | Registers a named query whose result is kept current. |
+| [`d/view`](#view) | Reads the current result of a view. |
+| [`d/derive`](#derive) | Keeps a two-column query as a read-only attribute. |
+| [`d/closure`](#closure) | Keeps every pair reachable through a reference attribute. |
+| [`d/drop-view`](#drop-view) | Removes a view. |
+| [`d/explain`](#explain) | Reports how a view reads its inputs and what it retains. |
+| [`d/snapshot`](#snapshot) | Converts a database to plain data. |
+| [`d/restore`](#restore) | Rebuilds a database from a snapshot. |
+| [`d/table-info`](#table-info) | Reports the size of one attribute's table. |
+| [`d/retained-info`](#retained-info) | Reports the memory several databases hold between them. |
+| [`d/string-block`](#string-block) | Shows how one block of a string attribute is stored. |
+| [`live/adapter`](#live-adapter) | Wraps a re-frame2 adapter so that subscriptions can own views. |
+| [`live/query`](#live-query) | Makes a subscription handler from a query. |
+| [`live/status`](#live-status) | Reports the counts of one live query. |
+| [`simd/enable!`](#simd-enable) | Loads the WebAssembly module. |
+| [`simd/disable!`](#simd-disable) | Returns to the JavaScript loop. |
+| [`simd/enabled?`](#simd-enabled) | Says whether the module is loaded. |
+| [`simd/count-i32`](#simd-count-i32) | Counts the values of an `Int32Array` that pass a comparison. |
+| [`simd/select-i32`](#simd-select-i32) | Returns the positions of the values that pass a comparison. |
+
+## Creating and changing a database { #database }
+
+### `(d/empty-db schema)` { #empty-db }
+
+Returns a database with no facts. `schema` is a map from attribute
+keyword to a map of options.
+
+| Option | Value | Default |
+| --- | --- | --- |
+| `:type` | One of `:int`, `:long`, `:double`, `:boolean`, `:string`, `:keyword`, `:ref`, `:any`. Required. | |
+| `:many?` | `true` if an entity may hold several values. | `false` |
+| `:unique?` | `true` if no two entities may hold the same value. | `false` |
+| `:index?` | `true` to keep a reverse index. Always on for `:ref` and for `:unique?`. | `false` |
+| `:block-size` | The target number of rows in each block, a positive integer. | `512` |
+
+Throws when `schema` is not a map, when an attribute is not a keyword
+or is `:db/id`, when `:type` is missing or unknown, when an option has
+another name, when a flag is not a boolean, or when `:block-size` is
+not a positive integer.
+
+Explained in [Database values](values.md#schema).
+
+### `(d/db-with db tx)` { #db-with }
+
+Applies the transaction `tx` to `db` and returns the new database. It
+is `(:db-after (d/with db tx))` with one difference in cost: when `db`
+holds no facts and `tx` contains only additions, the facts are packed
+straight into blocks.
+
+`tx` is a sequential collection of edits. Each edit is one of:
+
+| Edit | Effect |
+| --- | --- |
+| `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. |
+| `[:db/add e a v]` | Adds one value. On a single-valued attribute it replaces the current value. |
+| `[:db/retract e a v]` | Removes that value if the entity holds it. |
+| `[:db/retract e a]` | Removes every value of attribute `a` from entity `e`. |
+| `[:db/retractEntity e]` | Removes every fact about `e` and every reference to `e` held by another entity. |
+
+An entity ID is an integer from 1 to 4,294,967,295. Edits apply in
+order and the transaction is atomic: if any edit is invalid, or a
+unique value would be held twice, or
+[a view rejects the result](views.md#views-can-reject-a-transaction),
+the call throws and no database is produced.
+
+Explained in [Database values](values.md#transactions).
+
+### `(d/with db tx)` { #with }
+
+Applies the transaction and returns a report.
+
+| Key | Value |
+| --- | --- |
+| `:db-before` | The database passed in. |
+| `:db-after` | The new database. |
+| `:changes` | A map from attribute to its net changes. Each change maps an `[entity value]` pair to `1` (now present) or `-1` (no longer present). Derived attributes that changed are included. |
+| `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
+| `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
+
+Explained in [Database values](values.md#transaction-report). The
+counts are explained in
+[How a view is maintained](differential.md#stage-deltas).
+
+## Reading facts { #reading }
+
+### `(d/pull db attrs id)` { #pull }
+
+Returns the entity `id` as a map from attribute to value, with the ID
+under `:db/id`. `attrs` is a vector of attribute keywords, or `'[*]`
+for every attribute the entity has. An attribute the entity lacks is
+left out. A many-valued attribute comes back as a set. An entity with
+no facts gives `nil`.
+
+Throws when `attrs` is not a vector, when it names an attribute that is
+not in the schema, or when `id` is not a valid entity ID.
+
+Explained in [Pull](pull.md#pull).
+
+### `(d/pull-many db attrs ids)` { #pull-many }
+
+Returns a vector with one `d/pull` result for each ID in `ids`, in the
+order given. A repeated ID gives a repeated map, and an entity with no
+facts gives `nil` at its position. Throws as `d/pull` does, and checks
+`attrs` even when `ids` is empty.
+
+Explained in [Pull](pull.md#pull-many).
+
+### `(d/datoms db attr)` { #datoms }
+
+Returns the `[entity value]` pairs of one attribute in ascending order
+of entity ID. A many-valued attribute gives one pair per value. The
+result can be reduced or turned into a sequence. Wrap it in `vec` or
+`set` to hold on to it. Throws for an attribute that is not in the
+schema.
+
+Explained in [EV per A](storage.md#datoms).
+
+### `(d/q query db & inputs)` { #q }
+
+Evaluates `query` against `db` and returns a set of rows. Each row is a
+vector with one element for each entry of `:find`. `inputs` supplies
+one value for each variable that follows `$` in `:in`, in order.
+
+Nothing is kept between calls. Throws when the query has a section or
+a clause form that
+[the language omits](queries.md#limits).
+
+The language is defined in [Datalog queries](queries.md#query-shape)
+and [Aggregates](aggregates.md#basis). The evaluation is described in
+[How a query runs](execution.md#access-paths).
+
+## Views { #views }
+
+### `(d/materialise db name query & inputs)` { #materialise }
+
+Returns a database in which the result of `query` is kept current
+under `name`. Every later transaction on that database, and on
+the databases that descend from it, updates the result.
+
+`name` must be a keyword other than `:db/id` that is not already the
+name of an attribute or a view, and the call throws otherwise. `inputs`
+is as for `d/q`. The query may read a view registered earlier with a
+clause of the form `[(:view :other) ?x …]`.
+
+Explained in [Materialised views](views.md#materialise).
+
+### `(d/view db name)` { #view }
+
+Returns the current result of the view `name` as a set of rows. When a
+transaction leaves the result unchanged, the new database returns the
+identical object. Throws for a name that is not a view.
+
+Explained in [Materialised views](views.md#reading-a-view).
+
+### `(d/derive db name spec query & inputs)` { #derive }
+
+Does what `d/materialise` does and also stores the result as a
+read-only attribute called `name`. The query must return two columns,
+an entity ID and a value. `spec` is a schema entry for the new
+attribute, as given to `d/empty-db`. Throws when `spec` is not a map or
+the query does not have exactly two `:find` terms.
+
+The attribute can be pulled, queried and read with `d/view`. A
+transaction cannot edit it. A transaction that would give the attribute
+a value of the wrong type, or two values where `spec` allows one,
+throws.
+
+Explained in [Derived attributes](derive.md#derive).
+
+### `(d/closure db name attr)` { #closure }
+
+Returns a database that keeps, under `name`, every pair `[from to]` in
+which `to` can be reached from `from` by following `attr` one or more
+times. `attr` must have the type `:ref`, and the call throws otherwise.
+The result is a view and also a read-only, many-valued reference
+attribute.
+
+Explained in [Transitive closure](recursion.md#closure).
+
+### `(d/drop-view db name)` { #drop-view }
+
+Returns a database without the view `name`. For a derived attribute or
+a closure it also removes the attribute. Throws when `name` is not a
+view. Throws when another view reads it, and names the dependents in
+the error data. Remove those first.
+
+Explained in [Materialised views](views.md#drop-view).
+
+### `(d/explain db name)` { #explain }
+
+Returns a description of the view `name`. Throws when `name` is not a
+view.
+
+| Key | Value |
+| --- | --- |
+| `:dependencies` | The set of attributes and views it reads. |
+| `:rows` | The number of rows in its result. |
+| `:steps` | For a view defined by a query, one map per step: where it reads from (`:source`), its access path (`:access`) and the number of join keys it retains (`:left-keys`), among others. |
+| `:value-counts` | Present when the view is kept as a count per value. Holds the `:attribute` and the number of `:groups`. |
+| `:closure` | Present for a closure. Holds the source attribute. |
+
+Explained in [How a view is maintained](differential.md#explain).
+
+## Saving and restoring { #saving }
+
+### `(d/snapshot db)` { #snapshot }
+
+Returns the database as plain data that can be printed, stored and
+compared.
+
+| Key | Value |
+| --- | --- |
+| `:format` | `:re-frame2.dataflow/v1` |
+| `:schema` | The schema, without derived attributes. |
+| `:facts` | A map from attribute to a set of `[entity value]` pairs. |
+| `:definitions` | A vector with one entry per view, in the order the views were registered: `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
+
+The results of views, the facts of derived attributes, the reverse
+indexes and the blocks are left out, because `d/restore` rebuilds
+them.
+
+### `(d/restore snapshot)` { #restore }
+
+Returns a database built from a snapshot. It checks the schema and
+every fact again, then registers each definition in order, which
+recomputes each view. Throws when the format is not recognised or the
+data is malformed.
+
+Both are explained in [Database values](values.md#save-and-restore).
+
+## Inspecting storage { #inspecting-storage }
+
+These three functions report on the layout. Each throws for an
+attribute that is not in the schema.
+
+### `(d/table-info db attr)` { #table-info }
+
+Returns a map describing the table of one attribute: `:type`, `:rows`,
+`:blocks`, `:block-size`, `:bytes` and `:indexed?`. `:bytes` counts the
+typed arrays of the E and V columns. It leaves out dictionaries, the
+reverse index and the sorted map that holds the blocks.
+
+### `(d/retained-info dbs attr)` { #retained-info }
+
+Takes a collection of databases and returns what the tables of `attr`
+in all of them hold between them, counting each shared block once:
+`:bytes`, `:buffers`, `:blocks` and `:dictionary-entries`. It measures
+what keeping earlier databases costs.
+
+### `(d/string-block db attr e)` { #string-block }
+
+Returns a copy of the block that holds entity `e` in a string
+attribute: `:entities`, `:strings` and `:codes`. `:codes` is `nil` for
+a block that stores its strings directly. Returns `nil` when `e` has no
+value for `attr`. Throws when `attr` is not a `:string` attribute or
+`e` is not a valid entity ID.
+
+The two measuring functions are explained in
+[Blocks](blocks.md#measuring), and `d/string-block` under
+[string columns](blocks.md#string-columns) on the same page.
+
+## `re-frame2.dataflow.live` { #live }
+
+### `(live/adapter base)` { #live-adapter }
+
+Takes a re-frame2 adapter map and returns one whose derived values can
+own a view. `base` must supply the functions `:make-derived-value`,
+`:add-on-dispose!` and `:dispose!`, and the call throws otherwise.
+Wrapping the same adapter twice returns the same wrapped adapter.
+
+### `(live/query path query-form)` { #live-query }
+
+Returns a handler for `rf/reg-sub`. `path` is a vector that locates a
+database in app-db, and `query-form` is a query vector. The call throws
+when either is not a vector. The values that follow the subscription
+ID in a subscription vector become the query's inputs.
+
+Under an adapter wrapped by `live/adapter`, the handler keeps the
+result current from one database to the next. It runs `d/q` each time
+instead in three cases: without a wrapped adapter, in a subscription
+that has more than one input signal, and for the second and later
+queries called inside one handler. When there is no database at
+`path`, it returns `#{}`.
+
+### `(live/status reaction)` { #live-status }
+
+Returns the counts of one live query: `:builds`, `:advances`, `:skips`
+and `:indexes`. `:last-batches` is present after an advance or a skip,
+and `:last-work` after an advance only. Returns `nil` before the first
+evaluation and after disposal. No facts, arguments or result rows are included.
+
+All three are explained in
+[Live queries in re-frame2](re-frame2.md#live-query).
+
+## `re-frame2.dataflow.simd` { #simd }
+
+### `(simd/enable!)` { #simd-enable }
+
+Tries to load the WebAssembly module and returns `true` if it is now
+in use. Where WebAssembly or its SIMD instructions are unavailable, or
+a content security policy forbids it, the call returns `false` and
+queries keep using JavaScript.
+
+### `(simd/disable!)` { #simd-disable }
+
+Releases the module's memory and returns `false`. Queries use
+JavaScript from then on.
+
+### `(simd/enabled?)` { #simd-enabled }
+
+Returns `true` while the module is loaded.
+
+### `(simd/count-i32 values op k)` { #simd-count-i32 }
+
+Returns the number of elements of `values` for which `(op element k)`
+holds. `values` is an `Int32Array`, `op` is one of the symbols `=`,
+`not=`, `<`, `<=`, `>` and `>=`, and `k` is a number.
+
+A second form, `(simd/count-i32 values op k codes code)`, counts only
+the positions at which the typed array `codes` holds `code`. `codes`
+must be as long as `values`.
+
+Throws when an argument is not of these kinds.
+
+### `(simd/select-i32 values op k)` { #simd-select-i32 }
+
+Returns a `Uint32Array` of the positions, in ascending order, of the
+elements that pass the same comparison. Throws when `values` is not an
+`Int32Array`, `op` is not one of the six symbols or `k` is not a
+number.
+
+Both functions are what a query's scans call. They work whether or not
+the module is loaded, and an application has no need to call them.
+
+Explained in [WebAssembly SIMD](simd.md#enabling).

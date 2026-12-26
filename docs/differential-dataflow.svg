@@ -58,9 +58,7 @@
   </g>
 
   <!-- Each transaction changes the weight of two distinct salary facts. -->
-  <circle cx="46" cy="136" r="16" fill="#193550"/>
-  <text x="46" y="142" class="step">1</text>
-  <text x="74" y="144" class="title">Edit the facts</text>
+  <text x="30" y="144" class="title">Changed facts</text>
   <text x="30" y="173" class="note"><tspan class="code remove">−1</tspan> removes the old fact.</text>
   <text x="30" y="198" class="note"><tspan class="code add">+1</tspan> adds the new one.</text>
   <g transform="translate(0 112)">
@@ -72,9 +70,7 @@
   </g>
 
   <!-- An old qualifying salary passes through the predicate with its negative weight. -->
-  <circle cx="46" cy="236" r="16" fill="#193550"/>
-  <text x="46" y="242" class="step">2</text>
-  <text x="74" y="244" class="title">Test each salary</text>
+  <text x="30" y="244" class="title">The salary test</text>
   <text x="30" y="273" class="note">At least <tspan class="code">$100,000</tspan>?</text>
   <path class="trace" stroke="#8093a5" d="M345 163V214M335 214H355"/>
   <text x="345" y="242" class="caption centre">Stops here</text>
@@ -85,11 +81,9 @@
   </g>
 
   <!-- The projection onto ID allows opposite changes to cancel. -->
-  <circle cx="46" cy="324" r="16" fill="#193550"/>
-  <text x="46" y="330" class="step">3</text>
-  <text x="74" y="332" class="title">Keep just the ID</text>
-  <text x="30" y="361" class="note">Combine the changes</text>
-  <text x="30" y="385" class="note">for the same employee.</text>
+  <text x="30" y="332" class="title">Only the ID is kept</text>
+  <text x="30" y="361" class="note">Equal rows add</text>
+  <text x="30" y="385" class="note">their weights.</text>
   <g transform="translate(0 300)">
     <use xlink:href="#insert" x="432"/>
     <use xlink:href="#retract" x="618"/>
@@ -106,11 +100,9 @@
   <text x="774" y="429" class="code centre key">−1 + 1 = 0</text>
 
   <!-- Below, both results have the same members. Only the first report adds a row. -->
-  <circle cx="46" cy="485" r="16" fill="#193550"/>
-  <text x="46" y="491" class="step">4</text>
-  <text x="74" y="493" class="title">Update the view</text>
+  <text x="30" y="493" class="title">The name lookup</text>
   <text x="30" y="523" class="note">Only a nonzero change</text>
-  <text x="30" y="547" class="note">reaches the name lookup.</text>
+  <text x="30" y="547" class="note">reaches it.</text>
   <text x="426" y="489" class="centre add">Look up 102 and add Bob.</text>
   <text x="774" y="489" class="centre key">Changes cancel. Skip lookup.</text>
   <g transform="translate(270 508)">

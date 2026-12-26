@@ -1,145 +1,85 @@
-# Using Dataflow with re-frame2
+# Live queries in re-frame2: a subscription that owns a view
 
-**re-frame2 is optional.** You can query a database and maintain views
-in plain ClojureScript. With re-frame2, you can give a view the same
-lifetime as the components that need it.
+A **live query** is a [materialised view](views.md) that belongs to a
+re-frame2 subscription and not to the database. The view is built when
+the subscription is first read. It is advanced when the database value
+held in application state is replaced, and it is released when the
+last subscriber leaves. The query's result is the subscription's
+value, and nothing is written into the database value.
 
-In re-frame2, a **subscription** gives a component a value derived from
-application state. A component can stop following it when it leaves the
-screen. Here the derived value is the result of a Datalog query.
+In [re-frame2](https://github.com/day8/re-frame2), a **subscription**
+is a named value computed from **app-db**, the application's state,
+and registered with `rf/reg-sub`. A component reads the subscription
+while it is on screen and stops when it leaves. With a live query,
+app-db holds a [database value](values.md#database-values) and the
+subscription's handler is a Datalog query over it. An event handler
+only stores the next database value. No handler or component works
+out which rows to add or remove.
 
-If you know `rf/reg-sub`, the change is in the handler. With
-`live/adapter` installed, `live/query` can update the previous answer
-when an employee's salary changes. Your event handler just stores the new
-database value. The subscription owns the work needed to maintain the list.
-Neither component needs to calculate which rows to add or remove.
+re-frame2 is optional. Everything in `re-frame2.dataflow` runs in
+plain ClojureScript, and the library does not depend on re-frame2.
+The namespace `re-frame2.dataflow.live` adds live queries through
+three functions, `live/adapter`, `live/query` and `live/status`.
+[Choosing between `d/q`, a view and a live query](views.md#choosing)
+compares the three ways to get a result.
 
-| Need | Use | Lifetime |
-| --- | --- | --- |
-| One answer | `(d/q query db)` | This call |
-| A query for an open screen | `live/query` in `rf/reg-sub` | The shared reaction |
-| A result that belongs in snapshots or feeds another query | `d/materialise` and `d/view` | Until `d/drop-view` in that branch |
+## `live/adapter` ties a view's lifetime to a reaction { #adapter }
 
-## One list, two readers in re-frame2
+An **adapter** connects re-frame2 to a view library, and `rf/init!`
+installs one when the application starts. The adapter creates each
+**reaction**, the container that holds a subscription's current
+value. `rf/subscribe` returns the reaction, and a component
+dereferences it to read the value.
 
-The directory query lists engineers
-earning at least $100,000. A badge beside the list counts the names.
-Maya already qualifies. Bob earns $95,000 and gets two $10,000 raises.
-
-Both components can share the query without calling `d/materialise`.
-Store the [initial database](views.md#1-store-the-three-employees) at
-`:directory` in re-frame2's application state, `app-db`. A pay event
-replaces the snapshot there with the result of `d/db-with`.
-
-In your re-frame2 app, use `re-frame.core` as `rf` and
-`re-frame2.dataflow.live` as `live`. At startup, wrap your usual
-adapter with `live/adapter`. Register the `seniors` query as a subscription.
+`(live/adapter adapter)` returns an adapter that does one more thing.
+When it creates a reaction, it gives the reaction a private place to
+keep one live query, and it registers a callback that releases the
+live query when the reaction is disposed. The application installs the
+wrapped adapter in place of the original, once, at startup.
 
 ```cljs
 (rf/init! (live/adapter adapter))
-
-(rf/reg-sub ::seniors
-  (live/query [:directory] seniors))
 ```
 
-`[:directory]` locates the database in `app-db`. The list displays the
-result of `[::seniors]` and the badge counts its rows.
+Four rules apply.
 
-| What happens on screen | What the readers share |
-| --- | --- |
-| Both subscribe in the same frame. | The first read builds one shared result. The list shows Maya and the badge reads 1. |
-| Bob gets his first raise. | The list gains Bob. The badge counts two rows. |
-| Bob gets his second raise. | The readers get the same result object. The list and count stay the same. |
-| The list unsubscribes. | The badge still uses the query. |
-| The badge unsubscribes too. | re-frame2 releases the plan. A later subscriber starts from the current facts. |
+* **The adapter must support disposal.** It has to supply the
+  functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`.
+  Otherwise `live/adapter` throws “Live queries require disposable
+  derived values”.
+* **Wrapping twice is harmless.** Wrapping the same adapter again, or
+  wrapping the result, returns the same wrapped adapter.
+* **Only a reaction with one source is managed.** A subscription that
+  reads app-db directly has one source, and that is the kind
+  `live/query` is written for. A reaction with several sources, such
+  as a subscription that combines two others, is created exactly as
+  the original adapter creates it.
+* **Without the wrapper, results are still correct.** A `live/query`
+  handler that runs outside a managed reaction runs a fresh `d/q` on
+  every evaluation. In a debug build, each such handler logs one
+  console warning the first time that happens.
 
-With the plain-atom adapter, a watch on the subscription receives **one
-notification for two raises**. Subscribing and unsubscribing leave the
-database and undo history untouched.
+## `live/query` makes a query a subscription handler { #live-query }
 
-## Try it
+`(live/query path query)` returns a handler for `rf/reg-sub`. `path`
+is a vector that locates the database value inside app-db, as `get-in`
+would. `query` is a query vector in the
+[grammar that `d/q` accepts](queries.md#query-shape). The
+subscription's value is the query's result, a set of rows.
 
-The integration example uses a separate two-person database. We'll
-subscribe twice in the same frame, change a salary and release both
-readers. The query should stay active until the last reader leaves.
+A **subscription vector** is a subscription's ID followed by any
+arguments, such as `[::earners 100000]`. The arguments become the
+query's [scalar inputs](queries.md#inputs). They are matched in order
+to the variables that follow `$` in `:in`, and there must be exactly
+as many arguments as variables. A query with no `:in` takes a
+subscription vector that holds the ID alone.
 
-Use Node 24 and JDK 21. If you already have a sibling `re-frame2` checkout,
-run these commands from the dataflow repository root. The test reads
-`../re-frame2/implementation/core/src`. The compiler and React come from
-this repository's development dependencies.
+For example, the
+[integration project](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/team.cljs)
+registers a subscription for the IDs of everyone who earns at least a
+given amount.
 
-```sh
-npm ci
-npm run test:integration
-```
-
-The test prints `PASS re-frame2 subscriptions` followed by the behaviours
-it checked. Shadow may warn that the child project has no local compiler.
-The command uses the root installation and writes to `integration/.shadow-cljs`.
-
-### Reproduce the pinned CI build
-
-CI checks out [the re-frame2 core source](https://github.com/day8/re-frame2/tree/a76a8945390131f82093c926c37f70f356d59feb/implementation/core/src)
-at a fixed revision. A fresh checkout can reproduce this setup without the
-rest of the re-frame2 implementation or its dependencies. In a POSIX shell,
-start with an unused `integration/upstream` path.
-
-```sh
-npm ci
-git init integration/upstream
-git -C integration/upstream remote add origin https://github.com/day8/re-frame2.git
-git -C integration/upstream sparse-checkout set --no-cone '/implementation/core/src/'
-git -C integration/upstream fetch --depth=1 --filter=blob:none origin a76a8945390131f82093c926c37f70f356d59feb
-git -C integration/upstream checkout --detach FETCH_HEAD
-export REFRAME2_SRC=upstream/implementation/core/src
-npm run test:integration
-```
-
-`REFRAME2_SRC` resolves relative to `integration/`. It can also be an absolute
-path to the directory containing `re_frame/core.cljc`.
-
-## Follow two readers
-
-The [example namespace](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/team.cljs) belongs to
-the integration project. The library's `src` directory does not contain
-`example.team`. To step through this lesson interactively, run these commands
-from the dataflow project root after the integration check. Keep the same
-`REFRAME2_SRC` setting if you used the pinned checkout.
-
-```sh
-cd integration
-node ../node_modules/shadow-cljs/cli/runner.js node-repl
-```
-
-Wait for `ready!`. In this fresh REPL, load the existing registrations and
-install the decorated plain-atom adapter once.
-
-```clojure
-(require '[example.team :as team])
-(require '[re-frame.core :as rf])
-(require '[re-frame.substrate.plain-atom :as plain])
-(require '[re-frame2.dataflow.live :as live])
-(rf/init! (live/adapter plain/adapter))
-```
-
-The wrapper matters. Without it, the handler can still return correct
-answers by running a fresh `d/q`. In a debug build, each `live/query`
-handler warns once if it reads a database outside a managed reaction.
-To check that the subscription is maintaining the result, look for one
-build and an advance in
-[`live/status`](#inspect-a-subscription) after the edit in step 2.
-
-### 1. Locate the data and the query
-
-The `::team/start` event creates a database with Maya (101) earning $99,000
-and Eli (102) earning $120,000. The current snapshot lives at
-`[::team/team :current]` in app-db. With the alias above, `::team/team`
-expands to `:example.team/team`.
-
-Here is the registration you loaded, shown in its original namespace.
-**Read it only.** The unqualified `::team` here refers to the same key.
-
-```clojure
+```cljs
 (rf/reg-sub ::earners
   {:sensitive [[]]}
   (live/query [::team :current]
@@ -147,17 +87,78 @@ Here is the registration you loaded, shown in its original namespace.
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
 ```
 
-The vector path locates the database. Values after the subscription ID
-supply the scalar `:in` arguments in order. `::team/earners` returns IDs
-across all departments. A separate subscription, `::team/members`, returns
-IDs and names of qualifying engineers. `::team/headcount` counts that list.
+The database value is at `[::team :current]` in app-db. The
+subscription vector `[::earners 100000]` binds `?minimum` to `100000`.
+`[::earners 110000]` is a different subscription vector, so it is a
+separate live query with its own result. The option
+`{:sensitive [[]]}` concerns traces and is covered
+[below](#database-values-in-app-db).
 
-### 2. Subscribe twice and make one edit
+Three further rules govern the handler.
 
-Paste the whole block. Before running it, predict which IDs will appear in
-the first and second sets. Do both subscribers need to build a plan?
+* **An empty path means app-db is the database.**
+  `(live/query [] query)` reads app-db itself.
+* **A missing database gives an empty result.** When nothing is at the
+  path, the handler returns `#{}` and releases any view it held.
+* **Only the first call in a composite handler is incremental.** A
+  handler can call the function that `live/query` returns as one part
+  of a larger computation, and it can call several. The reaction has
+  room for one live query, and the first call takes it. Every other
+  call runs as a fresh query each time the handler is evaluated. All
+  of them return correct results.
 
-```clojure
+## Lifetime and sharing follow the reaction { #lifetime }
+
+A **frame** holds one running instance of an application: its app-db
+and its cache of subscriptions. Within a frame, re-frame2 keeps one
+reaction for each distinct subscription vector, however many
+components subscribe to it. A live query belongs to that reaction, so
+the reaction decides who shares the view and how long it lives.
+
+* **Shared.** Subscribers in the same frame with the same subscription
+  vector share one reaction, one view and one result. A different
+  argument or a different frame means a different reaction with its
+  own view.
+* **Built on first read.** The first evaluation of the handler builds
+  the view from the facts in the database at that moment. With the
+  plain-atom adapter, that is the first dereference or the first
+  watch.
+* **Advanced on change.** When the handler is next given a different
+  database value, the view is advanced by the changes that separate
+  the two databases. If none of those changes touches an attribute or
+  view that the query reads, the advance is skipped. If app-db changed
+  elsewhere and the database value is the same object, the previous
+  result is returned at once.
+* **Stable when unchanged.** When an advance leaves the result as it
+  was, subscribers receive [the same object](views.md#result-identity)
+  as before, and a watch on the reaction is not notified.
+* **Released with the last subscriber.** When the last subscriber
+  unsubscribes, re-frame2 disposes of the reaction and the view is
+  released. A later subscriber gets a new reaction, which builds a new
+  view from the facts current at that time.
+* **Kept out of the database.** The view is not written into the
+  database value or into app-db. `d/snapshot` of the database lists no
+  definition for it.
+* **Released on error.** If the query throws while its view is being
+  built or advanced, the view is released before the error is thrown
+  again.
+
+The example below subscribes twice to `[::team/earners 100000]` in one
+frame, changes one salary and reads again. It uses the integration
+project's registrations. That project has its own database of two
+employees, separate from the three used on the other pages: Maya, ID
+101, on $99,000 and Eli, ID 102, on $120,000. The `::team/start` event
+stores that database at `[::team/team :current]`, and `::team/pay`
+replaces it with the result of `d/db-with`.
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl),
+with the wrapped plain-atom adapter installed and `example.team`
+under the alias `team`. The keywords registered there as `::earners` and
+`::team` are therefore written `::team/earners` and `::team/team`.
+
+```cljs
 (let [frame (rf/make-frame {:initial-events [[::team/start]]})
       opts  {:frame frame}
       a     (rf/subscribe [::team/earners 100000] opts)
@@ -175,115 +176,217 @@ the first and second sets. Do both subscribers need to build a plan?
 ;; => [true #{[102]} #{[101] [102]} {:builds 1 :advances 1}]
 ```
 
-The same frame and concrete subscription vector give the two readers one
-reaction. With the plain-atom adapter, the first dereference or watch builds
-the result. The edit advances it once. The first unsubscribe leaves one
-reader. The second disposes the reaction. A later subscription starts with
-the then current facts. Enter `:repl/quit` to leave the REPL.
+The four parts of the result show the rules at work.
 
-**Try a variation.** Change both thresholds to `110000`. Both reads now
-return `#{[102]}`. The salary changed, so the plan still advanced. A watch
-would receive no change to its answer. The
-[lifecycle check](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs) tests this
-distinction, including subscriptions that share an input.
+| Part | What it shows |
+| --- | --- |
+| `true` | `a` and `b` are the same reaction. The frame and the subscription vector are the same, so the two subscribers share it. |
+| `#{[102]}` | The first dereference built the view. Only Eli earns $100,000 or more. |
+| `#{[101] [102]}` | The pay event stored a database in which Maya earns $105,000. The read through `b` returns the advanced result. |
+| `{:builds 1 :advances 1}` | One build and one advance served both subscribers. |
 
-### 3. Transfer the pattern to an application
+The first `rf/unsubscribe` leaves one subscriber, and the view stays.
+The second disposes of the reaction and releases the view.
 
-* At app startup wrap the adapter you install with `live/adapter`.
-  The dataflow library has no re-frame runtime dependency.
-* In an event handler update the database with `d/db-with`. A query handler
-  should never write a view into app-db. Pass `[]` as the path if app-db is
-  itself the database. A missing database releases the plan and yields `#{}`.
-* In a component use your adapter's usual subscription lifecycle. This
-  example uses `dispatch-sync` to make a test deterministic. Use normal
-  dispatch for UI events. Verify unmount behaviour in your own UI adapter.
-  These tests use plain-atom in ClojureScript.
-* For each programmatic `rf/subscribe` call, call `rf/unsubscribe` once.
-  Removing a watch leaves your subscription active. A dependent such as
-  `::team/headcount` also owns its input until the dependent is disposed.
-  For a single answer use `rf/subscribe-once` or supply an app-db value to
-  `rf/compute-sub`.
+An advance is not the same as a changed result. With `110000` in both
+subscription vectors, both reads return `#{[102]}`. `:advances` is
+still 1, because the salary changed and the view had to process the
+change. The result is the same object, so a watch would receive
+nothing. The
+[lifecycle check](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs)
+puts a watch on a subscription and raises Maya's salary twice, to
+$100,000 and then to $110,000. The view advances twice and the watch
+is notified once, for the raise that changed the result.
 
-## Different parameters can still share an index
+## Arrangements are shared across arguments { #shared-arrangements }
 
-Consider eight subscriptions for eight different teams. They need distinct
-answers. Each looks up employees by the same column, so they can share one
-index. A new application might register this handler for its own `:team`
-attribute and `[:directory :current]` database path.
+Subscriptions with different arguments have different results, and
+each has its own view. They can still share an
+[arrangement](execution.md#arrangements). Live queries that look up
+the same attribute or view by the same columns use one arrangement
+between them. It is held outside the database value for as long as at
+least one live query reads it.
 
-```clojure
-(rf/reg-sub ::by-team
-  {:sensitive [[]]}
-  (live/query [:directory :current]
-              '[:find ?e :in $ ?team :where [?e :team ?team]]))
+For example, the integration project's
+[benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/fanout.cljs)
+registers a subscription for the IDs of the people on one team.
+
+```cljs
+(rf/reg-sub ::people (live/query [:team] '[:find ?e :in $ ?team :where [?e :team ?team]]))
 ```
 
-The first active plan builds the missing lookup. Later plans reuse it while
-the source column and key positions are identical. After an edit, the first
-reader to see the changed column updates the index. Other readers on the
-same version reuse that work. A reader still looking at an older version
-has its own correct index. The last user of a temporary index releases it.
+The team is an input, so `[::people "team-0"]` and
+`[::people "team-1"]` are separate live queries with separate
+results. Each finds its rows by the value of `:team`. All of them read
+one arrangement, which maps each team to the entity IDs on it.
 
-A declared reverse index (`:index? true`) stays in the database even with
-no subscribers. This costs work at load and edit time but can make the
-first lookup cheaper. See [the one- and eight-subscription benchmark](measurements.md#sharing-live-indexes).
+* **The first live query builds it.** Later ones reuse it when they
+  read the same attribute or view by the same key columns.
+* **It follows the table, not the database value.** The arrangement
+  belongs to one value of the EV table, or of the view's result, that
+  it indexes. A transaction that edits only other attributes leaves
+  that table, and the arrangement, as they were.
+* **An edit is applied once.** After a transaction changes the
+  attribute, the first live query to read the new database updates the
+  arrangement. The others reuse that work when they read the same
+  database. A live query still on the earlier database keeps a correct
+  arrangement for it.
+* **The last live query releases it.** An arrangement with no readers
+  is dropped.
+* **The database's own arrangement comes first.** When a materialised
+  view in the database already keeps the same arrangement, live
+  queries read that one and build nothing.
 
-## What happens if the screen misses edits?
+A [reverse index](indexes.md#reverse-index) declared with
+`:index? true` removes the need for the arrangement. It stays in the
+database with no subscribers at all. That costs work at load time and
+on every edit to the attribute, and it can make the first read
+cheaper. The
+[benchmark with one and with eight subscriptions](measurements.md#sharing-live-indexes)
+measures both choices.
 
-With a watch, plain-atom evaluates on each change. Without a watch, a read
-can skip several database versions. A direct child always carries the
-transaction's complete difference for an active reader. For a short gap
-the engine combines signed changes and advances once. A raise followed by
-a reversal can cancel completely. No intermediate answer is delivered.
+## A reader that misses edits catches up within limits { #missed-edits }
 
-The current limit for a longer gap is eight transactions and 256 signed
-row changes in total, counting derived and named outputs as well. A
-replacement normally counts as two changes. These are limits on the
-optimisation. If either limit is exceeded, or after undo, restore or an
-unrelated branch switch, the next read rebuilds from the selected snapshot.
-The database stays correct at any gap size.
+A live query advances from the database value it last read to the one
+it is given next. When one transaction separates the two, the view
+receives that transaction's changes whole. When several separate
+them, Dataflow adds their signed changes together and advances the
+view once, up to a limit. Past the limit the view is rebuilt from the
+facts. The limit bounds an optimisation, not correctness. The result
+is right at any gap.
 
-## Inspect a subscription
+A reader falls behind when nothing evaluates the handler between
+transactions. With a watch on the reaction, the plain-atom adapter
+evaluates it on every change. Without a watch, evaluation waits for
+the next read, and several database values can pass in the meantime.
 
-`(live/status reaction)` returns `nil` before the first evaluation or after
-disposal. It exposes work counts without returning facts or query arguments.
+* **One transaction.** The changes from a database to its direct child
+  are always handed over complete, however many there are.
+* **A short gap.** The
+  [signed changes](differential.md#signed-changes) of the transactions
+  are summed and the view advances once on the net change. Changes
+  that cancel disappear, so a raise followed by its reversal leaves
+  nothing to process. No intermediate result is produced.
+* **The limits.** A gap is bridged when it spans at most eight
+  transactions and at most 256 signed row changes in total. The total
+  counts the rows of derived attributes and of materialised views in
+  the database as well as stored facts. A replaced value normally
+  counts as two changes.
+* **Beyond the limits.** If either limit is exceeded, the next read
+  rebuilds the view from the database it is given. The same happens
+  when no chain of transactions leads from the database last read to
+  the new one, as after an undo, a `d/restore` or a switch to an
+  unrelated branch.
 
-| Field | What to check |
+A rebuild whose result equals the previous one still hands subscribers
+the previous object. Changes are kept only downstream of a database
+that a live query is reading, so a transaction anywhere else does no
+work for this.
+
+The lifecycle check exercises both sides of the limit. After two
+unread transactions, one read advances the view once and
+`:last-batches` is 2. After nine, the read rebuilds the view and
+`:builds` rises to 2.
+
+## `live/status` reports the work done for a reaction { #status }
+
+`(live/status reaction)` returns a map of counters for the live query
+that a reaction owns. It returns `nil` before the first evaluation and
+after disposal. The map contains no facts, no query arguments and no
+result rows.
+
+| Key | Meaning |
 | --- | --- |
-| `:builds` | Initial evaluations and rebuilds from the facts |
-| `:advances` and `:skips` | Incremental updates and changes with no relevant net input |
-| `:last-batches` | How many transactions the last incremental handoff covered |
-| `:last-work` | Work on the last advance, including stage counts for joins |
-| `:indexes` | Extra lookups, their owner and distinct key counts. `:readers` counts plans sharing a live lookup. A built-in reverse index does not add an entry. |
+| `:builds` | How many times the view was built from the facts: the first read and every rebuild. |
+| `:advances` | How many times the view was advanced by changes to something the query reads. |
+| `:skips` | How many times a new database value arrived whose net changes touched nothing the query reads. |
+| `:last-batches` | The number of transactions covered by the most recent advance or skip. Absent after a build. |
+| `:last-work` | The work of the most recent advance, in the form `d/with` reports under `:work` for a view, including [`:stage-deltas`](differential.md#stage-deltas). Absent after a build or a skip. |
+| `:indexes` | One entry for each arrangement the view reads. `:owner` is `:live` when live queries hold it and `:database` when a materialised view does. `:keys` is its number of distinct keys. A `:live` entry also has `:readers`, the number of live queries sharing it. A reverse index adds no entry. |
 
-Neither undo nor serialisation restores discarded subscriptions. Old
-snapshots and returned tuples held by the application still consume memory.
+For example, the lifecycle check opens two subscriptions that look up
+one attribute by value, with different arguments. Each reports
+`:readers 2`. A transaction then changes that attribute and one
+subscription reads the new database. Each now reports `:readers 1`,
+because the two are on different databases. When the second
+subscription reads, both report 2 again.
 
-## What the checks cover
+## What the application is responsible for { #in-an-application }
 
-The [pay example](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/smoke.cljs) moves Maya over
-the threshold, raises her salary again without changing membership, repeats
-a no-op, undoes an edit and branches. Invalid pay in the second row of a
-batch leaves both snapshots intact. A further 24 edits check the count and
-membership together.
+An application has three duties: to install the wrapped adapter, to
+replace the database value in app-db from its event handlers, and to
+release each subscription it takes. Building, advancing and releasing
+the views is then the library's work.
 
-The [lifecycle checks](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs) verify
-sharing, disposal, one-shot reads, watches, argument and frame isolation,
-skipped edits, dependent subscriptions and frame destruction. They also
-check that a subsequent transaction finds no live reader after release.
-The [browser size check](measurements.md#browser-bundle-size) exercises
-a small interactive app in Chromium.
+**Startup.** The adapter passes through `live/adapter` on its way to
+`rf/init!`, as [above](#adapter).
 
-## Keep snapshots in memory
+**Event handlers.** A handler computes the next database value with
+`d/db-with` and stores it at the path the subscriptions read. For
+example, the benchmark's handler applies a transaction to the database
+at `:team`.
 
-Treat a database value as opaque. It contains references to private buffers.
-A printed app-db or a JSON copy cannot restore those buffers. For persistence
-or server rendering, use [snapshot and restore](values.md#save-and-restore)
-to transfer the supplied facts and recreate the views.
+```cljs
+(rf/reg-event ::move (fn [{:keys [db]} [_ tx]] {:db (update db :team d/db-with tx)}))
+```
 
-The example classifies the app-db path holding both snapshots as sensitive
-and also marks the edit batch on the event and the membership subscription's
-output. These declarations affect trace projection. Subscription arguments
-can still appear in traces. Live handlers still see the data.
-Review [re-frame2's guidance on trace classification](https://github.com/day8/re-frame2/blob/a76a8945390131f82093c926c37f70f356d59feb/docs/core/how-to/keep-secrets-out-of-traces.md)
-before connecting a sink or exporting a trace.
+That is all a handler does for the subscriptions. A subscription
+handler never writes to app-db, and a live query has no need to,
+because its view lives with the reaction.
+
+**Subscribing and unsubscribing.** Each programmatic `rf/subscribe` is
+matched by one `rf/unsubscribe`. Removing a watch does not
+unsubscribe. A component takes and releases its subscriptions through
+the usual lifecycle of its adapter. The integration checks run on the
+plain-atom adapter in ClojureScript, so unmount behaviour under
+another adapter is for the application to verify.
+
+**Dependent subscriptions.** An ordinary subscription can take a live
+query as its input. It holds that input until it is disposed itself,
+so the live query outlives its own direct subscribers. For example,
+`::headcount` counts the rows of `::members`, a live query registered
+in the same way as `::earners`.
+
+```cljs
+(rf/reg-sub ::headcount
+  {:inputs [[::members]]}
+  (fn [[members] _] (count members)))
+```
+
+**Single answers.** `rf/subscribe-once` reads a subscription once, and
+`rf/compute-sub` computes one against an app-db value that the caller
+supplies. Neither leaves a live query behind.
+
+**Dispatch.** The two-subscriber example uses `rf/dispatch-sync` so
+that the read which follows it is deterministic. An application uses
+ordinary dispatch for events from the user interface.
+
+## Database values in app-db are opaque { #database-values-in-app-db }
+
+A database value in app-db is not plain data. It holds references to
+private typed arrays, so a printed app-db or a JSON copy of it can't
+be turned back into a database. Persistence and server rendering go
+through [`d/snapshot` and `d/restore`](values.md#save-and-restore),
+which carry the stored facts and the definitions of the database's
+views.
+
+Undo is done by keeping the earlier database value. The integration
+project stores the current database and the previous one side by side,
+and its undo event puts the previous one back. A live query then
+rebuilds, as [above](#missed-edits).
+
+Live queries are not part of what is kept. Neither undo nor a restored
+snapshot brings back a live query that was released. Earlier database
+values and result rows that the application still holds stay in
+memory for as long as it holds them.
+
+A database value or a query result can also reach a re-frame2 trace.
+The integration project classifies the app-db path that holds both
+database values as sensitive. It also marks the edit batch on the pay
+event and the output of the live-query subscriptions, which is what
+`{:sensitive [[]]}` does in the registration of `::earners`. These
+declarations affect trace projection only. Subscription arguments can
+still appear in traces, and the handlers still receive the data.
+re-frame2's
+[guidance on trace classification](https://github.com/day8/re-frame2/blob/a76a8945390131f82093c926c37f70f356d59feb/docs/core/how-to/keep-secrets-out-of-traces.md)
+covers what to review before connecting a sink or exporting a trace.

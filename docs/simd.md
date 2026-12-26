@@ -1,117 +1,174 @@
-# Opt-in SIMD for integer scans
+# WebAssembly SIMD: four integer comparisons in one instruction
 
-SIMD stands for **single instruction, multiple data**. When salaries
-sit side by side in a typed array, a single WebAssembly instruction
-can compare four 32-bit salaries against the same threshold. If a
-query asks for IDs, the scan returns matching row offsets. If it asks
-for a count, the scan can add up the matches as it goes.
+**SIMD** stands for “single instruction, multiple data”. One machine
+instruction applies the same operation to several values at once.
+Dataflow uses it for one job: comparing the values of an `:int` column
+with a number. A block keeps its integers side by side in an
+`Int32Array`, and one WebAssembly instruction compares four of them
+with the same threshold.
 
-## Check the answer with both settings
+SIMD is optional and off by default. With it off, the same
+[vectorised scans](execution.md#vectorised-scans) run as a JavaScript
+loop that compares one value at a time, the **scalar** path. A query
+returns the same result either way. Only the time differs.
 
-Start in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl). Predict
-which IDs survive an inclusive threshold of 100. The fifth value lets
-you check the tail after a group of four.
+## Three functions switch SIMD on and off { #enabling }
+
+The switch is three functions in the namespace
+`re-frame2.dataflow.simd`.
+
+| Function | What it does | Returns |
+| --- | --- | --- |
+| `(simd/enable!)` | Loads the WebAssembly module, unless it is already loaded. | `true` if the module is loaded afterwards, `false` if it could not be loaded. |
+| `(simd/disable!)` | Drops the module and its memory. Scans go back to the JavaScript loop. | `false` |
+| `(simd/enabled?)` | Reports the current setting and changes nothing. | `true` while the module is loaded. |
+
+`enable!` does not throw when the module cannot be loaded. It returns
+`false`, and the JavaScript loop stays in use. Called when the module
+is already loaded, it returns `true` and does nothing else.
+
+The switch belongs to the JavaScript realm, such as a page, a worker
+or a Node process. It is not part of a database value. It applies to
+every database and every query in that realm, and each worker makes
+its own choice. Changing it leaves existing database values and query
+results intact. Loading is synchronous and makes no network request,
+because the bytes of the module are embedded in the library and the
+module imports nothing.
+
+For example, the code below runs the same two queries with the switch
+off and then on. The column holds the salaries of the three employees
+used across these pages and two more, so the SIMD loop handles one
+group of four values and one value left over.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 (require '[re-frame2.dataflow.simd :as simd])
 
 (def salaries
-  (d/db-with (d/empty-db {:pay {:type :int}})
-             (mapv (fn [id pay] {:db/id id :pay pay})
-                   [1 2 3 4 5] [90 120 99 100 105])))
-(def paid '[:find ?e :where [?e :pay ?p] [(>= ?p 100)]])
-(simd/disable!)
-(def scalar (d/q paid salaries))
-scalar ;; => #{[2] [4] [5]}
+  (d/db-with (d/empty-db {:salary {:type :int}})
+             [{:db/id 101 :salary 120000}
+              {:db/id 102 :salary 95000}
+              {:db/id 103 :salary 105000}
+              {:db/id 104 :salary 85000}
+              {:db/id 105 :salary 115000}]))
 
-(simd/enable!)
-(= scalar (d/q paid salaries)) ;; => true
-(d/q '[:find (count ?e) :where [?e :pay ?p] [(>= ?p 100)]] salaries) ;; => #{[3]}
+(def well-paid
+  '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]])
+
+(def how-many
+  '[:find (count ?e) :where [?e :salary ?pay] [(>= ?pay 100000)]])
+
+(simd/disable!) ;; => false
+(simd/enabled?) ;; => false
+
+(def scalar (d/q well-paid salaries))
+scalar ;; => #{[101] [103] [105]}
+
+(simd/enable!)  ;; => true
+(simd/enabled?) ;; => true
+
+(= scalar (d/q well-paid salaries)) ;; => true
+(d/q how-many salaries)             ;; => #{[3]}
+
 (simd/disable!) ;; => false
 ```
 
-Read the return value of `enable!` in the REPL. True means the module
-loaded. False means the same query used the fallback. Matching results
-check correctness. The [integer scan benchmark](measurements.md#integer-scans)
-includes copying data into Wasm and constructing the result set.
+`enable!` returns `true` here because Node, which checks these
+examples, supports WebAssembly SIMD. The ID query returns the same set
+under both settings. The last line leaves the switch off, which is the
+default.
 
-The switch applies to the current JavaScript realm. Each worker can make
-its own choice. The default is scalar. Changing the switch leaves existing
-database values and query results intact.
+## Only the comparison of `:int` values runs in WebAssembly { #what-runs-in-wasm }
 
-## Which work runs in Wasm?
+The module contains two loops over an `Int32Array`. Each takes one of
+`=`, `not=`, `<`, `<=`, `>` and `>=` and one number, and compares four
+values in each instruction. Up to three values left over at the end
+are compared one at a time.
 
-The `:int` scan supports `=`, `not=`, `<`, `<=`, `>` and `>=`. The selector
-emits matching offsets in ascending order. The counter adds up the
-matches across all four lanes and returns one number. Up to three
-remaining rows use scalar comparisons.
+* The **selector** returns the positions of the values that pass, in
+  ascending order. It serves every scan of an `:int` column that needs
+  to know which rows matched: a query that returns IDs or values, an
+  [ID intersection](execution.md#id-intersection) and a count for each
+  value of another attribute.
+* The **counter** returns how many values pass, and no positions. It
+  keeps a running total in each of the four lanes and adds the four
+  totals at the end. It serves a
+  [fused count](execution.md#fused-counts).
 
-An additional equality on a dictionary column can restrict that count.
-Both blocks must cover exactly the same consecutive IDs. Each block looks
-up the requested value in its own dictionary. The Wasm counter compares
-one byte code per row and combines the two comparisons before counting.
-Wider codes use JavaScript. Misaligned blocks use the ordinary ID
-intersection.
+The counter can apply a second test in the same pass, an exact value
+of a second attribute whose blocks cover the same consecutive IDs.
+Each block looks the requested value up in its own dictionary. The
+counter then compares one single-byte code beside each integer and
+counts the rows where both tests pass.
 
-Fractional thresholds and numbers outside the signed 32-bit range use
-JavaScript comparisons to avoid coercion. The module also stays disabled
-when WebAssembly SIMD is unavailable, the host byte order differs or the
-page's content security policy blocks compilation. The module is embedded
-and has no imports. Loading it needs no network request.
+Only the comparison runs in WebAssembly. Turning positions into entity
+IDs, intersecting sorted arrays of IDs, building the result set and
+the rest of the query run in ClojureScript.
 
-Only calls reaching the integer scan use this path. An indexed lookup or a
-transaction propagating a handful of changed tuples can bypass the scan
-entirely. The rest of the query runs in ClojureScript.
+## The JavaScript loop is the default and the fallback { #fallbacks }
 
-## What does vectorisation buy us?
+The JavaScript loop is the default. It also takes over whenever the
+module is unavailable or would not compare a value exactly as
+JavaScript does. The result of the query is the same in every case.
 
-For 65,536 salaries, the 32-bit value buffers occupy **256 KiB**.
-A salary count can read those amounts and return one number, skipping
-the ID vectors and every other attribute.
+| Situation | What happens |
+| --- | --- |
+| `enable!` has not been called, or `disable!` was called last | Every scan uses the JavaScript loop. |
+| The module cannot load | `enable!` returns `false`. This happens when the host has no WebAssembly SIMD, when its byte order differs from WebAssembly's, or when the page's content security policy blocks compilation. |
+| The number is not a 32-bit integer | A fractional number such as `99999.5`, or one outside the signed 32-bit range, is compared in JavaScript so that it is not coerced. |
+| The column is not `:int` | `:long`, `:double` and `:ref` columns are scanned in JavaScript. So is a dictionary-encoded column on its own. |
+| The second test of a count has codes wider than one byte | That block is counted by the JavaScript loop. A block needs wider codes when it holds more than 256 distinct values. |
+| The two blocks of such a count do not line up | The query intersects sorted arrays of IDs instead. The integer scan inside that intersection still uses the selector. |
+| The query does not scan | A lookup by entity ID, a lookup in a reverse index and a transaction that carries a few signed changes through a view compare no column. |
 
-In a [Chromium measurement](measurements.md#counts-and-page-reads),
-counting salaries of at least $110,000 took 0.55 ms in JavaScript
-and 0.225 ms with SIMD enabled. The times include compiling the
-query and building its result. Returning the matching employees
-would also require collecting their IDs.
+## SIMD saves more on a count than on a list of IDs { #what-does-vectorisation-buy-us }
 
-## Memory and cost
+SIMD shortens the comparison and nothing else. What it buys depends on
+how much of a query's time the comparison is. Two published
+measurements show the range.
 
-A module owns one fixed 64 KiB page. For each batch of up to 8,192 rows the
-selector copies the input into a private area and returns matching offsets
-in an independent typed array. The C loop overwrites input lanes only after
-loading them. Each four-lane group yields at most four matches, so the write
-cursor cannot overtake the read cursor. Calls run synchronously without
-callbacks into the application.
+| Query | Returns | JavaScript | SIMD enabled |
+| --- | --- | ---: | ---: |
+| Salaries of at least 110,000 among 65,536 employees | One count | 0.55 ms | 0.225 ms |
+| Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.889 ms | 0.801 ms |
 
-The selector copies four bytes per input row and four per match. The
-counter copies four bytes per input row, plus one for an optional code,
-and returns a single number. Small
-blocks and high match rates can favour scalar execution. Compare both
-settings with representative queries and include the cost of gathering
-the result rows.
+The first row is a count,
+[measured in Chromium](measurements.md#counts-and-page-reads). For
+65,536 salaries, the 32-bit value arrays occupy **256 KiB**. The count
+reads those values and returns one number. It skips the E column and
+every other attribute, so the comparison is most of its work. The time
+includes compiling the query and building its result.
 
-## Rebuilding the embedded bytes
+The second row returns IDs,
+[measured in Node](measurements.md#integer-scans). The comparison is
+shortened here too, but the query also has to collect the matching IDs
+and build a row for each of them in the result set. That work is the
+same under both settings. The time includes copying the values into
+WebAssembly memory and constructing the result set. At 4,096 people
+the two medians were 0.308 ms and 0.286 ms.
 
-The committed module is generated from [select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c).
-CI runs `node wasm/build.mjs --check` with Clang and LLD 23 on Linux
-to verify that the embedded bytes match the C source.
-Normal development and tests only need the checked-in ClojureScript.
-To regenerate, use Node 18 or newer and Clang with a matching WebAssembly
-linker on PATH. The current bytes were generated with Clang and LLD
-23.1.8 on Linux. From the repository root run
+Both rows are medians. They come from different runs, with different
+sizes, thresholds and JavaScript hosts, so each row compares only its
+own two settings.
 
-```sh
-node wasm/build.mjs
-node wasm/build.mjs --check
-```
+## SIMD costs one 64 KiB page and a copy of every value scanned { #memory-and-cost }
 
-The script runs `clang-23` by default. Set `CLANG` to the compiler executable
-to use another installation. The check compares the generated source to
-the committed file. Different toolchains can emit different bytecode.
+The module owns one fixed 64 KiB page of WebAssembly memory. Each call
+copies its input into a private area of that page, in batches of up to
+8,192 rows. The selector returns the matching positions in a typed
+array of its own, independent of the private area. Calls run
+synchronously and never call back into the application.
 
-[The tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/simd_test.cljs) compare both paths
-against elementwise predicates and cover subarrays, signed limits, tails,
-chunk boundaries and retained results. The Node suite requires the Wasm
-backend to load so a fallback cannot silently replace the SIMD checks.
+| Loop | Copied in | Returned |
+| --- | --- | --- |
+| Selector | Four bytes for each row | Four bytes for each match |
+| Counter | Four bytes for each row, and one more for each row when a code is tested | One number |
+
+The selector writes its matches into the area it reads from. It
+overwrites a group of four values only after loading it, and a group
+yields at most four matches, so the writes cannot overtake the reads.
+
+Because of the copies, SIMD is not always the faster setting. Small
+blocks and high match rates can favour the JavaScript loop. Timing
+representative queries under both settings, including the cost of
+gathering the result rows, settles which to use.

@@ -784,7 +784,7 @@ const frames = [
       N('m2', 410, 262, 181, 70, 'A test needs no memory.', 'lbl note l'),
       N('m3', 603, 262, 181, 70, 'The IDs that passed the test.', 'lbl note l'),
       N('m4', 796, 262, 180, 90, 'Each row, with how many reasons support it.', 'lbl note l')],
-      note: 'These indexes are the price of a maintained view. They take memory, and they are why a later edit can be handled by itself.'})},
+      note: 'These indexes are the price of a materialised view. They take memory, and they are why a later edit can be handled by itself.'})},
 
   {ch: 2, title: 'An edit is a pair of signed facts',
     body: `<p>Now give Bob his first raise. A transaction doesn't hand the views a new database to search. It hands them the <b>difference</b>.</p>
@@ -962,10 +962,10 @@ const frames = [
     }},
 
   {ch: 6, title: 'What it costs, and what is borrowed',
-    body: `<p>A maintained view isn't free. It costs more to build than one query, each join keeps an index, and every write advances the views that depend on it before it returns. For a question you ask once, use <code>d/q</code>.</p>
-      <p>It pays when a result stays on screen through many edits. The <a href="${docs}performance/">performance guide</a> works out where the break-even falls for one directory.</p>
+    body: `<p>A materialised view isn't free. It costs more to build than one query, each join keeps an index, and every write advances the views that depend on it before it returns. For a question you ask once, use <code>d/q</code>.</p>
+      <p>It pays when a result stays on screen through many edits. <a href="${docs}views/#when-a-view-pays-off">When a view repays its cost</a> works out where the break-even falls for one workload.</p>
       <p>The ideas come from differential dataflow, kept small. Everything here happens inside one synchronous transaction in one browser tab.</p>
-      <p>Read more in <a href="${docs}views/">Differential dataflow</a> and <a href="${docs}queries/#how-the-maintainer-works">How the maintainer works</a>, or go back to <a href="columnar-eav.html">how the facts are stored</a>.</p>`,
+      <p>Read more in <a href="${docs}views/">Materialised views</a> and <a href="${docs}differential/">How a view is maintained</a>, or go back to <a href="columnar-eav.html">how the facts are stored</a>.</p>`,
     scene: () => {
       const lists = [
         ['Borrowed', ['Changes are rows with a signed count.', 'Each step passes on only its own net change.', 'Joins keep indexes between edits.', 'The two-part rule for a changed join.', 'An answer row appears and disappears as its count leaves and returns to zero.']],

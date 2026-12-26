@@ -2,9 +2,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
-const pages = ['docs/eav.md', 'docs/ea.md', 'docs/indexes.md',
-  'docs/views.md', 'docs/values.md', 'docs/queries.md', 'docs/aggregates.md',
-  'docs/recursion.md', 'docs/simd.md', 'docs/storage.md']
+const pages = ['eav', 'values', 'pull', 'queries', 'aggregates', 'storage',
+  'blocks', 'ea', 'indexes', 'execution', 'simd', 'views', 'differential',
+  'derive', 'recursion', 'datascript'].map(name => `docs/${name}.md`)
 const emit = (name, source) => writeFile(new URL(name + '.cljs', dir), source)
 
 // Each page is one REPL session. Let the ClojureScript reader handle whole

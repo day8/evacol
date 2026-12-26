@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      viewBox="0 0 960 616" width="960" height="616" role="img" aria-labelledby="title description">
-  <title id="title">One EV table per attribute, then one vector per column</title>
-  <desc id="description">The name, department and salary keys in one dictionary point to three
+  <title id="title">One EV table per attribute, and the salary table as two columns</title>
+  <desc id="description">The name, department and salary keys of the attribute map point to three
     two-column tables. Each table pairs employee IDs 101, 102 and 103 with their values.
-    Bob's pairs are highlighted. Reading down the salary table gives the vector of IDs
-    101, 102, 103 and the vector of salaries 120000, 95000, 105000. Position 1 in both
-    vectors recovers the same pair, ID 102 and salary 95000.</desc>
+    Bob's pairs are highlighted. Reading down the salary table gives the column of IDs
+    101, 102, 103 and the column of salaries 120000, 95000, 105000. Position 1 in both
+    columns recovers the same pair, ID 102 and salary 95000.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
     .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
@@ -42,7 +42,7 @@
   <rect x="1" y="1" width="958" height="614" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
   <circle cx="46" cy="41" r="16" fill="#193550"/>
   <text x="46" y="47" class="step">1</text>
-  <text x="74" y="49" class="title">Attribute dictionary</text>
+  <text x="74" y="49" class="title">One EV table per attribute</text>
   <text x="930" y="47" text-anchor="end" class="note">Each key supplies A for an entire table.</text>
 
   <rect x="30" y="72" width="900" height="48" rx="11" fill="#e7eeff" stroke="#bacdf9"/>
@@ -76,7 +76,7 @@
   <path d="M646 345V348Q646 355 653 355H919Q926 355 926 348V345M786 355V385M779 378L786 385 793 378" class="link"/>
   <circle cx="46" cy="405" r="16" fill="#193550"/>
   <text x="46" y="411" class="step">2</text>
-  <text x="74" y="413" class="title">Turn the salary table into two vectors</text>
+  <text x="74" y="413" class="title">The salary table as two columns</text>
   <text x="30" y="462" class="note">Position</text>
   <rect x="511" y="437" width="198" height="134" rx="10" fill="#e1f5ed"/>
   <g class="centre">
@@ -96,5 +96,5 @@
     <text y="505" class="code"><tspan x="400">101</tspan><tspan x="610" class="bob">102</tspan><tspan x="820">103</tspan></text>
     <text y="556" class="code"><tspan x="400">120000</tspan><tspan x="610" class="bob">95000</tspan><tspan x="820">105000</tspan></text>
   </g>
-  <text x="610" y="599" class="note centre">Bob’s ID and salary still share position 1.</text>
+  <text x="610" y="599" class="note centre">Bob’s ID and salary share position 1.</text>
 </svg>

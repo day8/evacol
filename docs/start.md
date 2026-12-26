@@ -1,29 +1,24 @@
-# Get started
+# Install Dataflow and run the examples
 
-You can try Dataflow in a browser before installing anything. The core
-library works in ClojureScript with or without re-frame2.
+Dataflow is a ClojureScript library. It needs nothing at runtime
+except ClojureScript, and it works with or without re-frame2. A
+project uses it from a checkout of the repository, by putting the
+library's `src` directory on its classpath.
+
+The same checkout checks this documentation. One command runs the
+code examples on the checked pages and compares each result shown
+with the value the library returns. The interactive examples on
+[EAV and Datalog](eav.md) and the [browser playground](playground.md)
+run in a browser and need no installation.
 
 **This library is a prototype.** The API is experimental.
 
-## Try one edit, then another
+## Repository setup and the example check { #run-the-examples }
 
-[Open the playground](https://day8.github.io/re-frame2-dataflow/try/) and
-select **Reset**. The list shows engineers earning at least $100,000.
-Bob earns $95,000. Predict what the next two raises will do to the list.
-
-1. Select **+$10k**. Bob joins the list.
-2. Select **+$10k** again. His salary changes. His name stays put.
-3. Choose **Verify result**. A fresh query should agree with the list
-   that Dataflow kept up to date. Select **DB 0** in the history to see
-   the original list again.
-
-The [playground walkthrough](playground.md) shows what happened at each
-step.
-
-## Run the examples
-
-Use Node 24 and JDK 21. The first build downloads compiler dependencies.
-From a terminal, clone the repository and install the development tools.
+The repository needs Node 24 and JDK 21. `npm ci` installs the other
+development tools, among them shadow-cljs, the build tool that
+compiles ClojureScript. The first build downloads the compiler's
+dependencies.
 
 ```sh
 git clone https://github.com/day8/re-frame2-dataflow.git
@@ -31,57 +26,134 @@ cd re-frame2-dataflow
 npm ci
 ```
 
-From the repository root, run `npm run tutorial` to check the worked
-examples, including [Bob's two raises](views.md#give-bob-two-raises).
-It prints each result beside its source location and ends with a `PASS`
-summary. You don't need a server, browser or separate re-frame2 checkout.
+`npm run tutorial`, run from the repository root, checks the examples.
 
-## Start a ClojureScript REPL
+```sh
+npm run tutorial
+```
 
-After `npm ci`, run `npx shadow-cljs node-repl` from the repository root.
-Wait for `ready!`, which can appear after the first
-prompt. If you see `No available JS runtime`, wait for `ready!` and retry.
+The command runs the `clojure` code blocks of each page in its list
+of checked pages and compares every result shown there with the value
+the library returns.
+[Documentation examples](testing.md#documentation-examples) describes
+how. A passing run prints each result beside its page and line
+number, and ends with a line that begins `PASS` and gives the number
+of examples and the number of pages. The first result that differs
+stops the run with an error.
 
-Paste the ClojureScript blocks from one lesson in order. Text after
-`;; =>` shows the expected result. Entries in sets and maps can appear in
-any order. Enter `:repl/quit` to exit and start a fresh REPL for each lesson.
+The command needs no server, no browser and no checkout of re-frame2.
+Code that needs re-frame2 is not run by it.
 
-## Add Dataflow to a project
+## A ClojureScript REPL in the repository { #start-a-clojurescript-repl }
 
-With a sibling checkout, add the following entry to a tools.deps project.
-For a standalone shadow-cljs project, include `"../re-frame2-dataflow/src"`
-in `:source-paths`. The library needs only ClojureScript at runtime.
+A REPL started in the repository has the library on its classpath, so
+it can evaluate the examples one form at a time.
+`npx shadow-cljs node-repl`, run from the repository root after
+`npm ci`, starts a ClojureScript REPL that evaluates in Node.
+
+```sh
+npx shadow-cljs node-repl
+```
+
+The REPL is ready when it prints `ready!`, which can appear after the
+first prompt. A form entered before then can fail with
+`No available JS runtime`. The same form succeeds once `ready!` has
+appeared. `:repl/quit` ends the session.
+
+## The conventions of the code examples { #reading-the-examples }
+
+Every ClojureScript example on this site is a piece of a REPL session.
+A comment that begins `;; =>` gives the value of the form before it.
+The conventions below hold on every page.
+
+* **`d` is the library.** The first block of a page requires
+  `re-frame2.dataflow` under the alias `d`, so `d/q` is that
+  namespace's function `q`.
+* **`;; =>` marks a result.** The comment sits on the same line as its
+  form or on the line after it. A form without one is evaluated for
+  its effect, which is usually a definition.
+* **Results are compared by value.** A set or a map can print its
+  entries in an order other than the one on the page. A REPL also
+  prints commas between the entries of a map, which the pages leave
+  out.
+* **Each page is one session.** The blocks of a page run from top to
+  bottom, and a later block uses the names that earlier blocks on the
+  same page defined. No page uses a definition from another page.
+  Pages reuse names such as `db`, so a session begun on one page does
+  not carry over to another.
+* **Data is shown without a call.** A block that holds only a query,
+  a few facts or a layout is there to be read. It is not part of the
+  session.
+
+For example, the three forms below assume that earlier blocks of
+their page defined `db` as the three employees of the staff table.
+This page is not a checked page, so the block is not run.
+
+```cljs
+(def raised (d/db-with db [{:db/id 102 :salary 105000}]))
+
+(d/pull raised [:salary] 102) ;; => {:db/id 102 :salary 105000}
+
+(d/q '[:find ?e :where [?e :dept :engineering]] db)
+;; => #{[101] [102]}
+```
+
+The first form defines `raised` and shows no result. The second
+returns a map, which a REPL prints as
+`{:db/id 102, :salary 105000}`. The third returns a set of two rows,
+which a REPL can equally print as `#{[102] [101]}`.
+
+## Dataflow as a dependency of a project { #add-dataflow-to-a-project }
+
+A project takes Dataflow as source. The library's `deps.edn` declares
+one source directory, `src`, and no dependencies, so a project that
+already has ClojureScript needs nothing more.
+
+A tools.deps project with the Dataflow checkout beside it adds a
+local dependency.
 
 ```edn
 {:deps {day8/re-frame2-dataflow {:local/root "../re-frame2-dataflow"}}}
 ```
 
-## Choose a query API
+A standalone shadow-cljs project adds `"../re-frame2-dataflow/src"` to
+`:source-paths` instead.
 
-| What you need | What to use |
-| --- | --- |
-| An answer for one snapshot | Run `d/q` directly. |
-| A list that stays current while a panel is open | Register `live/query` as a subscription handler. |
-| A calculation shared by other queries | Name it with `d/materialise` and read it with `d/view`. |
+Application code requires `re-frame2.dataflow`. Two more namespaces
+are optional. `re-frame2.dataflow.simd` turns on
+[WebAssembly SIMD](simd.md#enabling), and `re-frame2.dataflow.live`
+connects queries to [re-frame2 subscriptions](re-frame2.md#adapter).
 
-## Look up an operation
+## Scope and limits { #scope }
 
-| Task | Reference |
-| --- | --- |
-| Define attributes and load data | [Schema and transactions](values.md#schema-and-transaction-reference) · [Initial batch](values.md#load-an-initial-batch) |
-| Inspect or save a snapshot | [Transaction report](values.md#inspect-a-transaction) · [Save and restore](values.md#save-and-restore) |
-| Write a Datalog query | [Clauses](queries.md#clause-reference) · [Text searches](queries.md#search-text) · [Aggregates](aggregates.md#aggregate-reference) |
-| Maintain a result | [Compose views](queries.md#compose-views) · [Derive an attribute](queries.md#make-the-answer-an-attribute) · [Remove a view](queries.md#remove-a-view) |
-| Debug a live query | [Inspect a subscription](re-frame2.md#inspect-a-subscription) · [Catch up on missed edits](re-frame2.md#what-happens-if-the-screen-misses-edits) |
+Dataflow is an in-memory database for one ClojureScript program. It
+holds the current facts, answers Datalog queries over them and keeps
+the results of named queries current as the facts change. Everything
+else is left to the application. The limits are these.
 
-## Scope
+* **A prototype.** The API is experimental and can change.
+* **Memory only.** There is no server, no persistent log and no file
+  on disk. A program that wants to keep a database stores the plain
+  data returned by [`d/snapshot`](values.md#save-and-restore).
+* **Current facts only.** A database holds no history and no
+  transaction IDs, and the library retains no earlier database on its
+  own. Keeping an
+  [earlier database value](values.md#database-values) is the
+  application's decision.
+* **Synchronous, in one JavaScript realm.** A query or a transaction
+  runs to completion in the page or worker that called it. No work
+  moves to a background thread, so a large transaction or a large join
+  can block a browser's main thread while it runs.
+* **Declared attributes and explicit IDs.** Every attribute is
+  declared with a type in the [schema](values.md#schema), and the
+  caller supplies every [entity ID](values.md#entity-ids).
+* **A subset of Datalog.**
+  [What the query language omits](queries.md#limits) is listed with
+  its grammar.
 
-The current API is experimental. It implements a Datalog subset with explicit
-IDs and attribute types. Queries return sets of tuples. Recursion is limited
-to transitive closure. Execution is synchronous in one JavaScript realm.
-The database has no server, background thread, persistent log or automatic
-history retention. Large updates and joins can block a browser's main thread.
-
-Like [DataScript](https://github.com/tonsky/datascript), this library treats
-the database as an immutable value. The test suite uses DataScript to
-cross-check queries that both libraries support.
+Like [DataScript](https://github.com/tonsky/datascript), Dataflow
+treats the database as an immutable value. The test suite
+[cross-checks](testing.md#datascript-cross-checks) a fixed set of
+query shapes against DataScript, and
+[Differences from DataScript](datascript.md#not-supported) lists what
+has no equivalent here.

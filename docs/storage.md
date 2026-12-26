@@ -1,23 +1,136 @@
-# EV per A
+# EV per A: one pair of columns for each attribute
 
 <span id="columnar-eav-one-ev-table-per-attribute"></span>
+<span id="eav"></span>
+<span id="one-ev-table-per-attribute"></span>
+<span id="why-keep-facts-in-several-orders"></span>
+<span id="what-does-the-t-in-eavt-mean"></span>
+<span id="which-names-reach-the-screen"></span>
+<span id="how-does-a-pull-put-bobs-row-back-together"></span>
+<span id="how-the-directory-stores-fields"></span>
+<span id="searching-by-prefix"></span>
 
-**One EV table per attribute** is Dataflow's primary storage layout.
-How can it hold text, keywords and numbers and still scan salaries
-as a contiguous array of integers? Follow Bob's salary from a row
-to a fact to a position in a pair of vectors.
+Dataflow stores each [fact](eav.md#eav) once, in a table chosen by the
+fact's attribute. **EV per A** is the name of this layout. Every
+attribute (A) has one table of two columns, entity IDs (E) and values
+(V). The same position in both columns describes one fact, and the
+rows are in order of entity ID.
 
-## 1. A row for each employee
+Grouping the facts by attribute puts values of one type side by side.
+A test on salaries then reads the salary values and nothing else.
 
-In a conventional row-oriented table, one record holds an employee's
-ID, name, department and salary. Read across Bob's row to see that he
-works in Engineering and earns $95,000. The ID tells us which employee
-the other three fields describe.
+## An attribute selects an EV table { #ev-table }
 
-You can submit these rows as maps. To follow along, open a
-[fresh ClojureScript REPL](start.md#start-a-clojurescript-repl) and run the examples
-in order. The schema also declares `:mentors` and `:office` for later
-examples. Neither has any facts yet.
+An **EV table** holds every fact of one attribute as a pair, an entity
+ID and a value. The attribute is not stored in the pair. It is the key
+that selects the table, so it is recorded once for the whole table and
+not once in every fact.
+
+A database value holds a map from attribute to EV table. The
+[schema](values.md#schema) declares the attributes, so it fixes which
+tables exist and the type of value each one holds. An attribute with
+no facts has an empty table. A [derived attribute](derive.md#derive)
+has a table of the same kind, which the library fills.
+
+A pair has no third part. In particular, the tables carry no
+[transaction ID](about-indexes.md#what-does-the-t-in-eavt-mean).
+
+For example, the three employees used throughout these pages each have
+a name, a department and a salary. Their nine facts fill three EV
+tables of three rows each.
+
+![Three attribute keys select three two-column tables. In the salary table, reading down E gives 101, 102, 103 and reading down V gives 120000, 95000, 105000.](attribute-map.svg)
+
+The fact `[102 :salary 95000]` is the pair `[102 95000]` in the table
+that `:salary` selects. Bob's name and department are in the other two
+tables, under the same ID.
+
+The layout is a form of vertical partitioning, and
+[How novel is “EV per A”?](novel.md) traces the earlier work that
+describes it.
+
+## The E and V columns are paired by position { #paired-columns }
+
+An EV table is two columns of equal length. The **E column** holds
+entity IDs and the **V column** holds values. Position `i` of the E
+column and position `i` of the V column together make one fact. A row
+is not stored as an object. It exists only as a position that the two
+columns share.
+
+The rows are in ascending order of entity ID, the order of an
+[AEV index](about-indexes.md#why-keep-facts-in-several-orders). An
+entity with several values for the attribute has several adjacent
+rows, and the order of those rows is unspecified.
+
+For example, this is the salary table of the three employees, with
+each column written across the page.
+
+```text
+:salary
+Position        0        1        2
+E             101      102      103
+V          120000    95000   105000
+```
+
+Position 1 holds `102` in E and `95000` in V. Together with the
+table's key, that is the fact `[102 :salary 95000]`.
+
+The two columns are not stored as two long arrays. A table is cut into
+[blocks](blocks.md#blocks), 512 rows each by default, and each block
+encodes its part of the two columns compactly. The pairing by position
+holds within every block.
+
+## A column holds one type, and a scan reads only V { #one-type-per-column }
+
+In a single list of every fact, the value position holds strings,
+keywords and numbers mixed together. In an EV table, every value has
+the one type that the schema declares for the attribute. Two things
+follow.
+
+* **A column is stored in a form that suits its type.** Salaries
+  declared as `:int` fill a typed array of 32-bit integers, four bytes
+  each. Departments declared as `:keyword` are stored as small codes,
+  one byte each for the three employees.
+  [Blocks](blocks.md#v-encoding) lists the encoding for every type.
+* **A test on one attribute reads one column.** A scan applies the
+  test to each value in the V column. It consults the E column only
+  for the positions that pass, to report which entities matched. No
+  other table is read.
+
+For example, a test for salaries of at least 100,000 reads three
+integers.
+
+```text
+Position                    0        1        2
+V                      120000    95000   105000
+V >= 100000               yes       no      yes
+E at passing positions    101               103
+```
+
+The names and departments of the three employees are never read.
+[How a query runs](execution.md#vectorised-scans) describes scans in
+full.
+
+The layout provides no order by value. Finding the entities that have
+a given value means scanning the whole V column, unless the attribute
+has a [reverse index](indexes.md#reverse-index).
+
+## `d/datoms` returns one table in entity order { #datoms }
+
+`(d/datoms db attr)` returns the rows of one EV table as
+`[entity value]` pairs, in ascending order of entity ID. It is the
+most direct view of the layout. The attribute is the argument, so it
+does not appear in the pairs. Each pair holds the value itself,
+however the table encodes it. An attribute that the schema does not
+declare throws `Unknown attribute`.
+
+The result can be reduced or turned into a sequence. The examples wrap
+it in `vec`. The name comes from DataScript, where `datoms`
+[does a different job](datascript.md#shared-names).
+
+The database below holds the three employees. Its schema also declares
+`:mentors`, a [reference](eav.md#references) that can hold
+[many values](eav.md#many-values) and has no facts yet.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -26,287 +139,100 @@ examples. Neither has any facts yet.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
-                   :office  {:type :string}
                    :mentors {:type :ref :many? true}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(d/pull staff '[*] 102)
-;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
-```
-
-<span id="eav"></span>
-
-## 2. A triple for each fact
-
-![Each employee's row becomes three facts. In Bob's salary fact, 102 comes from his row ID, :salary from the column heading and 95000 from the cell.](row-to-eav.svg)
-
-Look at the triples in the diagram. Each triple answers three
-questions. **E** identifies the entity. **A** names the attribute.
-**V** gives its value. Here are all three facts about Bob.
-
-```edn
-[102 :name   "Bob"]
-[102 :dept   :engineering]
-[102 :salary 95000]
-```
-
-The ID appears as E in every triple. It identifies the employee, so
-three rows with three attributes each give us nine facts. A query can
-use the same variable in the E position of several clauses to ask about
-the same employee.
-
-The logical V column mixes strings, keywords and integers. A salary
-filter needs only the integers. We can put them side by side by
-grouping the facts by attribute.
-
-<span id="one-ev-table-per-attribute"></span>
-
-## 3. A pair of columns for each attribute
-
-**An EV per A.** Each attribute is the key to a two-column table. For example,
-`:salary` selects the table containing all salary facts. The attribute
-(A) is implicit in the choice of table, so each entry needs only an
-entity ID (E) and a value (V). That's why we call it an **EV table**.
-
-![Three dictionary keys select three two-column tables. In the salary table, reading down E gives 101, 102, 103 and reading down V gives 120000, 95000, 105000.](attribute-map.svg)
-
-Read across Bob's row in the salary table. The ID and value form
-the pair `[102 95000]`. Now read down each column. The ID column
-becomes one vector and the salaries become another. Pick position 1
-in both vectors to recover Bob's pair. The dictionary key supplies
-the attribute, giving us `[102 :salary 95000]`.
-
-<span id="why-keep-facts-in-several-orders"></span>
-<span id="what-does-the-t-in-eavt-mean"></span>
-
-Choosing the table by attribute and reading it in entity order gives
-us the access pattern of AEV. An entity with multiple values can
-have several rows, and their order within that ID is unspecified.
-A salary scan can read **just the V vector**, leaving every name and
-department untouched.
-
-The `T` in [DataScript's index orders](about-indexes.md#what-does-the-t-in-eavt-mean)
-identifies a transaction. A Dataflow snapshot stores the current pairs
-without a transaction ID on each fact.
-
-This layout is a form of **vertical partitioning**. Abadi and colleagues
-describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
-The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs)
-can build the tables directly from the input maps, skipping the
-intermediate table of nine triples.
-
-## Inside an EV table
-
-Once we have a pair of vectors, we can use techniques from analytical
-databases to store and scan each one efficiently. Dataflow splits the
-table into blocks ordered by entity ID. Within each block it can choose
-a compact representation for E and V independently. E and V stay paired
-by position.
-
-Here, each populated table fits in one block. The IDs `[101 102 103]`
-are consecutive, so the block records the first ID, `101`, and omits the
-ID array. Bob's ID is `101 + 1`. His value is at position 1, counting
-from zero. The representation of V depends on the attribute.
-
-| Table key | What the value column holds | How to read Bob's entry |
-| --- | --- | --- |
-| `:name` | Distinct strings `["Maya" "Bob" "Nora"]` | Read `"Bob"` directly. |
-| `:dept` | One-byte codes `[0 0 1]` in a `Uint8Array` | Code `0` selects `:engineering` from `[:engineering :sales]`. |
-| `:salary` | Integers `[120000 95000 105000]` in an `Int32Array` | Read `95000` directly. |
-
-The salary values occupy just 12 bytes. Try reading the pairs back
-with `d/datoms`. It returns them in entity order and resolves the
-department codes for you. Use `d/string-block` to inspect the names.
-
-```clojure
 (vec (d/datoms staff :salary))
 ;; => [[101 120000] [102 95000] [103 105000]]
 
 (vec (d/datoms staff :dept))
 ;; => [[101 :engineering] [102 :engineering] [103 :sales]]
 
-(d/string-block staff :name 102)
-;; => {:entities [101 102 103] :strings ["Maya" "Bob" "Nora"] :codes nil}
+(vec (d/datoms staff :mentors)) ;; => []
 ```
 
-## Two kinds of string column
+Each call reads one table. A salary pair is one position of the
+diagram above, the entry in E with the entry in V beneath it. The
+department table stores codes, and the pairs show the keywords. The
+`:mentors` table has no rows.
 
-The names in `staff` are all different. What changes when two employees
-share a string? Give Maya and Bob the same office and inspect the
-block containing Bob's ID.
+## A lookup by entity ID finds one block, then one position { #lookup-by-entity-id }
 
-![A consecutive block starts at ID 101. The office dictionary maps code 0 to Sydney and 1 to Perth. The vector of codes is 0, 0, 1, so employees 101 and 102 share Sydney.](inside-a-block.svg)
+An EV table is ordered by entity ID, so the value of a known entity is
+found without a scan. The lookup selects the table by attribute, finds
+the block that covers the ID, finds the entity's position in that
+block's E column and reads the V column at the same position. This is
+the direction the layout favours.
+
+When the IDs in a table are consecutive, the position is a
+subtraction. The salary table above starts at ID `101`, so Bob's
+position is `102 − 101 = 1`, and position 1 of V holds `95000`.
+
+[`d/pull`](pull.md#pull) reads each value this way. A pattern whose
+entity is already known, as a constant or through a variable that an
+earlier clause bound, can be answered the same way.
+[How a query runs](execution.md#access-paths) lists the other ways a
+pattern reaches its facts.
+
+The two queries below supply the entity and the attribute. An ID with
+no row in the table matches nothing.
 
 ```clojure
-(def with-offices
-  (d/db-with staff [{:db/id 101 :office "Sydney"}
-                    {:db/id 102 :office "Sydney"}
-                    {:db/id 103 :office "Perth"}]))
-
-(d/string-block with-offices :office 102)
-;; => {:entities [101 102 103] :strings ["Sydney" "Perth"] :codes [0 0 1]}
-
-(d/q '[:find ?e :where [?e :office "Sydney"]] with-offices)
-;; => #{[101] [102]}
+(d/q '[:find ?pay :where [102 :salary ?pay]] staff) ;; => #{[95000]}
+(d/q '[:find ?pay :where [104 :salary ?pay]] staff) ;; => #{}
 ```
 
-Look at the two dictionaries in this example. The **attribute dictionary**
-uses `:office` to find a table. The **string dictionary** inside that
-table's block lets the scan look up `"Sydney"` once and search three
-one-byte codes for `0`. The two matching positions give IDs 101 and 102.
+<details markdown="1">
+<summary>How does the lookup work across blocks and gaps?</summary>
 
-`d/string-block` returns a diagnostic copy with the IDs reconstructed,
-or `nil` for a missing fact. Compare `:codes [0 0 1]` for offices with
-`:codes nil` for names. When every string is distinct, the codes would
-just repeat the positions, so Dataflow omits them. Both layouts can
-occur in the same table. A code belongs to one block and can change
-when that block is rewritten.
+A table keeps its blocks in a sorted map, keyed by the first entity ID
+of each block. The lookup takes the last block whose first ID is less
+than or equal to the requested ID. Subtracting the block's first ID
+from the requested ID gives an offset.
 
-<details id="searching-by-prefix" markdown="1">
-<summary>How does a prefix search use the dictionary?</summary>
+* In a block of consecutive IDs, the offset is the position, provided
+  it falls within the block.
+* Any other block
+  [stores the offset of every row](blocks.md#e-encoding), in ascending
+  order. A binary search finds the first row with the requested
+  offset. Further values of the same entity follow it directly.
 
-Consider a search for names starting with `"Mc"`. A block of five labels
-could have only three different spellings.
+A requested ID that lies below the first block, beyond the end of a
+consecutive block or between two stored offsets has no row, and the
+lookup returns nothing.
 
-```text
-E                   [ 13,  19,  21,  39,  40 ]
-V codes             [  0,   1,   0,   2,   1 ]
-dictionary          ["McKay", "Liu", "McNeil"]
-starts-with? "Mc"   [  yes,    no,     yes  ]
-matching E          [ 13,  21,  39 ]
-```
-
-The scan tests three spellings for the prefix. If none match, it
-skips the codes. For one matching spelling, it searches for that code.
-Here two spellings match, so the scan tests the five codes against a
-mask that marks the matching dictionary entries.
-
-An ID-only scan reuses that mask across blocks and writes matching IDs
-directly to the result buffer. It drops consecutive duplicates when
-several values match on one entity. With distinct strings, an exact
-match gives the position in E directly, but a prefix search still has
-to test each string. The [browser measurements](measurements.md#string-searches)
-compare repeated labels with distinct profile paths.
+For `b` blocks, `n` rows in the selected block and `r` values
+returned, the cost is `O(log b + 1)` for consecutive IDs and
+`O(log b + log n + r)` for stored offsets, not counting the hashing of
+the values returned.
 
 </details>
 
-<span id="which-names-reach-the-screen"></span>
+## Positions line up within one table, and IDs match across tables { #missing-and-repeated-values }
 
-## How the query reads the columns
+A position has meaning only inside one EV table. The same entity can
+sit at different positions in two tables, so two tables are related by
+entity ID and never by position. Two properties of the layout cause
+this.
 
-Which engineers earn at least $100,000? Predict which IDs pass each
-condition, then run the query.
+* **A missing value has no row.** A table has a row only for a fact
+  that exists. An entity with no value for an attribute does not
+  appear in that attribute's table, and nothing marks the gap. The
+  rows of later entities close up, so each sits one position earlier
+  than it does in a table where the entity has a value.
+* **A many-valued attribute repeats the ID.** Each value is a row of
+  its own. An entity with two values appears twice in the E column, in
+  adjacent rows.
 
-```clojure
-(d/q '[:find ?e ?name
-       :where [?e :dept :engineering]
-              [?e :salary ?pay]
-              [(>= ?pay 100000)]
-              [?e :name ?name]]
-     staff)
-;; => #{[101 "Maya"]}
-```
+A table never holds the same pair twice. A stored zero or `false` is a
+value and has a row.
+[Database values](values.md#missing-values) explains what absence
+means to a query.
 
-Follow this query one employee at a time. The first clause finds
-the engineers. For each matching ID, the next two clauses read and
-test the salary. Only employees who pass need a name lookup.
-
-| ID | Department | Salary read | Name read |
-| --- | --- | --- | --- |
-| 101 | Engineering | 120000 passes | Maya |
-| 102 | Engineering | 95000 fails | Skipped |
-| 103 | Sales | Skipped | Skipped |
-
-Nora earns enough, but the query can rule out Sales before it reads
-her salary. Bob's salary rules him out before it reads his name.
-Delaying the remaining reads until a row qualifies is called
-[late materialisation](https://www.cs.umd.edu/~abadi/papers/abadiicde2007.pdf#page=3).
-That decision concerns one query. A materialised view keeps a query
-result up to date across edits.
-
-### Vectorised processing
-
-Now ask for IDs alone. Look at the salary filter in isolation.
-Follow the matching positions from V to E, counting from zero.
-
-```text
-Position                0       1       2
-Salary vector V    120000   95000  105000
-E = 101 + position    101     102     103
-
-Positions where V >= 100000    [0 2]
-IDs at those positions         [101 103]
-```
-
-This is a **vectorised scan**. The engine applies one test to a block
-of values without reconstructing employee records. Its JavaScript loop
-checks one salary at a time. On longer vectors, optional WebAssembly
-SIMD can compare several salaries in one instruction.
-
-Ask for just the IDs to check the salary filter. The query returns the
-matches as a set of one-element tuples.
-
-```clojure
-(d/q '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]] staff)
-;; => #{[101] [103]}
-```
-
-Put the department filter back. Keep only `?e` in the output and leave
-out the name clause.
-
-```clojure
-(d/q '[:find ?e
-       :where [?e :dept :engineering]
-              [?e :salary ?pay]
-              [(>= ?pay 100000)]]
-     staff)
-;; => #{[101]}
-```
-
-The department filter produces IDs `[101 102]`. The salary filter
-produces `[101 103]`. Both vectors are in ID order, so the engine can
-walk them together and keep only IDs present in both. That leaves
-`[101]`. This works even if the blocks cover different ranges of IDs.
-
-### What if we only need a count?
-
-Change just the `:find` expression to count qualifying engineers.
-
-```clojure
-(d/q '[:find (count ?e)
-       :where [?e :dept :engineering]
-              [?e :salary ?pay]
-              [(>= ?pay 100000)]]
-     staff)
-;; => #{[1]}
-```
-
-Here the department and salary blocks both cover consecutive IDs
-`101` through `103`. At each position we can test the department code
-and salary together. In this block, code `0` means Engineering.
-
-| Position | Department code | Salary | Add to count? |
-| ---: | ---: | ---: | --- |
-| 0 | 0 | 120000 | Yes |
-| 1 | 0 | 95000 | No, below the threshold |
-| 2 | 1 | 105000 | No, different department |
-
-The [paired count](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs) checks both
-conditions in one pass and increments a counter. It skips the name
-column and avoids writing two lists of matching IDs and reading them
-back to find their intersection. This is **operator fusion**.
-
-The shortcut depends on the alignment of the two blocks. If an employee
-has no salary, a position in one block may refer to a different employee
-in the other. In that case the query matches by ID.
-
-## What if a value is missing or repeated?
-
-**Positions line up within one EV table. Across tables, match IDs.**
-To see why, remove Bob's salary and record that Maya mentors both Bob
-and Nora. Keep `staff` so you can inspect either snapshot.
+For example, the transaction below retracts Bob's salary and records
+that Maya mentors both Bob and Nora.
 
 ```clojure
 (def revised
@@ -316,236 +242,22 @@ and Nora. Keep `staff` so you can inspect either snapshot.
 (vec (d/datoms revised :salary))
 ;; => [[101 120000] [103 105000]]
 
+(vec (d/datoms revised :name))
+;; => [[101 "Maya"] [102 "Bob"] [103 "Nora"]]
+
+(mapv first (d/datoms revised :mentors)) ;; => [101 101]
+
 (set (d/datoms revised :mentors))
 ;; => #{[101 102] [101 103]}
-
-(d/pull revised [:name :mentors] 101)
-;; => {:db/id 101 :name "Maya" :mentors #{102 103}}
-
-(:salary (d/pull staff [:salary] 102)) ;; => 95000
 ```
 
-* **Absent.** Bob has no slot in the revised salary table. Nora is now
-  second in `:salary` and third in `:name`. Her ID is still `103` in both.
-  A known salary of zero occupies a slot. The database rejects `nil`.
-* **Single value.** Each employee has at most one salary. Replacing it
-  changes the amount in the child snapshot.
-* **Multiple values.** Maya's ID appears twice in `:mentors`, once for
-  each distinct reference. Reasserting the same pair adds nothing.
-  The order of values for the same ID has no significance.
+The salary table has two rows and no slot for Bob. Nora is at position
+1 of `:salary` and at position 2 of `:name`. Her ID is `103` in both.
+The `:mentors` table has two rows with `101` in E, one for each
+reference. The last example compares the pairs as a set because the
+order of Maya's two rows is unspecified.
 
-## What does this choice cost?
-
-Count the typed buffers in both snapshots separately. In `revised`,
-the salary IDs `[101 103]` need offsets `[0 2]`, and the mentor IDs
-`[101 101]` need offsets `[0 0]`. Each of these offsets fits in one byte.
-
-| Buffer | `staff` | `revised` |
-| --- | ---: | ---: |
-| Entity offsets, one byte each where needed | 0 bytes | 4 bytes |
-| Department codes, one byte each | 3 bytes | 3 bytes |
-| Salaries, four bytes each | 12 bytes | 8 bytes |
-| Mentor references, four bytes each | 0 bytes | 8 bytes |
-| **Total typed buffers** | **15 bytes** | **23 bytes** |
-
-```clojure
-(defn typed-bytes [db]
-  (reduce + (map #(:bytes (d/table-info db %))
-                 [:name :dept :salary :mentors])))
-
-(typed-bytes staff)   ;; => 15
-(typed-bytes revised) ;; => 23
-```
-
-There are nine facts in `staff` and ten in `revised`. The three distinct
-names need no typed code buffer. The array of string references, text,
-dictionaries, attribute map, directory, indexes and object overhead all
-use additional memory. They can dominate a database this small. Shared
-buffers also mean that adding the two totals would count some bytes twice.
-
-An attribute table can span many immutable blocks. Each table lives
-within the database value and needs no separate file, connection or
-worker. [Saving a snapshot](values.md#save-and-restore) serialises the
-supplied facts and view definitions.
-
-## Reading
-
-The salary table is ordered by employee ID. This makes the direction
-of the lookup important.
-
-### Lookup by entity ID
-
-For Bob's salary, choose `:salary` and find the block containing ID
-`102`. In our example the position is `102 − 101 = 1`. Reading position
-1 in V gives `95000`.
-
-<details markdown="1">
-<summary>How does lookup work across blocks and gaps?</summary>
-
-A lookup finds the last block whose first ID is less than or equal to the
-requested ID. Subtract the first ID to get the requested offset.
-In a consecutive block that offset is the position, provided it falls
-within the block. Otherwise a binary search finds the start of the
-matching run in the offset array. For `b` blocks, `n` rows in the selected
-block and `r` results, the cost is `O(log b + 1)` for consecutive IDs and
-`O(log b + log n + r)` for stored offsets, excluding result hashing.
-
-</details>
-
-### Lookup by value
-
-Who earns exactly $95,000? Without a reverse index, Dataflow scans
-the salary blocks for `95000`. With `:index? true`, a map takes the
-amount straight to the set of IDs `#{102}`. References and unique
-attributes get this index automatically. A range test such as
-`>= 100000` still scans the column because the map has no salary order.
-
-<span id="how-does-a-pull-put-bobs-row-back-together"></span>
-
-### Pulling one employee
-
-<span id="how-the-directory-stores-fields"></span>
-
-The [EA directory](ea.md#how-the-directory-stores-fields) supplies
-the keys. Each relevant EV table supplies its value. In `staff`, Bob
-has three of the five declared attributes. Which tables will each
-pull read?
-
-```clojure
-(d/pull staff '[*] 102)
-;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
-
-(d/pull staff [:name :office] 102)
-;; => {:db/id 102 :name "Bob"}
-
-(d/pull staff [:name] 999)
-;; => nil
-```
-
-The wildcard reads three tables. The second pull reads only `:name`
-because Bob has no `:office` in this snapshot. The third reads none.
-
-## Layout
-
-A persistent sorted map associates the first entity in each block with an
-opaque token. A private weak map ties that token to the E and V columns.
-No public read returns a mutable buffer.
-Keeping an old snapshot alive retains its blocks. Once all snapshots and
-pending reads drop a block, its buffers become eligible for garbage collection.
-
-### How the block stores E
-
-Each block has its own first ID. To recover an ID, add its offset to
-that first ID. The largest offset is the last ID minus the first.
-
-| IDs in this block | Storage per E | How to read the offset |
-| --- | ---: | --- |
-| Consecutive, no repeats | 0 bytes | Use the position within the block. |
-| Otherwise, largest offset up to 255 | 1 byte | Read a `Uint8Array`. |
-| Largest offset from 256 to 65,535 | 2 bytes | Read a `Uint16Array`. |
-| Larger offset | 4 bytes | Read a `Uint32Array`. |
-
-IDs can be large and still be close together. A block starting at
-3,000,000,000 with its last ID 900 places away needs only two bytes per
-offset. A repeated ID or a missing attribute can break a consecutive run.
-The block writer checks the entire sequence before omitting an array.
-
-Removing a fact repacks the affected block. The new snapshot leaves
-no empty slot, but it can take **more** space if a gap introduces an
-offset array. Restoring the run lets the block omit the array again.
-Other blocks stay shared. Entity IDs never change to close a gap.
-
-### How the block stores V
-
-The schema determines V.
-
-| Attribute type | V representation | Typed bytes per V |
-| --- | --- | ---: |
-| `:int` | Signed `Int32Array` | 4 |
-| `:ref` | Positive ID in a `Uint32Array` | 4 |
-| `:long` | Safe integer in a `Float64Array` | 8 |
-| `:double` | Finite number in a `Float64Array` | 8 |
-| `:boolean` | Zero or one in a `Uint8Array` | 1 |
-| `:string`, all distinct in this block | One JavaScript string reference per row | 0 |
-| `:keyword`, `:any`, `:string` with repeats | Unsigned index into a block-local dictionary | 1, 2 or 4 |
-
-The safe integer range is −9,007,199,254,740,991 to 9,007,199,254,740,991.
-A dictionary containing up to 256 distinct values uses one byte per code.
-Up to 65,536 values fit in two bytes. A code only has meaning inside its
-own block. Comparing values across blocks requires resolving the codes.
-
-The `:bytes` statistic counts E and V typed buffers. It excludes dictionary
-contents, object headers, indexes and the rest of the database. Two snapshots
-can share most of these bytes, so adding their totals can overstate the space
-their buffers occupy. Use `(d/retained-info [before after branch] :name)` to
-count each shared buffer once. Its `:dictionary-entries` counts slots across
-distinct arrays, including direct string arrays. The same string may occupy
-several slots. The JavaScript engine controls how much memory the text uses.
-
-## Updating
-
-Give Bob a raise, keeping the original `staff` value. Which vectors
-have to change?
-
-```clojure
-(def raised (d/db-with staff [{:db/id 102 :salary 105000}]))
-(:salary (d/pull raised [:salary] 102)) ;; => 105000
-(:salary (d/pull staff [:salary] 102))  ;; => 95000
-```
-
-The IDs are unchanged. Of the EV buffers, Dataflow copies only the
-salary block's V vector, 12 bytes in this example. The name and
-department blocks stay shared. The salary table receives one removal
-and one addition, `{[102 95000] -1, [102 105000] 1}`. An edit that
-leaves the same facts contributes no changes.
-
-A bulk load groups the incoming rows before packing, so the first block
-is never copied once per insertion. For a small update, the largest source
-of copying is the touched block. The default target is 512 rows. Set
-`:block-size` on an attribute to tune this trade-off. Splits respect entity
-boundaries. A single entity with more values than the target gets a larger
-block of its own. Removing an entire block drops its token. Sparse neighbours
-are left intact, which favours sharing over compaction.
-
-<details markdown="1">
-<summary>When can a transaction reuse a vector?</summary>
-
-A replacement of a single value can share the entire E column. Switching
-one of several occurrences of a label to another existing label copies only
-the code vector. Renaming the only occurrence to a new spelling copies only
-the dictionary or direct string array. Numeric replacements copy only V.
-The parent keeps every original buffer.
-
-The same sharing applies to several replacements in one block when each
-addition replaces a different single-row entity, all the old codes remain
-in use and no new code is needed. Direct strings must remain distinct.
-The engine copies the changed vector once for the whole batch. Equal
-numbers of additions and retractions alone would be insufficient. Removing
-one row each from two entities and adding two rows to the first changes E.
-
-An append beyond a full block shares that block and starts a new one.
-For a single append to a shorter block or removal of a single-row entity,
-the engine can copy packed values into a new array and adjust the ID
-offsets directly. A consecutive run needs only its first ID. A dictionary
-can be shared while every entry is still used and no new entry is needed.
-Distinct strings can stay in a direct array while they remain distinct.
-
-If the checks fail, the engine packs that block again.
-
-1. Route all differences against the **parent's** block boundaries. A child
-   can have different boundaries after removing the first entity of a block.
-2. For each touched block, collect survivors and additions in transaction-local
-   scratch space. Sort those rows by E and pack fresh typed arrays. The
-   original arrays remain untouched.
-3. Replace those paths in the sorted map. If the attribute is indexed, update
-   just the affected reverse mappings.
-
-</details>
-
-## Testing the contract
-
-[Storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/storage_test.cljs) check typed
-round trips, dictionary widths, entity runs, numeric comparisons, block
-sharing across branches and retained parents. A deterministic test compares
-transactions against a plain set of pairs, both with and without a reverse
-index.
+A query that combines two attributes therefore matches their rows by
+ID. A [fused count](execution.md#fused-counts) reads two tables by
+position only after it has checked that both blocks hold the same run
+of consecutive IDs.

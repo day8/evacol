@@ -1,115 +1,138 @@
-# Try the browser playground
+# The browser playground: what each panel shows
 
-The playground shows a directory of six employees. The **Senior engineers**
-panel lists engineers earning at least $100,000. Change one salary and
-watch how the database decides whether the list needs to change.
+The playground is a web page that runs Dataflow in a browser tab. It
+holds six employees in one database with two
+[materialised views](views.md), applies a fixed set of edits to them,
+and shows what each edit did: the
+[signed changes](differential.md#signed-changes) to the facts, the
+change to the view, the number of changes that left each step of the
+view's query, and the history of database values.
 
-[Open the live playground](https://day8.github.io/re-frame2-dataflow/try/) to follow this lesson without installing anything.
+It is hosted at
+[day8.github.io/re-frame2-dataflow/try/](https://day8.github.io/re-frame2-dataflow/try/)
+and needs nothing installed. The database lives in the tab, so
+reloading the page starts again from the original six employees. The
+page can also be [built as a single file](#run-the-playground-offline)
+and opened without a network.
 
-The database lives in the tab. Refreshing the page starts over.
-You can also [run the playground offline](#run-the-playground-offline).
+## The data and the two views { #the-data-and-the-two-views }
 
-## Predict which raise changes the list
+The database holds the three employees used across this guide and
+three more. The page labels the `:dept` attribute “Team”.
 
-Start with **Reset**. The playground adds Eli, Zoe and Owen to the
-example directory. Maya and Zoe
-already qualify. Bob, employee 102, works in Engineering and earns $95,000.
+| ID | Name | Team | Salary | Office |
+| ---: | --- | --- | ---: | --- |
+| 101 | Maya | Engineering | $120,000 | Sydney |
+| 102 | Bob | Engineering | $95,000 | Sydney |
+| 103 | Nora | Sales | $105,000 | Perth |
+| 104 | Eli | Engineering | $85,000 | Singapore |
+| 105 | Zoe | Engineering | $115,000 | Sydney |
+| 106 | Owen | Sales | $90,000 | Perth |
 
-Open **View query**. The first two lines under `:where` connect a team and
-salary by the same employee ID, `?e`. The third tests the amount. The last
-looks up the name. The answer contains just the ID and name. Close the
-dialog. Which of Bob’s next two raises will change that answer?
+Two views are registered on it. `:seniors` lists the engineers who
+earn at least $100,000, and `:office-counts` counts the employees in
+each office.
 
-1. Choose **+$10k**. In **Changes**, −1 removes the old $95,000 fact
-   and +1 adds the new $105,000 fact. Bob joins Maya and Zoe in
-   **Senior engineers**. Choose **Verify result** to compare this maintained
-   list with a fresh query on the selected database.
-2. Choose **+$10k** again. Bob now earns $115,000. His old and new salary
-   both pass. Once the query discards the amount, it has −1 and +1 for
-   ID 102. Those changes cancel before the name lookup.
-3. Choose **To Sales**. Bob keeps his $115,000 salary but leaves the list.
+```edn
+[:find ?e ?name
+ :where
+ [?e :dept :engineering]
+ [?e :salary ?s]
+ [(>= ?s 100000)]
+ [?e :name ?name]]
 
-Select each version in **Database history** and open **View query**.
-Read the four numbers as distinct changes *leaving* each clause after
-cancellation. A zero means no output. The clause may still have done work.
-
-| Version | Team | Salary | Threshold | Name | What happened |
-| --- | ---: | ---: | ---: | ---: | --- |
-| DB 1 | 0 | 2 | 1 | 1 | Only the new salary passed |
-| DB 2 | 0 | 2 | 0 | 0 | Both passed and their effects cancelled |
-| DB 3 | 1 | 1 | 1 | 1 | Bob left Engineering |
-
-**Same result object** compares the selected version’s list with its
-parent’s using `identical?`. **Verify result** checks equality of the
-contents. The second raise passes both checks. The first changes the
-result object and still agrees with a fresh query.
-
-## Keep both outcomes
-
-Choose **DB 0**, then **To Sales**. This creates DB 4 directly from DB 0.
-Compare it with DB 3. Bob works in Sales in both versions. In DB 3 he
-earns $115,000. In DB 4 he earns $95,000. Only one transfer changed who
-qualified. Which one?
-
-In **DB 4**, give Bob a **+$10k** raise. His salary crosses the threshold
-but his ID no longer joins with any Engineering fact. **View query** shows
-four zeros. Choose **Undo** twice to follow the parents back through DB 4
-to DB 0. The playground retains the other branch too. **Reset** releases
-its references to the old history.
-
-Now choose **−$10k** at DB 0. Compare its trace with DB 2. Both show
-`[0 2 0 0]`. This time neither salary passed. You need the signed salary
-facts as well as the counts to tell rejection from cancellation.
-
-## Trace the same edit in code
-
-With `db0` and `seniors` from [the two raises example](views.md#give-bob-two-raises), replay the first raise. Use
-`d/with` to get the transaction report that drives the panels.
-
-```clojure
-(def raise (d/with db0 [{:db/id 102 :salary 105000}]))
-(get-in raise [:changes :salary])              ;; => {[102 95000] -1, [102 105000] 1}
-(get-in raise [:work :seniors :stage-deltas])  ;; => [0 2 1 1]
-(get-in raise [:view-changes :seniors])        ;; => {[102 "Bob"] 1}
-(= (d/q seniors (:db-after raise))
-   (d/view (:db-after raise) :seniors))        ;; => true
+[:find ?city (count ?e) :where [?e :office ?city]]
 ```
 
-To repeat the second raise, pass `(:db-after raise)` as the parent and
-change the salary to `115000`. Check that `:view-changes` is empty. See
-[`edit` in the playground](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/core.cljs) for how
-the UI retains each report’s changes and [the query guide](queries.md#compose-views)
-for what happens to a dependent count.
+The playground's query names the salary `?s` where the other pages use
+`?pay`. At the start `:seniors` holds Maya and Zoe.
 
-## Follow a string search
+## The panels and controls { #panels }
 
-Choose **Reset**, then **Explore string columns**. These are the same six
-people. A fresh query finds IDs for the current prefix. A separate
-materialised query keeps the counts by office.
+Every edit is one transaction applied with `d/with` to the selected
+database. The page keeps each database value it has produced and
+numbers them **DB 0**, **DB 1** and so on, in the order they were
+made. The panels always describe the selected database and the edit
+that produced it.
 
-1. In **Office**, search for `S`. Sydney and Singapore match. Their codes
-   identify four people. Type `Sy` and only Sydney’s three people remain.
-2. Select **Move Bob to Perth**. The Sydney count falls to two and the
-   Perth count rises to three. Scroll to **View query**. The engineers
-   query skipped this edit because it has no office clause. There are
-   no stage counts. Compare that with the four zeros for a raise in Sales.
-3. Close the dialog and scroll back to the string columns. **Undo**
-   restores the original office codes. Select **Name**.
-   Every name is distinct. Each string’s position already identifies the
-   corresponding row. Why did the typed size fall from 6 to 0 bytes?
-   Both blocks infer consecutive IDs from position. Only the office block
-   needs six one-byte codes. Both still store strings and references
-   outside those typed buffers.
+| Name on the page | Kind | What it shows or does |
+| --- | --- | --- |
+| **Employees** | Panel | The name, team and salary of each employee in the selected database, with that database's number. Selecting a name chooses the employee that the edit buttons apply to. Bob is selected at the start. |
+| **+$10k**, **−$10k** | Buttons | Raise or lower the selected employee's salary by $10,000. |
+| **To Sales**, **To Engineering** | Button | Moves the selected employee to the other team. The label names the destination. |
+| **Changes** | Panel | The signed changes of the edit. Under each changed attribute it lists the fact removed, with −1, and the fact added, with +1. Under `:seniors` it lists the rows that entered or left the view, or **No rows changed**. A sentence below states why the view did or did not change. At DB 0, where there is no edit, it shows whether the selected employee meets each of the query's two tests. |
+| **Senior engineers** | Panel | The rows of `:seniors` in the selected database and their number. **Added** marks a row that the edit added. Below the rows, **Same result object** or **New result object** reports whether this database's result is `identical?` to its parent's. |
+| **Database history** | Panel | One node for each database value, labelled with its number and the edit that made it and joined by a line to its parent. Selecting a node selects that database. An edit made from an older node starts a new branch beside the existing one. |
+| **Undo** | Button | Selects the parent of the selected database. The database it leaves remains in the history. |
+| **Verify result** | Button | Runs the query with `d/q` on the selected database and reports whether the result equals the view. |
+| **View query** | Button | Opens a dialog with the `:seniors` query and, for the selected database, **Changes leaving each clause**: four numbers labelled Team, Salary, Threshold and Name. |
+| **Reset** | Button | Returns to the original database and discards the history. |
 
-The [column display](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/columns.cljs) uses
-`d/string-block` to inspect a copy of the actual block. It highlights
-matching labels for teaching. The highlighted people come from `d/q`.
-Follow [the storage walkthrough](storage.md#two-kinds-of-string-column)
-to see how the same search works across blocks.
+**Same result object** and **Verify result** test different things.
+The first compares two results by [identity](views.md#result-identity).
+The second compares the view with a fresh query by value, which holds
+after every edit.
 
-## Run the playground offline
+## The three canonical edits { #canonical-edits }
 
-After [local setup](start.md#run-the-examples), run `npm run build` and open
-`out/re-frame2-dataflow.html`. This single file contains the demo and
-the database engine. If you're editing the demo, run `npm run demo` and
-open [localhost:8097](http://localhost:8097/) instead.
+Three edits to Bob, made in order from the original database, produce
+the three outcomes a salary or team change can have for `:seniors`:
+a row enters, nothing changes, a row leaves.
+
+| Edit to Bob | Databases | Team | Salary | Threshold | Name | Senior engineers |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **+$10k**, to $105,000 | DB 0 → DB 1 | 0 | 2 | 1 | 1 | Bob is added. New result object. |
+| **+$10k**, to $115,000 | DB 1 → DB 2 | 0 | 2 | 0 | 0 | No change. Same result object. |
+| **To Sales** | DB 2 → DB 3 | 1 | 1 | 1 | 1 | Bob is removed. New result object. |
+
+The four numbers are the view's
+[`:stage-deltas`](differential.md#stage-deltas), one for the step of
+each clause, and a zero among them does not mean that the step did no
+work.
+
+Because every database value is kept, an edit made from an earlier
+node does not disturb the databases that came after it. A transfer
+made at DB 0 after the three edits above becomes DB 4, a second child
+of DB 0, and DB 1 to DB 3 remain as they were.
+
+## The string-column explorer { #string-columns }
+
+The **String columns** section, below the history, displays one block
+of a string attribute as Dataflow stores it and runs a
+[prefix search](execution.md#dictionary-scans) against it. It reads
+the same selected database as the panels above.
+
+| Name on the page | What it shows or does |
+| --- | --- |
+| **Office**, **Name** | Choose the attribute whose block is displayed, `:office` or `:name`. |
+| **Starts with** | The prefix to search for. It begins as `S` for offices and `B` for names. The search is case-sensitive, and an empty prefix matches everyone. |
+| **Dictionary** or **Direct strings** | The kind of [string column](blocks.md#string-columns) the block uses: a dictionary for `:office`, which has three distinct strings in six rows, and direct strings for `:name`, which has six. |
+| **1 · Test each office once**, **1 · Test each name once** | The distinct strings held by the block, with those that begin with the prefix highlighted. An office shows its code and the number of people there, read from the `:office-counts` view. A name shows its position. |
+| **2 · Follow the matching codes**, **2 · Use matching positions** | One card for each row of the block, giving the employee's ID and name with the code or position stored for that row. The highlighted rows are the result of a fresh `d/q` for the prefix. |
+| The summary | The number of matching employees, and the column's size as [typed bytes](blocks.md#measuring) and string slots: 6 and 3 for `:office`, 0 and 6 for `:name`. |
+| **Move Bob to Perth**, **Move Bob to Sydney** | Changes Bob's office in one transaction. Shown for **Office** only. |
+| **Undo** | The same action as **Undo** in **Database history**. Shown for **Office** only. |
+| **See the query and memory accounting** | The search query and the query of `:office-counts`. |
+
+**Move Bob to Perth** lowers the Sydney count from 3 to 2 and raises
+the Perth count from 2 to 3. The `:seniors` query reads no `:office`
+fact, so the edit does
+[not advance that view](differential.md#views-on-views), and
+**View query** shows no numbers for the resulting database.
+
+The display reads the block with `d/string-block`. The source is in
+[`core.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/core.cljs)
+and
+[`columns.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/columns.cljs).
+
+## Running the playground offline { #run-the-playground-offline }
+
+The playground builds into one HTML file that contains the page, its
+stylesheet and its compiled script, which includes the database
+engine. After the [local setup](start.md#run-the-examples),
+`npm run build` writes the file to `out/re-frame2-dataflow.html`, and
+it opens directly from disk.
+
+For work on the playground itself, `npm run demo` starts a build that
+recompiles on every change and serves the page at
+[localhost:8097](http://localhost:8097/).

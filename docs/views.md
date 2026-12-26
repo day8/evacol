@@ -1,25 +1,36 @@
-# Differential dataflow
+# Materialised views: keeping a query result current
 
-Who should appear in a directory of engineers earning at least $100,000?
-A Datalog query describes which facts must match and what to return.
-A **materialised view** keeps the answer ready to read as the facts change.
+A **materialised view** is a named query whose result the database
+keeps current. `d/materialise` registers the query and computes its
+result once. After that, every transaction updates the result from
+the facts it changed, and `d/view` reads the stored result without
+running the query.
 
-Think about updating a list by hand. When Bob gets a raise, you could
-check Bob's membership and leave everyone else's name alone. Now imagine
-each step of a query could do the same thing, telling the next step
-exactly which rows to add or remove. That's the idea behind this example.
+A view moves work from the read to the write. It takes time and
+memory to build, and each transaction that changes a fact the view
+reads does some extra work. In return a read costs one lookup, and a
+transaction that leaves the result unchanged hands back the very same
+result object.
 
-We'll build a view, follow two edits through it, check its answer against
-a fresh query and release it. You can try the edits in the browser playground
-or run the code in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
-You don't need re-frame2 for either exercise.
+## `d/materialise` registers a query and computes its result once { #materialise }
 
-## Give Bob two raises
+`(d/materialise db name query & inputs)` returns a new database that
+holds the query, its current result and the working state needed to
+update that result. The database passed in is unchanged.
 
-Bob earns $95,000. He gets two $10,000 raises. Our list displays only
-employee IDs and names. Which raise changes what you see?
+* **`name`** is a keyword. It identifies the view to `d/view`, to
+  `d/drop-view` and to other queries. It can't be `:db/id`, the name
+  of an attribute or the name of a view the database already has. Any
+  of those throws `Invalid or duplicate view name`.
+* **`query`** is a query vector, as [`d/q`](queries.md#query-shape)
+  takes it. A view and a fresh query share one compiler, so a view
+  accepts the same clauses and has the same
+  [limits](queries.md#limits).
+* **`inputs`** are the values for the query's
+  [`:in` variables](queries.md#inputs), in order.
 
-### 1. Store the three employees
+The query below lists the engineers who earn at least $100,000. `d/q`
+answers it once. `d/materialise` registers it as the view `:seniors`.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -32,176 +43,360 @@ employee IDs and names. Which raise changes what you see?
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(vec (d/datoms db :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
-(d/pull db [:name] 102)     ;; => {:db/id 102 :name "Bob"}
-```
-
-Selecting `:salary` gives all three ID and salary pairs. The pull starts
-with a single ID and returns the requested field. Try changing `[:name]`
-to `'[*]` to reconstruct Bob's row.
-
-### 2. Ask once with Datalog
-
-Start with a fact we know, `[102 :salary 95000]`. Replace the ID and
-salary with variables and we get `[?e :salary ?s]`, a pattern that
-matches any employee's salary.
-
-```clojure
 (def seniors
   '[:find ?e ?name
     :where
     [?e :dept :engineering]
-    [?e :salary ?s]
-    [(>= ?s 100000)]
+    [?e :salary ?pay]
+    [(>= ?pay 100000)]
     [?e :name ?name]])
 
 (d/q seniors db) ;; => #{[101 "Maya"]}
+
+(def db0 (d/materialise db :seniors seniors))
+
+(try (d/materialise db0 :salary seniors) (catch :default e (ex-message e)))
+;; => "Invalid or duplicate view name"
 ```
 
-The quote keeps the query as data. Read `:where` first. Repeating `?e`
-means the department, salary and name must belong to the **same employee**.
-The comparison tests `?s`. Then `:find` tells us what to keep for each
-match. The result is a set of ID and name pairs. Maya is the only match.
+`db0` holds the facts of `db` and the view. The second call fails
+because `:salary` is already the name of an attribute.
 
-### 3. Keep the answer in a materialised view
+From registration on, the view takes part in every transaction on
+`db0` and on the databases made from it. If updating a view throws,
+the transaction throws and
+[no new database is produced](#views-can-reject-a-transaction).
 
-`d/q` gives us one answer. `d/materialise` returns a database with the query
-and its initial result stored under `:seniors`. Each raise creates a new
-snapshot with `d/db-with`. Dataflow uses the changed facts to update the
-result, which `d/view` reads directly.
+Two other functions register a view and do more with its result.
+[`d/derive`](derive.md#derive) writes a two-column result back
+into the database as a read-only attribute.
+[`d/closure`](recursion.md#closure) maintains the transitive closure
+of a reference attribute.
+
+### A view's inputs are fixed { #a-views-inputs-are-fixed }
+
+The inputs given to `d/materialise` belong to the view's definition.
+The view is kept current for those values and no others. A different
+value needs a second view under another name, or a fresh query.
+
+For example, the query below takes its threshold as the input
+`?minimum`. The view `:six-figures` is registered with 100000. A
+fresh query with 95000 returns a different result and has no effect
+on the view.
 
 ```clojure
-(def db0 (d/materialise db :seniors seniors))
+(def paid-at-least
+  '[:find ?e ?name
+    :in $ ?minimum
+    :where
+    [?e :salary ?pay]
+    [(>= ?pay ?minimum)]
+    [?e :name ?name]])
+
+(def with-floor (d/materialise db :six-figures paid-at-least 100000))
+
+(d/view with-floor :six-figures) ;; => #{[101 "Maya"] [103 "Nora"]}
+(d/q paid-at-least with-floor 95000)
+;; => #{[101 "Maya"] [102 "Bob"] [103 "Nora"]}
+(d/view with-floor :six-figures) ;; => #{[101 "Maya"] [103 "Nora"]}
+```
+
+## `d/view` returns the stored result { #reading-a-view }
+
+`(d/view db name)` returns the view's result. It is a set of rows,
+equal to what `d/q` returns for the view's query and inputs on that
+database. `d/view` runs nothing. The result is stored in the database
+value and is fetched by name. A name the database doesn't have throws
+`Unknown view`.
+
+**A view belongs to one database value.** A transaction on a database
+that has views returns a new database with the updated results. The
+[earlier database](values.md#database-values) keeps the results it
+had, in the same way that it keeps its facts.
+
+For example, `db0` has the view and `db`, the database that was passed
+to `d/materialise`, does not.
+
+```clojure
+(d/view db0 :seniors) ;; => #{[101 "Maya"]}
+(= (d/view db0 :seniors) (d/q seniors db0)) ;; => true
+
+(try (d/view db :seniors) (catch :default e (ex-message e)))
+;; => "Unknown view"
+```
+
+[`d/explain`](differential.md#explain) takes the same two arguments
+and describes how the view reads its sources.
+
+## An unchanged result keeps its identity { #result-identity }
+
+**A transaction that leaves a view's result unchanged returns the very
+same result object.** `d/view` on the new database and on the earlier
+one then return values that are `identical?`, not only equal. A new
+set is built only when a row enters or leaves the result.
+
+The rule looks at the rows of the result, not at the facts the query
+read. A transaction can change a fact that the query tests and still
+leave every row as it was.
+
+For example, Bob earns $95,000 and gets two raises of $10,000. The
+first takes him past the threshold and adds his row. The second
+changes his salary again, but `:seniors` returns only IDs and names,
+and neither of those changed. **The database changed twice and the
+result changed once.**
+
+```clojure
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 (def db2 (d/db-with db1 [{:db/id 102 :salary 115000}]))
 
 (d/view db0 :seniors) ;; => #{[101 "Maya"]}
 (d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 (d/view db2 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
+
+(identical? (d/view db0 :seniors) (d/view db1 :seniors)) ;; => false
 (identical? (d/view db1 :seniors) (d/view db2 :seniors)) ;; => true
-(= (d/q seniors db2) (d/view db2 :seniors)) ;; => true
+
+(d/q '[:find ?pay :where [102 :salary ?pay]] db2) ;; => #{[115000]}
+(= (d/view db2 :seniors) (d/q seniors db2))       ;; => true
 ```
 
-**The database changed twice. The list changed once.** After the second
-raise, `identical?` tells us we still have the very same result object.
-How did the database know it could stop early?
+Each of the three databases returns its own result. `db1` and `db2`
+hold different salaries for Bob and share one result object, which
+still equals a fresh query on `db2`. The
+[browser playground](playground.md) applies the same two raises and
+reports the identity of the result after each.
 
-## How differential dataflow works
+Identity gives a reader an inexpensive test. `identical?` compares two
+references whatever the size of the result, and a true answer means
+that nothing which depends on the result needs to be recomputed or
+redrawn. A view that reads `:seniors` has
+[nothing to process](differential.md#views-on-views) after the second
+raise.
 
-Imagine keeping just the first list, `#{[101 "Maya"]}`. A message arrives
-saying that employee 102 now earns $105,000. Can you add a name to the list?
-You still need to know whether 102 works in Engineering and what to call them.
-
-The query connects a series of steps. Match engineers to salaries, test
-the amount, then look up names. That's the **dataflow**. A maintained query
-keeps useful information between edits. Here the join remembers the IDs
-of engineers, including Bob, even when they earn too little to appear in
-the final list. A change to salary can use that information immediately.
-
-The **differential** part is what travels between steps. Each step asks
-“How did my output change?” A salary change arrives as two instructions,
-remove one copy of the old fact (`−1`) and add one copy of the new one
-(`+1`). A step adds the counts for identical outgoing rows in the same
-update. If they add up to zero, there's nothing to pass on.
-
-![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](differential-dataflow.svg)
-
-* **First raise.** We retract Bob's $95,000 salary and add $105,000.
-  Only the addition passes the filter. The next step looks up ID `102`
-  and adds `[102 "Bob"]` to the list. Maya's row never enters this update.
-* **Second raise.** Both $105,000 and $115,000 pass. The query needs
-  the amount only for the comparison, so it can now drop it. That leaves
-  `−1` and `+1` for the **same ID**. They cancel before the name lookup.
-  Even a second view that counts the list
-  has no change to process.
-
-**What if we showed salaries too?** Add `?s` to `:find` and the two
-rows have different amounts. They can no longer cancel. Both raises
-now change what the reader sees. [Try both raises in the browser](playground.md#predict-which-raise-changes-the-list).
-
-**Is keeping the answer worth it?** A view takes time and memory to build.
-For a one-off lookup, use `d/q`. For a screen with frequent edits, compare
-the cost of [building and maintaining the view](datascript-benchmarks.md#when-a-maintained-view-pays-off)
-with rerunning the same query after every edit.
+Identity is not kept when any row changes. If `:find` also returned
+`?pay`, the second raise would replace Bob's row and produce a new
+set. [Cancellation](differential.md#cancellation) shows that case.
 
 <details markdown="1">
-<summary>Trace the signed changes in a transaction report</summary>
+<summary>Which rows did a transaction add or remove?</summary>
 
-Replay each raise with `d/with` to inspect the changes. The four numbers
-count the rows each step passes on after combining matching changes.
-They follow the four clauses in `:where`, from department to name.
+`d/with` applies a transaction as `d/db-with` does and returns a
+[report](values.md#transaction-report) in place of the bare database.
+The report's `:view-changes` maps each view that changed to its
+changed rows, with `1` for a row that entered the result and `-1` for
+a row that left. A view whose result kept its identity is absent.
 
 ```clojure
-(def first-raise (d/with db0 [{:db/id 102 :salary 105000}]))
-(def second-raise (d/with db1 [{:db/id 102 :salary 115000}]))
-
-(get-in first-raise [:changes :salary])            ;; => {[102 95000] -1, [102 105000] 1}
-(get-in first-raise [:work :seniors :stage-deltas]) ;; => [0 2 1 1]
-(:view-changes first-raise)                        ;; => {:seniors {[102 "Bob"] 1}}
-
-(get-in second-raise [:changes :salary])            ;; => {[102 105000] -1, [102 115000] 1}
-(get-in second-raise [:work :seniors :stage-deltas]) ;; => [0 2 0 0]
-(:view-changes second-raise)                        ;; => {}
+(:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))
+;; => {:seniors {[102 "Bob"] 1}}
+(:view-changes (d/with db1 [{:db/id 102 :salary 115000}]))
+;; => {}
 ```
-
-The first zero means Bob's department didn't change. The salary step
-can still match both salary changes against the existing engineers.
-[Try changing his name in the same transaction](queries.md#keep-the-same-members)
-to see when the last step has work of its own.
 
 </details>
 
-<details markdown="1">
-<summary>What if Bob changed departments instead of getting the second raise?</summary>
+## A view can reject a transaction { #views-can-reject-a-transaction }
 
-Start again at `db1`. Move Bob to Sales and compare the two lists.
+A transaction must leave every view of the database computable. Each
+view whose inputs changed is brought up to date as part of the
+transaction. If that update throws, the transaction throws and returns
+no database. A value that the schema accepts can therefore still be
+refused.
 
-```clojure
-(def moved (d/db-with db1 [{:db/id 102 :dept :sales}]))
-(d/view moved :seniors) ;; => #{[101 "Maya"]}
-(d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
-(:salary (d/pull db2 [:salary] 102)) ;; => 115000
-```
+The exception's message begins `Updating view`, names the view and
+ends with the original message. Its data is the original data with the
+view's name added under `:view`.
 
-Holding on to `db1` is enough to undo the transfer. A long history retains
-the changed blocks, indexes and results of each version.
-
-</details>
-
-### Which ideas does the library use?
-
-The [original differential dataflow model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
-also tracks *when* each change applies. That lets a computation distinguish
-an input update from a new iteration of a loop. This library uses
-[signed changes and reusable indexes](queries.md#how-the-maintainer-works)
-within one synchronous transaction at a time. It implements those ideas in
-ClojureScript. It doesn't require a separate dataflow runtime.
-
-## Release the view
-
-A named view stays in subsequent snapshots. When you're finished with it,
-drop any dependent views first. Our directory
-has just one view, so we can drop it directly.
+For example, `:level` below is an `:any` attribute, so it accepts
+both a number and a string. The view's
+[predicate](queries.md#predicates) `[(>= ?level 3)]` needs a number
+on each side.
 
 ```clojure
-(def db3 (d/drop-view db2 :seniors))
-(:definitions (d/snapshot db3)) ;; => []
-(d/q seniors db3)              ;; => #{[101 "Maya"] [102 "Bob"]}
-(d/view db2 :seniors)          ;; => #{[101 "Maya"] [102 "Bob"]}
+(def levels
+  (-> (d/empty-db {:name {:type :string} :level {:type :any}})
+      (d/db-with [{:db/id 101 :name "Maya" :level 3}
+                  {:db/id 102 :name "Bob"  :level 2}
+                  {:db/id 103 :name "Nora"}])))
+
+(def graded
+  (d/materialise levels :senior
+    '[:find ?name
+      :where [?e :level ?level]
+             [(>= ?level 3)]
+             [?e :name ?name]]))
+
+(d/view graded :senior) ;; => #{["Maya"]}
+
+(d/pull (d/db-with levels [{:db/id 103 :level "principal"}]) [:level] 103)
+;; => {:db/id 103 :level "principal"}
+
+(try (d/db-with graded [{:db/id 103 :level "principal"}])
+     (catch :default error [(ex-message error) (:view (ex-data error))]))
+;; => ["Updating view :senior failed. Expected numeric operands" :senior]
 ```
 
-The facts are still there. A fresh query on `db3` returns the same answer,
-and the earlier snapshot `db2` still has its view. Future edits to `db3`
-no longer maintain that view.
+The same edit succeeds on `levels`, which has no view, and fails on
+`graded`, whose view cannot compare `"principal"` with `3`.
+
+A [derived attribute](derive.md#spec) adds a check of the same kind.
+The rows its view produces must fit the type and the cardinality the
+attribute declares.
+
+## A view can read another view { #composing-views }
+
+A query can read the rows of a view in the way a pattern reads facts.
+The clause `[(:view :name) term …]` matches the rows of the view
+`:name`. It has one term for each column of that view's `:find`, in
+order, and a term is a variable, a constant or the wildcard `_`. The
+view must already be registered in the database, and the number of
+terms must equal its number of columns. Otherwise the query is
+rejected with `Unknown view or invalid tuple width`.
+
+The clause is valid in a fresh query and in the query of another view.
+A view that reads another view **depends on** it. Within one
+transaction the first view is updated first, and its changed rows are
+the only input the dependent view receives from it. A transaction
+that leaves the first view unchanged gives the dependent view nothing
+to do.
+
+For example, `:headcount` counts the rows of `:seniors` with the
+[aggregate](aggregates.md) `count`. Moving Bob to Sales removes his
+row from `:seniors`, and the count follows.
+
+```clojure
+(def counted
+  (d/materialise db2 :headcount
+    '[:find (count ?e) :where [(:view :seniors) ?e _]]))
+
+(d/view counted :headcount) ;; => #{[2]}
+(d/q '[:find ?name :where [(:view :seniors) _ ?name]] counted)
+;; => #{["Maya"] ["Bob"]}
+
+(def moved (d/db-with counted [{:db/id 102 :dept :sales}]))
+
+(d/view moved :seniors)     ;; => #{[101 "Maya"]}
+(d/view moved :headcount)   ;; => #{[1]}
+(d/view counted :headcount) ;; => #{[2]}
+```
+
+The last line reads the earlier database, which still holds the count
+it had before the move.
+
+Composition suits a result that several other queries start from. The
+shared view is computed and updated once, and a transaction that
+leaves its rows unchanged stops there. Keeping only the columns the
+other queries need makes that more likely. A single query is better
+left whole, because the extra view also takes time and memory to build
+and update.
+
+## `d/drop-view` removes a view and its state { #drop-view }
+
+`(d/drop-view db name)` returns a database without the view. Its
+query, its result and its working state are gone from that database,
+and later transactions no longer update it. The facts are untouched.
+A name the database doesn't have throws `Unknown view`.
+
+* **Dependent views go first.** A view that another view reads can't
+  be dropped. The call throws `View still has dependents`, and the
+  error's data lists them.
+* **Earlier databases keep their views.** `d/drop-view` returns a new
+  database value, as a transaction does. A database from before the
+  call still has the view and its result.
+
+For example, `:seniors` can't be dropped from `counted` while
+`:headcount` reads it. Dropping the two in the other order succeeds.
+
+```clojure
+(try (d/drop-view counted :seniors) (catch :default e (ex-data e)))
+;; => {:view :seniors :dependents [:headcount]}
+
+(def bare (-> counted (d/drop-view :headcount) (d/drop-view :seniors)))
+
+(:definitions (d/snapshot bare)) ;; => []
+(d/q seniors bare)               ;; => #{[101 "Maya"] [102 "Bob"]}
+(d/view counted :headcount)      ;; => #{[2]}
+```
+
+`:definitions` is the list of registered views in the plain data that
+[`d/snapshot`](values.md#save-and-restore) returns. It is empty for
+`bare`. The facts remain, so a fresh query still finds both engineers,
+and `counted` still has both of its views.
+
+Dropping a derived attribute also removes its column from the
+database.
 
 <span id="one-list-two-readers-in-re-frame2"></span>
 
-If only an open screen needs the result, a re-frame2 subscription can own
-the view and release it automatically when its last reader leaves.
+A view made with `d/materialise` stays until something drops it. When
+a result is wanted only while a screen is open, a
+[live query](re-frame2.md#live-query) in re-frame2 ties the view to
+its subscribers and releases it
+[when the last one leaves](re-frame2.md#lifetime).
 
-## Run the playground
+## Choosing between `d/q`, a view and a live query { #choosing }
 
-[Open the playground](https://day8.github.io/re-frame2-dataflow/try/).
-It adds three more employees to our directory. Maya and Zoe qualify at
-the start. Select **Reset**, give Bob two raises and choose **Verify result**.
-Compare the changes to his salary and to the list.
+The three ways of getting a result take the same query. They differ
+in how long the result is kept and in who releases it.
+
+| What is needed | Use | How long the result is kept |
+| --- | --- | --- |
+| One answer from one database | `(d/q query db)` | For that call. Nothing is retained. |
+| A result that stays current, that other queries read, or whose definition `d/snapshot` saves | `d/materialise`, read with `d/view` | In that database and every database made from it, until `d/drop-view`. |
+| A result for an open screen in a re-frame2 application | `live/query` in a subscription | While at least one subscriber remains. Nothing is written into the database value. |
+
+`d/q` is also the choice when the inputs differ from call to call,
+because a view's inputs are fixed. A live query is a view owned by a
+re-frame2 subscription. It keeps its working state outside the
+database value, so the database carries no views that exist only for
+the screen.
+
+## When a view repays its cost { #when-a-view-pays-off }
+
+**A view repays its cost when the same result is read after many
+transactions.** Building the view is paid once. It does more than one
+run of the query does, because it also builds the state that later
+updates use. From then on each transaction pays to update the view
+where it would otherwise pay to run the query again. The view comes
+out ahead when those savings add up to more than the cost of building
+it. For a result that is read once, `d/q` is cheaper.
+
+The figures below come from one
+[Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
+of [Dataflow 76173dd](https://github.com/day8/re-frame2-dataflow/tree/76173dd2d70601ac9172b94ae934329b7df27eae)
+and DataScript 1.8.1 on 16,384 employees. Both databases indexed
+department and left salary unindexed. The query returned only the IDs
+of the engineers earning at least $100,000. Each sample changed one
+salary, starting from the same database. The timings exclude screen
+rendering.
+
+| Work on those employees | Median time |
+| --- | ---: |
+| Find eligible IDs once with DataScript | 9.4 ms |
+| Find eligible IDs once with Dataflow | 1.9 ms |
+| Build a Dataflow view once | 33.9 ms |
+| Give one raise and run the Dataflow query again | 2.25 ms |
+| Give one raise and read the updated Dataflow view | 0.033 ms |
+
+In this run the saving on each raise repaid the cost of building the
+view after an estimated
+[16 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
+
+These figures describe one query, one size of database and one kind
+of edit. DataScript was faster at individual inserts and removals.
+A more complex join can do much more work than a column scan does, and
+edits that affect many rows deserve a measurement of their own.
+Queries and view updates run synchronously, so a long one can block a
+browser's main thread. Three further things move the break-even point.
+
+* **The size of the result.** Building thousands of result rows can
+  cost more than the scan that finds them, so a total and a full list
+  cost different amounts. The measurement should use the result the
+  screen displays.
+* **A reverse index.** A [reverse index](indexes.md#when-to-add) can
+  replace the scan in the fresh query with a lookup. Its cost is the
+  time to build the index and to keep it current.
+* **Several readers.** Subscriptions can
+  [share part of their work](measurements.md#sharing-live-indexes),
+  and each feature adds to the
+  [size of the browser bundle](measurements.md#browser-bundle-size).

@@ -173,11 +173,12 @@ try {
     if (name === 'about-indexes.md') await checkIndexOrders(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
-  // The EV per A walkthrough used to have its own URL.
+  // These pages used to have their own URLs.
   for (const [oldPath, newPath] of [
     ['tour/', 'storage/'],
     ['tour/#why-keep-facts-in-several-orders', 'about-indexes/#why-keep-facts-in-several-orders'],
     ['tour/#what-does-vectorisation-buy-us', 'simd/#what-does-vectorisation-buy-us'],
+    ['performance/', 'views/#when-a-view-pays-off'],
   ]) {
     const target = new URL(newPath, base)
     await page.goto(new URL(oldPath, base).href)

@@ -1,233 +1,687 @@
-# Database values
+# Database values: schema, transactions and saving
 
-Liv is moving from Design to Research and staying on Platform. Can you
-show both versions of her team membership? Each transaction returns a
-database value. Give each version a name and you can read either one.
+A Dataflow **database** is an immutable value. No function changes one
+in place. A **transaction** takes a database and a batch of edits and
+returns a new database, and the database it was given stays valid and
+unchanged.
 
-[Start a ClojureScript REPL](start.md#start-a-clojurescript-repl) and run the blocks in order.
+A **schema**, fixed when the database is created, declares which
+attributes exist and what each may hold. Every fact enters or leaves
+through a transaction, which is checked against the schema and takes
+effect as a whole or not at all. `d/snapshot` turns a database into
+plain data that a program can store, and `d/restore` turns that data
+back into a database.
 
-## Declare the types
+## A database is an immutable value { #database-values }
 
-The schema says which facts you can record about a person. Each person has
-one ID. A name is a string, a manager is another person's ID, and a person
-can belong to several teams.
+`d/empty-db` returns a database that has a schema and no facts.
+`d/db-with` takes a database and a transaction and returns another
+database. Every function that reads, such as
+[`d/q`](queries.md#query-shape) and [`d/pull`](pull.md#pull), takes the
+database to read as an argument. The library keeps no current database
+of its own and has [no connection object](datascript.md#no-connection).
+The program holds the values it wants, for example in a var, an atom
+or re-frame2's app-db.
+
+Three consequences follow.
+
+* **The earlier database stays valid.** Code that holds it reads the
+  same facts whatever transactions are applied afterwards.
+* **Undo is keeping the earlier value.** There is nothing to roll
+  back. The database from before the transaction is still there.
+* **A database can branch.** Two transactions applied to the same
+  parent database give two independent databases.
+
+A new database is not a full copy. It shares with its parent every
+[block](blocks.md#updating) that the transaction did not touch. A
+database kept for undo keeps alive the blocks, index entries and view
+results that later transactions replaced, so a long history has a
+cost. That cost has been
+[measured](measurements.md#memory-for-undo).
+
+A database holds its current facts and no record of how it came to
+hold them. Facts carry no
+[transaction IDs](about-indexes.md#what-does-the-t-in-eavt-mean).
+There is no log and no query “as of” an earlier time. The history of a
+program's data is the set of database values the program chooses to
+keep. What one transaction changed is available from the
+[transaction report](#transaction-report).
+
+For example, the database below holds the three employees of the
+staff table. Two transactions are then applied to it separately. One
+gives Bob a raise and the other moves him to Sales.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
-(require '[cljs.reader :as reader])
 
 (def db
-  (d/empty-db
-    {:name       {:type :string}
-     :account    {:type :string :unique? true}
-     :teams      {:type :keyword :many? true :index? true}
-     :reports-to {:type :ref}
-     :active     {:type :boolean}}))
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
+      (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+                  {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+(def raised (d/db-with db [{:db/id 102 :salary 105000}]))
+(def moved  (d/db-with db [{:db/id 102 :dept :sales}]))
+
+(d/pull raised [:dept :salary] 102)
+;; => {:db/id 102 :dept :engineering :salary 105000}
+(d/pull moved [:dept :salary] 102)
+;; => {:db/id 102 :dept :sales :salary 95000}
+(d/pull db [:dept :salary] 102)
+;; => {:db/id 102 :dept :engineering :salary 95000}
+```
+
+`d/pull` returns the requested attributes of one entity as a map,
+with the ID under `:db/id`. The three calls read the same entity from
+three databases. Neither branch contains the other's edit. `db` is as
+it was, so holding `db` is the undo. A database value also carries its
+[materialised views](views.md#materialise), so each branch has its own
+results.
+
+## The schema declares every attribute { #schema }
+
+The **schema** is the map given to `d/empty-db`. Each key is an
+attribute, and each value is a map that declares the attribute's
+`:type` and its options. A transaction, a pull or a query that names
+an attribute missing from the schema throws.
+
+The schema is fixed when the database is created. No function adds an
+attribute to it or removes one afterwards. The only kind of attribute
+that can be added later is a
+[derived attribute](derive.md#derive), whose facts are computed by
+a view.
+
+`:type` is required. It names one of eight types, and a transaction
+rejects a value that does not fit. `nil` fits none of them.
+
+| `:type` | Accepts |
+| --- | --- |
+| `:int` | An integer from -2,147,483,648 to 2,147,483,647, the signed 32-bit range. |
+| `:long` | A JavaScript safe integer, from -9,007,199,254,740,991 to 9,007,199,254,740,991. |
+| `:double` | Any finite number. `NaN` and the infinities are rejected. |
+| `:boolean` | `true` or `false`. |
+| `:string` | A string. |
+| `:keyword` | A keyword. |
+| `:ref` | An [entity ID](#entity-ids). The value is a [reference](eav.md#references) to another entity. |
+| `:any` | An immutable value: a keyword, string, boolean, symbol, UUID or finite number, or a map, vector, list or set built from such values. |
+
+The type also decides how a block
+[encodes the values](blocks.md#v-encoding). `:any` rejects mutable
+JavaScript objects and ClojureScript records.
+
+A specification may also set four options.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `:many?` | `false` | With `true`, the attribute is [many-valued](eav.md#many-values): an entity may hold several values of it. [Replace or accumulate](#replace-or-accumulate) gives the rule. |
+| `:unique?` | `false` | With `true`, a value may belong to at most one entity. [Uniqueness](#uniqueness) gives the rule. |
+| `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
+| `:block-size` | `512` | The target number of rows in each [block](blocks.md#block-size) of the attribute's EV table. A positive integer. |
+
+`d/empty-db` throws when the schema is not a map, when an attribute is
+not a keyword or is `:db/id`, when `:type` is missing or is not one of
+the eight, when a specification has an option other than these four,
+when `:many?`, `:unique?` or `:index?` is not a boolean, or when
+`:block-size` is not a positive integer.
+
+The examples below use this schema. It has the three attributes of
+the staff table and four more.
+
+```clojure
+(def schema
+  {:name    {:type :string}
+   :email   {:type :string :unique? true}
+   :dept    {:type :keyword :index? true}
+   :salary  {:type :int}
+   :active  {:type :boolean}
+   :skill   {:type :keyword :many? true}
+   :manager {:type :ref}})
+
+(def staff
+  (d/db-with (d/empty-db schema)
+    [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+     {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+     {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
+```
+
+No two employees may share an `:email`. `:dept` has a reverse index.
+An employee may have several `:skill` values. `:manager` refers to
+another employee.
+
+The three calls below each break one rule of the schema.
+`error-message` returns the message of the exception that a call
+throws.
+
+```clojure
+(defn error-message [f]
+  (try (f) (catch :default error (ex-message error))))
+
+(error-message #(d/empty-db {:name {:type :string :indexed true}}))
+;; => "Invalid attribute specification"
+
+(error-message #(d/db-with staff [[:db/add 102 :nickname "Bobby"]]))
+;; => "Unknown attribute"
+
+(error-message #(d/db-with staff [[:db/add 102 :salary "high"]]))
+;; => "Value does not match the attribute type"
+```
+
+`:indexed` is not an option, `:nickname` is not in the schema and
+`"high"` is not an `:int`. Each exception also carries data that
+identifies the fault, which `ex-data` returns.
+
+## Entity IDs are supplied by the caller { #entity-ids }
+
+An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
+range of an unsigned 32-bit integer. The caller chooses every ID.
+Dataflow allocates none, and a transaction has no temporary IDs and no
+way to name an entity by one of its values.
+
+An entity is not declared or created. It exists while at least one
+fact has its ID in the entity position, and it stops existing when the
+last such fact is removed. `d/pull` returns `nil` for an ID with no
+such fact.
+
+A `:ref` value is an entity ID with the same range. Dataflow does not
+require the entity it names to have any facts.
+
+For example, the first call below uses an ID outside the range, and
+the transaction after it makes entity `999` Nora's manager.
+
+```clojure
+(error-message #(d/db-with staff [{:db/id 0 :name "Zed"}]))
+;; => "Entity IDs must be positive uint32 integers"
+
+(def dangling (d/db-with staff [[:db/add 103 :manager 999]]))
+
+(d/pull dangling [:name :manager] 103)
+;; => {:db/id 103 :name "Nora" :manager 999}
+(d/pull dangling '[*] 999) ;; => nil
+```
+
+The reference is stored although entity `999` has no facts of its own,
+and pulling `999` returns `nil`. The quoted `'[*]` asks for every
+attribute the entity has.
+
+## A transaction is an ordered batch of edits { #transactions }
+
+A **transaction** is one call to `d/db-with` or `d/with`. Its second
+argument is a sequential collection of **edits**: a vector, a list or
+a lazy sequence. Both functions apply the edits in the same way.
+`d/db-with` returns the new database. `d/with` returns a report that
+contains it.
+
+An edit has one of five forms.
+
+| Edit | Effect |
+| --- | --- |
+| `{:db/id e :a v …}` | Asserts one fact about entity `e` for each attribute in the map. |
+| `[:db/add e a v]` | Asserts the fact `[e a v]`. |
+| `[:db/retract e a v]` | Removes the fact `[e a v]`. |
+| `[:db/retract e a]` | Removes every value that entity `e` has for attribute `a`. |
+| `[:db/retractEntity e]` | Removes every fact about entity `e` and every reference to it. |
+
+In every form `e` must be an entity ID, `a` must be an attribute in
+the schema and `v` must fit the attribute's type. A derived attribute
+is read-only, and an edit that names one throws. An edit in any other
+form throws.
+
+### Entity maps and `:db/add` assert facts { #assertion }
+
+`[:db/add e a v]` asserts one fact: entity `e` has value `v` for
+attribute `a`. An **entity map** asserts several facts about one
+entity. Its `:db/id` entry gives the entity, and every other entry is
+an attribute with its value. For a many-valued attribute the value in
+the map must be a vector, a set or a list, and each element becomes a
+fact of its own.
+
+An entity map merges. It asserts the facts it lists and leaves the
+entity's other attributes as they were. The entity need not have any
+facts beforehand.
+
+For example, the transaction below adds email addresses, skills and
+managers to the three employees, using both forms.
+
+```clojure
 (def team
-  (d/db-with db
-    [{:db/id 1 :name "Kai" :account "kai" :active true}
-     {:db/id 2 :name "Liv" :teams [:design :platform] :reports-to 1}]))
+  (d/db-with staff
+    [{:db/id 101 :email "maya@example.com" :skill [:sql]}
+     {:db/id 102 :email "bob@example.com" :skill [:sql :python] :manager 101}
+     [:db/add 103 :email "nora@example.com"]
+     [:db/add 103 :manager 102]
+     [:db/add 103 :active false]]))
 
-(d/pull team [:name :teams] 2) ;; => {:db/id 2 :name "Liv" :teams #{:design :platform}}
-(vec (d/datoms team :reports-to)) ;; => [[2 1]]
+(d/pull team [:name :email :skill :manager] 102)
+;; => {:db/id 102 :name "Bob" :email "bob@example.com" :skill #{:sql :python} :manager 101}
+(d/pull team [:name :email :manager :active] 103)
+;; => {:db/id 103 :name "Nora" :email "nora@example.com" :manager 102 :active false}
 ```
 
-`d/pull` gathers the requested facts about one person. `d/datoms` goes
-the other way and lists every pair for one attribute. Read `[2 1]` in the
-`:reports-to` table as “Liv reports to Kai”. The complete fact is
-`[2 :reports-to 1]` — entity, attribute, value (EAV).
-
-## Pull a page of results
-
-Use `d/pull-many` when you already have the IDs to display. Choose just the
-columns the screen needs. A list with a missing person and a repeated ID
-shows how the result lines up with the request.
+Bob's map did not mention `:name`, and he still has it. His two skills
+are two facts, which `d/pull` returns as a set. A many-valued attribute
+given a bare value in a map throws.
 
 ```clojure
-(d/pull-many team [:name] [2 7 1 2]) ;; => [{:db/id 2 :name "Liv"} nil {:db/id 1 :name "Kai"} {:db/id 2 :name "Liv"}]
+(error-message #(d/db-with team [{:db/id 103 :skill :sql}]))
+;; => "Many-valued map entries require a collection"
 ```
 
-The result is a vector in the order you supplied. Each entry follows
-`d/pull` rules, including sets for many-valued attributes. An unknown
-attribute raises an error even if the ID collection is empty. Use `'[*]`
-for every attribute. An empty field vector requests just `:db/id`.
+### A single value is replaced and many values accumulate { #replace-or-accumulate }
 
-For a large result, establish the display order and take the visible
-window before pulling it. A query returns a set with no display order.
-Ascending IDs let the library walk each requested column in order.
+What an assertion does to the values already present depends on the
+attribute's `:many?` option.
 
-## Change the facts
+* **Single-valued**, the default. An entity has at most one value.
+  Asserting a value replaces the one the entity had.
+* **Many-valued**, with `:many? true`. An entity has a set of values.
+  Asserting a value adds it to the set. The set holds each distinct
+  value once, and its values have no order.
 
-Put all three edits in one transaction. Predict which teams Liv will have
-in `after`, then read her record in both versions. The quoted `'[*]` asks
-for every attribute.
+Asserting a fact that the database already holds changes nothing, for
+either kind.
+
+For example, the map below asserts a salary and a skill for Bob, who
+already has one salary and two skills.
 
 ```clojure
-(def move
-  [[:db/retract 2 :teams :design]
-   [:db/add 2 :teams :research]
-   {:db/id 2 :active false}])
+(def promoted (d/db-with team [{:db/id 102 :salary 99000 :skill [:rust]}]))
 
-(def after (d/db-with team move))
-(d/pull after '[*] 2) ;; => {:db/id 2 :name "Liv" :reports-to 1 :active false :teams #{:platform :research}}
-(d/pull team [:teams :active] 2) ;; => {:db/id 2 :teams #{:platform :design}}
+(d/pull promoted [:salary :skill] 102)
+;; => {:db/id 102 :salary 99000 :skill #{:sql :python :rust}}
 ```
 
-Liv's original record has no `:active` fact. The new one explicitly says
-`false`. A missing fact has no row. Zero and false are values. Supplying
-`nil` raises an error.
+The new salary took the place of the old one, and the new skill joined
+the other two. Replacing the whole set of a many-valued attribute
+takes a [retraction](#retraction) first.
 
-Map transactions merge fields. A many-valued field accepts a vector, set
-or list and adds each element. What happens if you give Liv only Research
-in a map? Try it on the original database, then clear the field first.
+### Retraction removes a value, an attribute or an entity { #retraction }
+
+A retraction removes facts. It is how an entity comes to have no value
+for an attribute, because [`nil` is not a value](#missing-values) and
+cannot be asserted in its place. The three forms differ in how much
+they remove.
+
+* `[:db/retract e a v]` removes the single fact `[e a v]`. If the
+  database does not hold that fact, the edit has no effect.
+* `[:db/retract e a]` removes every value that entity `e` has for
+  attribute `a`.
+* `[:db/retractEntity e]` removes every fact whose entity is `e`. It
+  also removes every fact of a `:ref` attribute whose value is `e`,
+  whichever entity holds it.
+
+The first two forms are shown below on Bob's skills. `replaced`
+combines a retraction with an entity map to give him a new set.
 
 ```clojure
-(def added (d/db-with team [{:db/id 2 :teams [:research]}]))
-(:teams (d/pull added [:teams] 2)) ;; => #{:design :platform :research}
+(def fewer (d/db-with team [[:db/retract 102 :skill :python]]))
+(d/pull fewer [:skill] 102) ;; => {:db/id 102 :skill #{:sql}}
+
+(def cleared (d/db-with team [[:db/retract 102 :skill]]))
+(d/pull cleared [:name :skill] 102) ;; => {:db/id 102 :name "Bob"}
 
 (def replaced
-  (d/db-with team [[:db/retract 2 :teams]
-                   {:db/id 2 :teams [:research]}]))
-(:teams (d/pull replaced [:teams] 2)) ;; => #{:research}
+  (d/db-with team [[:db/retract 102 :skill]
+                   {:db/id 102 :skill [:rust]}]))
+(d/pull replaced [:skill] 102) ;; => {:db/id 102 :skill #{:rust}}
 ```
 
-`[:db/retract e a v]` removes one matching fact. Leaving off `v` clears
-the whole attribute. All three versions start from `team`. To continue
-editing an existing branch, pass its latest database to `d/db-with`.
-
-## Inspect a transaction
-
-Run the same move from the same starting point with `d/with` to get a
-report. In the teams table, `-1` removes the Design pair and `1` adds
-the Research pair. Platform stays put, so it has no entry.
+`[:db/retractEntity 102]` removes Bob. In `team` he has seven facts of
+his own, and Nora's `:manager` fact refers to him.
 
 ```clojure
-(def report (d/with team move))
-(get-in report [:changes :teams]) ;; => {[2 :design] -1 [2 :research] 1}
-(d/pull (:db-after report) [:teams] 2) ;; => {:db/id 2 :teams #{:platform :research}}
+(def departed (d/db-with team [[:db/retractEntity 102]]))
+
+(d/pull departed '[*] 102) ;; => nil
+(d/pull departed [:name :manager] 103) ;; => {:db/id 103 :name "Nora"}
+(d/pull team [:name :manager] 103)
+;; => {:db/id 103 :name "Nora" :manager 102}
 ```
+
+Entity `102` no longer exists in `departed`. Nora has lost the one
+fact that referred to him and kept the rest.
+
+`:db/retractEntity` does not edit derived attributes. Their views
+recompute them from the facts that remain, and an entity for which a
+view still derives a fact is still returned by `d/pull`.
+
+## Absent is not nil, zero or false { #missing-values }
+
+For each entity and attribute the database either holds a fact or
+holds nothing. Absence is not stored. There is no placeholder and no
+null, and asserting `nil` throws for every type. Zero, `false` and the
+empty string are ordinary values, and each is a stored fact like any
+other.
+
+Reads keep the two cases apart. A [pattern](eav.md#patterns) matches
+stored facts only, so an entity without the fact produces no row.
+`d/pull` leaves an absent attribute out of its map.
+[EV per A](storage.md#missing-and-repeated-values) shows the same rule
+in the storage layout.
+
+For example, in `team` only Nora has an `:active` fact, and its value
+is `false`. The transaction below marks Maya as active and sets Bob's
+salary to zero.
+
+```clojure
+(def flagged (d/db-with team [{:db/id 101 :active true}
+                              {:db/id 102 :salary 0}]))
+
+(d/q '[:find ?e ?active :where [?e :active ?active]] flagged)
+;; => #{[101 true] [103 false]}
+(d/pull flagged [:name :salary :active] 102)
+;; => {:db/id 102 :name "Bob" :salary 0}
+
+(error-message #(d/db-with team [[:db/add 102 :active nil]]))
+;; => "Value does not match the attribute type"
+```
+
+The query returns a row for Nora's `false` and none for Bob, who has
+no `:active` fact. His pull has no `:active` key, and it does have his
+salary of zero.
+
+## Edits apply in order and take effect together { #order-and-atomicity }
+
+The edits of a transaction are applied in the order written, and each
+one sees the effect of those before it. The transaction then compares
+the outcome with the parent database and keeps the net change. The new
+database is the parent with that change applied.
+
+Three rules follow.
+
+* **Order matters** when two edits touch the same entity and
+  attribute. The later edit acts on what the earlier one left.
+* **Only the net change counts.** An edit that a later edit undoes
+  leaves no change. A transaction with no net change returns the
+  database it was given, the same object.
+* **A transaction is atomic.** If any edit is invalid, the call throws
+  and returns no database. The same holds when the uniqueness check
+  fails or
+  [a view rejects the result](views.md#views-can-reject-a-transaction). No
+  database ever holds part of a transaction.
+
+The `replaced` transaction above retracts Bob's skills and then asserts
+one. With the two edits in the opposite order, the retraction also
+removes the skill asserted before it.
+
+```clojure
+(def reversed
+  (d/db-with team [{:db/id 102 :skill [:rust]}
+                   [:db/retract 102 :skill]]))
+
+(d/pull reversed [:skill] 102) ;; => {:db/id 102}
+```
+
+`:db/retractEntity` follows the same rule. It removes the facts and
+references asserted by earlier edits of its transaction, and a later
+edit can give the entity facts again. In the transaction below the
+first edit makes Bob Maya's manager, the second removes Bob and the
+third asserts a name for ID `102`.
+
+```clojure
+(def rehired
+  (d/db-with team [[:db/add 101 :manager 102]
+                   [:db/retractEntity 102]
+                   [:db/add 102 :name "Robert"]]))
+
+(d/pull rehired '[*] 102)             ;; => {:db/id 102 :name "Robert"}
+(d/pull rehired [:name :manager] 101) ;; => {:db/id 101 :name "Maya"}
+```
+
+Entity `102` has only the fact asserted after the retraction, and Maya
+has no manager.
+
+The transaction below changes Bob's salary and changes it back. Its
+net change is empty, so the result is `team` itself.
+
+```clojure
+(identical? team (d/db-with team [{:db/id 102 :salary 1}
+                                  {:db/id 102 :salary 95000}]))
+;; => true
+```
+
+## Uniqueness is checked on the final table { #uniqueness }
+
+`:unique? true` declares that each value of an attribute belongs to at
+most one entity. The check runs after every edit of the transaction
+has been applied, against the attribute's final EV table. If two
+entities would then hold the same value, the transaction throws and
+returns no database.
+
+Because the check looks only at the final table, a transaction can
+pass through a state that breaks the rule. Two entities can swap their
+values in one transaction.
+
+There is no upsert. Asserting a unique value that another entity holds
+is a conflict. It does not redirect the edit to that entity.
+
+For example, the first transaction below gives Nora the address that
+Bob holds, and the second swaps the two addresses.
+
+```clojure
+(error-message #(d/db-with team [{:db/id 103 :email "bob@example.com"}]))
+;; => "Unique value already in use"
+
+(def swapped
+  (d/db-with team [{:db/id 102 :email "nora@example.com"}
+                   {:db/id 103 :email "bob@example.com"}]))
+
+(d/pull swapped [:email] 102) ;; => {:db/id 102 :email "nora@example.com"}
+(d/pull swapped [:email] 103) ;; => {:db/id 103 :email "bob@example.com"}
+```
+
+After the first edit of the swap, both employees have Nora's address.
+The second edit resolves the clash before the check runs.
+
+## `d/with` returns a report of what a transaction changed { #transaction-report }
+
+`d/with` applies a transaction as `d/db-with` does and returns a
+**report**, a map with five keys. `d/db-with` returns the database that
+the report holds under `:db-after`.
 
 | Key | Content |
 | --- | --- |
-| `:db-before` and `:db-after` | Immutable values. A batch with no net fact changes returns the original object. |
-| `:changes` | Attribute → {[entity value] signed-weight}. Includes derived attributes. |
-| `:view-changes` | View name → {tuple signed-weight}. Includes derived attributes and closure. |
-| `:work` | Per-view counts of changes at each stage or reachability statistics. For elapsed time, measure the transaction separately. |
+| `:db-before` | The database given to `d/with`. |
+| `:db-after` | The new database. When the transaction has no net change, it is the same object as `:db-before`. |
+| `:changes` | A map from attribute to the net changes in its facts. Each change maps an `[entity value]` pair to `1` for a fact added or `-1` for a fact removed. Derived attributes that changed are included. |
+| `:view-changes` | A map from view name to the net changes in its result. Each change maps a row to `1` when it entered the result or `-1` when it left. |
+| `:work` | A map from view name to counts of the work done to bring that view up to date. |
 
-A missing entry in either changes map means there was no observable change
-to that relation. Keeping a report keeps both database versions alive.
+The values in `:changes` and `:view-changes` are
+[signed changes](differential.md#signed-changes). An attribute or a
+view with no net change has no entry, and a single value that was
+replaced appears as one removal and one addition.
 
-## Try a conflicting edit
+`:work` has an entry for each view that reads an attribute or a view
+that changed. For a view defined by a query the entry holds
+`:stage-deltas`, one count for each step of the query, and
+`:output-count`, the number of rows that entered or left the result.
+One replaced row counts twice.
+[How a view is maintained](differential.md#stage-deltas) explains how
+to read the counts. For a
+[transitive closure](recursion.md#how-closure-is-maintained) the entry
+holds `:roots-visited` and `:roots-recomputed`. All of these are
+counts, not times.
 
-Kai already owns the unique account name `"kai"`. Try changing Liv's
-name and assigning her that account in the same transaction. A conflict
-rejects the entire batch. Check her original name and then retry with
-an available account.
+A report refers to both databases, so keeping a report keeps both
+alive.
 
-```clojure
-(try
-  (d/db-with team [{:db/id 2 :name "Olivia" :account "kai"}])
-  (catch :default error (ex-message error))) ;; => "Unique value already in use"
-
-(d/pull team [:name :account] 2) ;; => {:db/id 2 :name "Liv"}
-(def fixed (d/db-with team [{:db/id 2 :name "Olivia" :account "liv"}]))
-(d/pull fixed [:name :account] 2) ;; => {:db/id 2 :name "Olivia" :account "liv"}
-```
-
-Edits run in order. Uniqueness is checked on the final table, so two
-people can swap account names in one transaction.
-
-## Save and restore
-
-Keep the database value itself for cheap in-memory undo. To save the
-facts and view definitions as text, take a snapshot and print it as EDN.
+For example, [`d/materialise`](views.md#materialise) below registers
+the view `:engineers`, a query whose result the database keeps
+current. The transaction that follows moves Nora to Engineering and
+exchanges one of Bob's skills for another.
 
 ```clojure
-(def saved (pr-str (d/snapshot after)))
-(def recovered (d/restore (reader/read-string saved)))
-(= (d/snapshot after) (d/snapshot recovered)) ;; => true
+(def watched
+  (d/materialise team :engineers
+    '[:find ?e ?name
+      :where [?e :dept :engineering]
+             [?e :name ?name]]))
+
+(def report
+  (d/with watched [{:db/id 103 :dept :engineering}
+                   [:db/retract 102 :skill :python]
+                   [:db/add 102 :skill :rust]]))
+
+(:changes report)
+;; => {:dept {[103 :sales] -1 [103 :engineering] 1} :skill {[102 :python] -1 [102 :rust] 1}}
+(:view-changes report) ;; => {:engineers {[103 "Nora"] 1}}
+(:work report) ;; => {:engineers {:stage-deltas [1 1] :output-count 1}}
 ```
 
-The snapshot contains the base schema, sets of supplied pairs and the ordered
-view definitions with their scalar arguments. Restore validates the data,
-loads the supplied columns in one batch and replays the definitions in order.
-No cache or generated code is read from the snapshot. Keep snapshot
-inputs trusted and bounded. Large joins and
-transitive closure can produce large results even from small definitions.
+Nora's department was replaced, so `:dept` has a removal and an
+addition. Bob's `:sql` skill did not change and has no entry. The view
+gained one row.
 
-Compare the plain data returned by `d/snapshot` to check logical equality.
-This traverses the data. The runtime database is still a map, and comparing
-two versions can often stop at the first changed table. Independently built
-maps contain different block identities and compiled functions. Use
-`identical?` on a particular view result to check for reuse across an edit.
+## Loading an initial batch { #load-an-initial-batch }
 
-Each snapshot stores its current facts. Keep the versions you need for
-history. There is no transaction-time column or built-in time travel log.
+`d/db-with` loads the first facts of a database column by column. It
+takes this path when the database has no facts and the transaction is
+a sequential collection that holds only entity maps and
+`[:db/add e a v]` edits. The loader checks and gathers the values of
+each attribute, then packs each EV table once. There is no parent data
+to compare the edits with. The result holds the same facts, and gives
+the same view results, as the ordinary path.
 
-## Schema and transaction reference
+The rules of a transaction still hold.
 
-An ID is a positive integer up to 4,294,967,295. Supply IDs yourself.
-A reference has the same representation. References may point to entities
-that have no other facts yet.
+* Every value is checked against the schema.
+* On a single-valued attribute a later assertion replaces an earlier
+  one. A many-valued attribute accumulates distinct values.
+* Uniqueness is checked on the final table.
+* The input need not be in entity ID order.
 
-| Schema field | Meaning |
+A vector, a list and the lazy result of `map` or `for` all qualify. A
+database that already has facts, or a transaction that contains a
+retraction, takes the ordinary path. So does every call to `d/with`.
+
+Views and live queries that exist before the load still cost work. A
+view registered on the empty database receives the changes for the
+attributes it reads, and a [live query](re-frame2.md#live-query)
+already open on it needs the complete set of changes. Loading the data
+before registering views avoids building those changes.
+
+A lazy input can still occupy memory alongside the loader's staging
+maps. Splitting a load into several transactions can lower the peak,
+at the cost of extra work and intermediate databases, and only the
+first of them uses the loader. The time a load takes has been
+[measured](measurements.md#loading-facts).
+
+For example, the transaction below is a lazy sequence of entity maps
+followed by two `:db/add` edits, with Nora's row first.
+
+```clojure
+(def rows
+  [[103 "Nora" :sales       105000]
+   [101 "Maya" :engineering 120000]
+   [102 "Bob"  :engineering 95000]])
+
+(def loaded
+  (d/db-with (d/empty-db schema)
+    (concat
+      (for [[id name dept salary] rows]
+        {:db/id id :name name :dept dept :salary salary})
+      [[:db/add 102 :manager 101]
+       [:db/add 103 :manager 102]])))
+
+(vec (d/datoms loaded :salary))
+;; => [[101 120000] [102 95000] [103 105000]]
+(d/pull loaded [:name :salary :manager] 103)
+;; => {:db/id 103 :name "Nora" :salary 105000 :manager 102}
+```
+
+[`d/datoms`](storage.md#datoms) lists the `[entity value]` pairs of
+one attribute. The salary table is in entity ID order although the
+input was not.
+
+## `d/snapshot` returns plain data and `d/restore` rebuilds the database { #save-and-restore }
+
+`d/snapshot` returns the contents of a database as plain ClojureScript
+data, called a **snapshot**, and `d/restore` builds a database from
+one. A snapshot can be printed, stored, sent to another process and
+compared. A database value cannot. It is opaque. It refers to typed
+arrays and compiled query functions, and a printed copy or a JSON copy
+of it cannot bring those back.
+
+A snapshot is a map with four keys.
+
+| Key | Content |
 | --- | --- |
-| `:type` | Required. `:int`, `:long`, `:double`, `:boolean`, `:ref`, `:string`, `:keyword` or `:any` |
-| `:many?` | Defaults to false. A single value is replaced on addition. A many-valued field accumulates distinct values. |
-| `:index?` | Maintain a reverse lookup from value to entity IDs. References and unique attributes always have this lookup. |
-| `:unique?` | Each value may belong to at most one entity. A conflict aborts the transaction. There is no implicit upsert. |
-| `:block-size` | Positive target row count per immutable block. Defaults to 512. |
+| `:format` | The keyword `:re-frame2.dataflow/v1`. |
+| `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
+| `:facts` | A map from each attribute in `:schema` to the set of its `[entity value]` pairs. An attribute with no facts has an empty set. |
+| `:definitions` | A vector with one entry for each view, in the order the views were registered. An entry is `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. |
 
-`:int` is signed 32-bit. `:long` means a JavaScript safe integer. `:double`
-accepts finite numbers. `:any` accepts immutable values including strings,
-keywords, symbols, booleans, finite numbers, UUIDs and nested ClojureScript
-maps, sets, lists and vectors of such values. Keep mutable JavaScript objects
-outside the database. Use ordinary EDN-readable identifiers and literals
-if you intend to serialise them as EDN.
+The snapshot holds the facts that transactions supplied and the
+definitions of the views. It leaves out everything that can be
+computed from them: view results, derived facts, reverse indexes,
+blocks and compiled queries.
 
-`d/datoms` returns pairs in ascending entity ID order. A many-valued
-attribute has set semantics. The order of values within the same ID is
-unspecified. Sort those values explicitly for display if order matters.
-
-`[:db/retractEntity e]` removes the entity's supplied facts and incoming
-reference facts. It sees edits earlier in the same transaction. Later
-edits can recreate the entity. Removing the last fact makes `pull` return
-`nil` unless some derived facts still describe the entity.
-
-Derived attributes are read-only. Attempting to edit one raises an error.
-
-An edit must also satisfy every active view. For example, comparing a
-string in an `:any` field to a numeric threshold can fail even when the
-field accepts the string. The transaction aborts. The exception names
-the failing view in `:view` alongside the original error data.
-
-### Load an initial batch
-
-To load an empty database, pass `d/db-with` a finite sequence of entity
-maps, `:db/add` operations or both. Vectors, lists and the results of
-`map` and `for` all use the column loader, even if you have already
-registered a view or opened a subscription.
+The smallest example is a database with one attribute, one fact and
+no views.
 
 ```clojure
-(def imported
-  (d/db-with db [[:db/add 1 :name "Kai"]
-                 [:db/add 1 :active true]
-                 {:db/id 2 :name "Liv" :reports-to 1}]))
-(d/pull imported [:name :reports-to] 2) ;; => {:db/id 2 :name "Liv" :reports-to 1}
+(d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
+                       [{:db/id 102 :salary 95000}]))
+;; => {:format :re-frame2.dataflow/v1 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
 ```
 
-The loader validates every supplied value. A later addition replaces an
-earlier value on a single-valued attribute. Many-valued facts accumulate
-with set semantics. The final column must satisfy its uniqueness constraint.
-The caller's input order need not follow entity IDs.
+The next snapshot is of the database from the transaction report,
+which has the `:engineers` view.
 
-Active readers still cost work. Named views receive changes for their
-sources. A live subscription needs the complete set of changes for the
-first transaction. When you control startup, loading the data before
-registering queries avoids building those changes.
+```clojure
+(def snap (d/snapshot (:db-after report)))
 
-Nonempty databases and batches with retractions use the ordinary editor.
-Use `d/with` whenever you need a transaction report. A lazy input can
-still occupy memory alongside the staging maps. Smaller transactions
-can limit peak memory at the cost of extra work and intermediate states.
+(get-in snap [:schema :manager]) ;; => {:type :ref :index? true}
+(get-in snap [:facts :dept])
+;; => #{[101 :engineering] [102 :engineering] [103 :engineering]}
+(:definitions snap)
+;; => [[:materialise :engineers [:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] []]]
+```
+
+The definition holds the view's name, its query and its inputs, of
+which this view has none. The view's three rows are not in the
+snapshot.
+
+`d/restore` checks the snapshot, creates an empty database from
+`:schema`, loads `:facts` as one
+[initial batch](#load-an-initial-batch) and registers each definition
+in order, which computes each view again. It reads no cached result
+and no generated code. Every value is checked against the schema as in
+any transaction. `d/restore` also throws when `:format` is not the
+keyword above, when the keys of `:facts` are not exactly the
+attributes of `:schema`, when a table is not a set of pairs, when a
+single-valued attribute has two pairs for one entity, or when a
+definition is malformed.
+
+A snapshot printed with `pr-str` is EDN text, and
+`cljs.reader/read-string` reads it back. A value of an `:any`
+attribute must itself be readable EDN to survive that journey.
+
+```clojure
+(require '[cljs.reader :as reader])
+
+(def text (pr-str snap))
+(def recovered (d/restore (reader/read-string text)))
+
+(= snap (d/snapshot recovered)) ;; => true
+(d/view recovered :engineers)
+;; => #{[101 "Maya"] [102 "Bob"] [103 "Nora"]}
+(= recovered (:db-after report)) ;; => false
+```
+
+The restored database has the same facts and the same view, and its
+snapshot equals the original. [`d/view`](views.md#reading-a-view)
+reads the view's result. The two database values are not `=`,
+because each has blocks and compiled functions of its own. Whether two
+databases hold the same facts and definitions is a comparison of their
+snapshots, which reads all of the data.
+
+Restoring runs every query in `:definitions`. A large join or a
+transitive closure can produce a large result from a small definition,
+so a snapshot should come from a trusted source and be of bounded
+size.
+
+A snapshot holds the facts of one database. To keep a history, keep
+each database value, or a snapshot of each, that the history needs.
