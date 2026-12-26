@@ -146,3 +146,32 @@
     (is (thrown? js/Error (d/pull-many db :v [1])))
     (is (thrown? js/Error (d/pull-many db [:v] [1 0 2])))
     (is (thrown? js/Error (d/pull-many db [:v] [4294967296])))))
+
+(deftest projecting-wide-rows
+  ;; Entity e has the first (mod e 13) attributes, so 13 and 26 do not exist.
+  ;; A ninth entry, :db/id included, takes a row from an array map to a hash map.
+  (let [attrs (mapv #(keyword (str "k" %)) (range 12))
+        db (d/db-with (d/empty-db (assoc (zipmap attrs (repeat {:type :int :block-size 8}))
+                                         :k0 {:type :boolean} :k11 {:type :int :many? true}))
+                      (for [e (range 1 200)]
+                        (into {:db/id e}
+                              (map (fn [i] [(attrs i) (case i 0 (odd? e) 11 [e (- e)] (* e i))]))
+                              (range (mod e 13)))))
+        tweak #(some-> % (assoc :extra 1) (dissoc :k3))
+        [narrow wide] (d/pull-many db attrs [1 12])]
+    (doseq [fields [attrs (subvec attrs 0 7) (subvec attrs 0 8) (subvec attrs 3)]
+            ids [(range 1 200) (range 199 0 -1) (take 300 (cycle [12 8 7 13 25]))
+                 [7 8 12 12 14] [12 12 4000 3 26 8 7 1] [7 8 12 4000]]]
+      (let [expected (mapv #(d/pull db fields %) ids)
+            rows (d/pull-many db fields ids)]
+        (is (= expected rows))
+        (is (= rows expected))
+        (is (= (mapv type expected) (mapv type rows)))
+        (is (= (mapv hash expected) (mapv hash rows)))
+        (is (= (mapv tweak expected) (mapv tweak rows)))))
+    (is (= {:db/id 1 :k0 true} narrow))
+    (is (= 13 (count wide) (count (seq wide)) (count (set (keys wide)))))
+    (is (= (into {:db/id 12 :k0 false :k11 #{12 -12}} (map (fn [i] [(attrs i) (* 12 i)])) (range 1 11))
+           wide))
+    (is (every? #(contains? wide %) (conj attrs :db/id)))
+    (is (= [nil {:db/id 2} nil] (d/pull-many db [:k5 :k11] [13 2 4000])))))

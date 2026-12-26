@@ -242,9 +242,9 @@
           (when-some [i (first-row b e)] (value-at b i)))))))
 
 (defn gather!
-  "Walk one attribute in entity order. Write to the caller's private
-   row array at the original request positions, including duplicates."
-  [{:keys [blocks]} a many? ids order rows]
+  "Walk one attribute in entity order. Write each value to the caller's
+   private column at its original request position, including duplicates."
+  [{:keys [blocks]} many? ids order col]
   (let [first-id (aget ids (if order (aget order 0) 0))
         start (or (first (floor-entry blocks first-id)) first-id)
         n (alength ids)]
@@ -260,8 +260,7 @@
                         (if (>= e end) j
                             (do
                               (when-some [r (first-row b e)]
-                                (aset rows ix (assoc (aget rows ix) a
-                                                     (if many? (run-values b r e) (value-at b r)))))
+                                (aset col ix (if many? (run-values b r e) (value-at b r))))
                               (recur (inc j)))))))]
           (recur j more))))))
 
