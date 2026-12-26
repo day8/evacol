@@ -18,14 +18,14 @@ Datalog views.
 
 ## What's interesting?
 
-* **A very fast, columnar EAV and Datalog implementation.** A [<s>novel</s>](novel.md) representation of EAV using
-  paired vectors enables efficient, vectorised queries without maintaining
-  multiple covering indexes. It exploits JavaScript typed arrays,
-  compact encodings and optional WebAssembly SIMD.
+* **Very fast queries.** Facts are stored in compact columns, which a
+  query scans quickly using JavaScript typed arrays and optional
+  WebAssembly SIMD.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
-  differential dataflow, materialised views update as the underlying
-  facts change. Multiple re-frame2 subscriptions can share a view until
-  the last subscriber disappears.
+  [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
+  [materialised views](views.md) update as the underlying facts change.
+  Multiple re-frame2 subscriptions can share a view until the last
+  subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
   ClojureScript. Adding Dataflow to our sample application costs just
   20.9 KiB of gzipped JavaScript, or 24.3 KiB with live queries.
@@ -40,9 +40,9 @@ Underneath, Dataflow keeps none of the usual
 [covering indexes](about-indexes.md#covering-indexes) (EAV, AEV, AVE).
 It has one workhorse and two helpers.
 
-* **[EV per A](storage.md)** is the workhorse. Each attribute has its
-  own pair of columns, entity IDs and values, laid out for vectorised
-  scans.
+* **[EV per A](storage.md)** is the [<s>novel</s>](novel.md)
+  workhorse. Each attribute has its own pair of columns, entity IDs and
+  values, laid out for vectorised scans.
 * **[The entity directory](ea.md)** records which attributes each
   entity has, so that `d/pull` can put an entity back together.
 * **[Reverse indexes](indexes.md)** go from an exact value to its
@@ -83,16 +83,15 @@ query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
 
-## How does Dataflow relate to re-frame2?
+## re-frame2 is optional
 
-Don't let the name fool you.  **It doesn't depend on re-frame2.**
-Use it on its own in the browser or with re-frame2.
+Don't let the name fool you: **Dataflow doesn't depend on re-frame2.**
+It is a database you can use on its own.
 
-With the optional adapter, a Datalog query can serve as a re-frame2
-subscription. Dataflow keeps the result up to date as the facts change.
-
-One day, re-frame2 might offer that capability directly. I'll probably
-rename Dataflow first.
+With the optional [adapter](re-frame2.md#adapter), a Datalog query
+becomes a re-frame2 subscription that stays current as the facts
+change. If re-frame2 ever offers that directly, I'll probably rename
+Dataflow first.
 
 ## Acknowledgments
 
