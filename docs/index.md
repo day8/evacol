@@ -18,10 +18,9 @@ Datalog views.
 
 ## What's interesting?
 
-* **A very fast, columnar EAV and Datalog implementation.** A [<s>novel</s>](novel.md) representation of EAV using
-  paired vectors enables efficient, vectorised queries without maintaining
-  multiple covering indexes. It exploits JavaScript typed arrays,
-  compact encodings and optional WebAssembly SIMD.
+* **Very fast queries.** Facts are stored in compact columns, which a
+  query scans quickly using JavaScript typed arrays and optional
+  WebAssembly SIMD.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   differential dataflow, materialised views update as the underlying
   facts change. Multiple re-frame2 subscriptions can share a view until
@@ -40,9 +39,9 @@ Underneath, Dataflow keeps none of the usual
 [covering indexes](about-indexes.md#covering-indexes) (EAV, AEV, AVE).
 It has one workhorse and two helpers.
 
-* **[EV per A](storage.md)** is the workhorse. Each attribute has its
-  own pair of columns, entity IDs and values, laid out for vectorised
-  scans.
+* **[EV per A](storage.md)** is the [<s>novel</s>](novel.md)
+  workhorse. Each attribute has its own pair of columns, entity IDs and
+  values, laid out for vectorised scans.
 * **[The entity directory](ea.md)** records which attributes each
   entity has, so that `d/pull` can put an entity back together.
 * **[Reverse indexes](indexes.md)** go from an exact value to its
