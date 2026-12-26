@@ -37,10 +37,29 @@
   [db attr]
   (storage/entries (facts/table db attr)))
 
+;; The last plan of each query object. A plan holds no database state. Off
+;; named views it is a function of the form, the inputs and the schema alone.
+(defonce ^:private compiled (js/WeakMap.))
+
+(defn- plan-for [db query inputs]
+  (let [schema (:schema db)
+        hit (.get compiled query)]
+    (if (and hit (identical? schema (aget hit 0)) (= (aget hit 1) inputs))
+      (aget hit 2)
+      (let [plan (query/compile-query db query inputs)]
+        ;; Key only a form that was immutable as given. Compare only scalars,
+        ;; since an unchecked lazy sequence can equal a checked vector. A
+        ;; source in the schema is the same column wherever the schema is.
+        (when (and (identical? query (:query plan))
+                   (not-any? coll? inputs)
+                   (every? #(contains? schema %) (:deps plan)))
+          (.set compiled query (array schema inputs plan)))
+        plan))))
+
 (defn q
   "Run a fresh Datalog query. Returns a set of tuples."
   [query db & inputs]
-  (query/batch db (query/compile-query db query inputs)))
+  (query/batch db (plan-for db query inputs)))
 
 (defn view
   "Read a materialised relation. Its identity survives net-zero result changes."

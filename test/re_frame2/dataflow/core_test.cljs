@@ -97,6 +97,77 @@
     (is (= #{[1]} (d/q '[:find ?e :where [?e :name "Ada"]] a)))
     (is (= #{[1]} (d/q '[:find ?e :where [?e :tags :design]] a)))))
 
+;; d/q may keep the plan of a query object. Each test below runs one object
+;; where a plan kept from the previous call would answer wrongly or not fail.
+
+(deftest a-reused-query-follows-the-schema
+  (let [a (db)
+        build #(d/db-with (d/empty-db %1) %2)
+        indexed (build (assoc-in schema [:tags :index?] true) staff)
+        text (build (assoc schema :salary {:type :string}) (map #(update % :salary str) staff))
+        without (build (dissoc schema :salary) (map #(dissoc % :salary) staff))
+        east '[:find ?e :where [?b :name "Ada"] [?e :tags :east]]
+        paid '[:find ?e :where [?e :salary ?s] [(>= ?s 100)]]]
+    ;; A reverse lookup in one database is a scan in the other.
+    (doseq [x [indexed a indexed (d/db-with a [[:db/add 3 :tags :east]])]]
+      (is (= (d/q (vec (seq east)) x) (d/q east x))))
+    (is (= #{[1] [2]} (d/q east a)))
+    (doseq [x [a text a without a]]
+      (if (identical? x a)
+        (is (= #{[2] [3]} (d/q paid x)))
+        (is (fails? #(d/q paid x)))))))
+
+(deftest a-reused-query-follows-derived-attributes-and-views
+  (let [a (db)
+        named '[:find ?e :where [?e :boss-name "Ada"]]
+        pairs '[:find ?e ?n :where [(:view :boss-name) ?e ?n]]
+        boss-name '[:find ?e ?n :where [?e :boss ?b] [?b :name ?n]]
+        b (d/derive a :boss-name {:type :string} boss-name)
+        c (d/db-with b [{:db/id 3 :boss 1}])
+        dropped (d/drop-view c :boss-name)
+        again (d/derive dropped :boss-name {:type :string :index? true} boss-name)
+        reads '[:find ?x :where [(:view :v) ?x]]
+        one (d/materialise a :v '[:find ?e :where [?e :boss _]])
+        two (d/materialise a :v '[:find ?e ?b :where [?e :boss ?b]])]
+    ;; Thrown at the first compile, then answered, then thrown again.
+    (is (fails? #(d/q named a)))
+    (is (= #{[2]} (d/q named b)))
+    (is (= #{[2] [3]} (d/q named c) (d/q named again)))
+    (is (fails? #(d/q named dropped)))
+    (is (= #{[2]} (d/q named b)))
+    (is (= #{[2 "Ada"] [3 "Grace"]} (d/q pairs b)))
+    (is (fails? #(d/q pairs dropped)))
+    (is (= #{[2 "Ada"] [3 "Ada"]} (d/q pairs c) (d/q pairs again)))
+    ;; Registering or replacing a plain view leaves the schema untouched.
+    (is (identical? (:schema one) (:schema two)))
+    (is (= #{[2] [3]} (d/q reads one)))
+    (is (fails? #(d/q reads two)))
+    (is (fails? #(d/q reads a)))
+    (is (= #{[2] [3]} (d/q reads one)))))
+
+(deftest a-reused-query-follows-its-inputs
+  (let [a (db)
+        floor '[:find ?e :in $ ?floor :where [?e :salary ?s] [(>= ?s ?floor)]]
+        prefix '[:find ?e :in $ ?part :where [?e :name ?n] [(starts-with? ?n ?part)]]
+        notes (d/db-with (d/empty-db {:note {:type :any}}) [{:db/id 1 :note [1 2]}])
+        noted '[:find ?e :in $ ?v :where [?e :note ?v]]
+        computed [:find '?e :where ['?e :salary '?s] [(cons '>= '(?s 100))]]]
+    (is (fails? #(d/q floor a)))
+    (is (= #{[2] [3]} (d/q floor a 100)))
+    (is (= #{[3]} (d/q floor a 120)))
+    (is (= #{[2] [3]} (d/q floor a 100) (d/q floor a 100)))
+    (is (fails? #(d/q floor a 100 100)))
+    (is (fails? #(d/q floor a)))
+    (is (fails? #(d/q floor a "100")))
+    (is (= #{[1]} (d/q prefix a "A") (d/q prefix a "A")))
+    (is (fails? #(d/q prefix a 65)))
+    (is (= #{[2]} (d/q prefix a "G")))
+    ;; Equal collections are not interchangeable inputs.
+    (is (= #{[1]} (d/q noted notes [1 2]) (d/q noted notes '(1 2))))
+    (is (fails? #(d/q noted notes (map inc [0 1]))))
+    (is (fails? #(d/q noted notes (array 1 2))))
+    (is (= #{[2] [3]} (d/q computed a) (d/q computed a)))))
+
 (deftest tuples-are-ordinary-vectors
   ;; Scan, join, value-count and grouped results, fresh and maintained.
   (let [a (db)]
