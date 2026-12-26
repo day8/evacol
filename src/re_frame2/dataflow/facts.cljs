@@ -68,14 +68,14 @@
         (and (= op :db/add) (= :ref (:type spec)))
         (update-in [:inbound v] (fnil conj #{}) [e a])))))
 
-(defn- entity-map [db pending row add]
+(defn- entity-map [spec-of pending row add]
   (let [e (:db/id row)]
     (check-id e)
     (reduce-kv
      (fn [acc a value]
        (cond
          (= :db/id a) acc
-         (:many? (check-base db a))
+         (:many? (spec-of a))
          (do
            (when-not (or (vector? value) (set? value) (list? value))
              (throw (ex-info "Many-valued map entries require a collection" {:attribute a})))
@@ -100,7 +100,7 @@
 
 (defn- apply-op [db pending form]
   (cond
-    (map? form) (entity-map db pending form #(edit db %1 :db/add %2 %3 %4))
+    (map? form) (entity-map #(check-base db %) pending form #(edit db %1 :db/add %2 %3 %4))
     (vector? form)
     (let [[op e a v] form]
       (cond
@@ -156,8 +156,18 @@
   "Allocate only for attributes that occur in this batch. All scratch maps
    are private to this call."
   [db tx needed?]
-  (let [add (fn [columns e a v]
-              (let [spec (check-base db a)
+  (let [specs (js/Map.)
+        ;; Check each attribute once per batch. Only a keyword is remembered,
+        ;; so any other key fails in check-base as before.
+        spec-of (fn [a]
+                  (if (keyword? a)
+                    (or (.get specs (.-fqn ^Keyword a))
+                        (let [spec (check-base db a)]
+                          (.set specs (.-fqn ^Keyword a) spec)
+                          spec))
+                    (check-base db a)))
+        add (fn [columns e a v]
+              (let [spec (spec-of a)
                     existing (get columns a)
                     cells (or existing (js/Map.))]
                 (check-value spec a v)
@@ -167,7 +177,7 @@
                 (if existing columns (assoc columns a cells))))
         staged (reduce (fn [cols form]
                          (if (map? form)
-                           (entity-map db cols form add)
+                           (entity-map spec-of cols form add)
                            (let [[_ e a v] form] (check-id e) (add cols e a v))))
                        {} tx)]
     (if (empty? staged)

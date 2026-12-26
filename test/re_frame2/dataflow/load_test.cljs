@@ -105,6 +105,46 @@
                   [[:db/add 1 :name "temp"] [:db/retractEntity 1]]]]
       (is (identical? blank (d/db-with blank noop))))))
 
+(deftest load-errors-match-the-ordered-editor
+  ;; Each attribute has been seen before it fails. "name" is not :name.
+  (let [blank (d/empty-db schema)
+        derived (d/derive blank :alias {:type :string} '[:find ?e ?n :where [?e :name ?n]])
+        failure (fn [f db tx]
+                  (try (f db tx) nil
+                       (catch :default e [(ex-message e) (ex-data e)])))
+        unknown (fn [a] ["Unknown attribute" {:attribute a}])]
+    (doseq [[db tx expected]
+            [[blank [{:db/id 1 :name "ok"} [:db/add 2 :name 7]]
+              ["Value does not match the attribute type" {:attribute :name :type :string :value 7}]]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :tags [1 nil]}]
+              ["Value does not match the attribute type" {:attribute :tags :type :any :value nil}]]
+             [blank [{:db/id 1 :tags [1]} {:db/id 2 :tags "bad"}]
+              ["Many-valued map entries require a collection" {:attribute :tags}]]
+             [blank [{:db/id 1 :name "ok"} {:db/id 0 :name "bad"}]
+              ["Entity IDs must be positive uint32 integers" {:id 0}]]
+             [blank [[:db/add 1 :name "ok"] [:db/add 0 :bad 1]]
+              ["Entity IDs must be positive uint32 integers" {:id 0}]]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 :bad 1]] (unknown :bad)]
+             [blank [[:db/add 1 :bad 1] [:db/add 1 :bad 1]] (unknown :bad)]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :load-test/name "x"}]
+              (unknown :load-test/name)]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 "name" "x"]] (unknown "name")]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 "name" "x"}] (unknown "name")]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 'name "x"}] (unknown 'name)]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 nil "x"]] (unknown nil)]
+             [blank [[:db/add 1 :code "x"] [:db/add 2 :code "x"]]
+              ["Unique value already in use" {:attribute :code :value "x"}]]
+             [derived [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :alias "x"}]
+              ["Derived attributes are read-only" {:attribute :alias}]]
+             [derived [[:db/add 1 :name "ok"] [:db/add 1 :alias "x"]]
+              ["Derived attributes are read-only" {:attribute :alias}]]]]
+      (is (= expected (failure d/db-with db tx)))
+      (is (= expected (failure d/with db tx))))
+    (is (= {:db/id 2 :name "b" :tags #{1 2}}
+           (d/pull (d/db-with blank [{:db/id 1 :name "a" :tags [1]} [:db/add 2 :tags 1]
+                                     {:db/id 2 :name "b" :tags #{2}}])
+                   '[*] 2)))))
+
 (deftest initial-load-serves-existing-readers
   (let [blank (d/empty-db schema)
         tx [{:db/id 1 :enabled false}]
