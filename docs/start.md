@@ -123,37 +123,3 @@ Application code requires `re-frame2.dataflow`. Two more namespaces
 are optional. `re-frame2.dataflow.simd` turns on
 [WebAssembly SIMD](simd.md#enabling), and `re-frame2.dataflow.live`
 connects queries to [re-frame2 subscriptions](re-frame2.md#adapter).
-
-## Scope and limits { #scope }
-
-Dataflow is an in-memory database for one ClojureScript program. It
-holds the current facts, answers Datalog queries over them and keeps
-the results of named queries current as the facts change. Everything
-else is left to the application. The limits are these.
-
-* **A prototype.** The API is experimental and can change.
-* **Memory only.** There is no server, no persistent log and no file
-  on disk. A program that wants to keep a database stores the plain
-  data returned by [`d/snapshot`](values.md#save-and-restore).
-* **Current facts only.** A database holds no history and no
-  transaction IDs, and the library retains no earlier database on its
-  own. Keeping an
-  [earlier database value](values.md#database-values) is the
-  application's decision.
-* **Synchronous, in one JavaScript realm.** A query or a transaction
-  runs to completion in the page or worker that called it. No work
-  moves to a background thread, so a large transaction or a large join
-  can block a browser's main thread while it runs.
-* **Declared attributes and explicit IDs.** Every attribute is
-  declared with a type in the [schema](values.md#schema), and the
-  caller supplies every [entity ID](values.md#entity-ids).
-* **A subset of Datalog.**
-  [What the query language omits](queries.md#limits) is listed with
-  its grammar.
-
-Like [DataScript](https://github.com/tonsky/datascript), Dataflow
-treats the database as an immutable value. The test suite
-[cross-checks](testing.md#datascript-cross-checks) a fixed set of
-query shapes against DataScript, and
-[Differences from DataScript](datascript.md#not-supported) lists what
-has no equivalent here.
