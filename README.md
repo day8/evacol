@@ -80,15 +80,15 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/re-frame2-dataflow/datascript/#not-supported)
 lists what has no equivalent here.
 
-## How does Dataflow relate to re-frame2?
+## re-frame2 is optional
 
-Don't let the name fool you.  **It doesn't depend on re-frame2.**
-Use it on its own in the browser or with re-frame2.
+Don't let the name fool you: **Dataflow doesn't depend on re-frame2.**
+It is a database you can use on its own.
 
-With the optional adapter, a Datalog query can serve as a re-frame2
-subscription. Dataflow keeps the result up to date as the facts change.
-
-One day, re-frame2 might offer that capability directly. I'll probably
+With the optional
+[adapter](https://day8.github.io/re-frame2-dataflow/re-frame2/#adapter),
+a Datalog query becomes a re-frame2 subscription that stays current as
+the facts change. If re-frame2 ever offers that directly, I'll probably
 rename Dataflow first.
 
 ## Acknowledgments
