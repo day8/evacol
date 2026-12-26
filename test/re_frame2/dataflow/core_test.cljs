@@ -147,6 +147,28 @@
     (is (= 1 (count (get-in b [:arrangements :tags]))))
     (is (= {} (:work (d/with a [[:db/add 1 :active true]]))))))
 
+(deftest constant-before-any-binding-scans-once
+  (let [paths (fn [query & inputs]
+                (let [probe (apply d/materialise (db) :probe query inputs)]
+                  (is (= (apply d/q query probe inputs) (d/view probe :probe)))
+                  (mapv :access (:steps (d/explain probe :probe)))))
+        query '[:find ?e :in $ ?who :where [?who :active true] [?e :tags :east]]
+        a (d/materialise (db) :east query 1)
+        b (d/db-with a [{:db/id 1 :active true}])
+        c (d/db-with b [[:db/retract 2 :tags :east] [:db/add 3 :tags :east]])
+        e (d/db-with c [{:db/id 1 :active false}])]
+    ;; Inputs are bound from the start, yet only the seed reaches these steps.
+    (is (= [:literal :entity nil]
+           (paths '[:find ?e :in $ ?floor
+                    :where [?e :tags :engineering] [?e :salary ?v] [(>= ?v ?floor)]] 110)))
+    (is (= [:exact :literal] (paths query 1)))
+    (is (empty? (:arrangements a)))
+    (is (= [#{} #{[1] [2]} #{[1] [3]} #{}] (mapv #(d/view % :east) [a b c e])))
+    (doseq [x [a b c e]] (is (= (d/q query x 1) (d/view x :east))))
+    ;; An input value, or a constant that many bindings reach, keeps an index.
+    (is (= [:arranged] (paths '[:find ?e :in $ ?tag :where [?e :tags ?tag]] :east)))
+    (is (= [:scan :arranged] (paths '[:find ?e ?f :where [?e :salary _] [?f :tags :east]])))))
+
 (deftest cancel-before-the-next-join
   (let [a (-> (db)
               (d/materialise :staff '[:find ?e ?n

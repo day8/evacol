@@ -62,7 +62,7 @@
                       (fail "Non-finite arithmetic result" expr))
                     (assoc binding output value)))))})))
 
-(defn- pattern [db bound clause negative?]
+(defn- pattern [db params bound clause negative?]
   (when-not (vector? clause) (fail "Expected a fact pattern" clause))
   (let [[e a v] clause
         from-view? (seq? e)
@@ -87,7 +87,9 @@
                  (not (contains? (:tables db) source)) :arranged
                  (= cols [0]) :entity
                  (get-in db [:schema source :index?]) :reverse
-                 (and (empty? bound) (not (variable? (second terms)))) :literal
+                 ;; Until a clause binds a variable only the seed can arrive, so
+                 ;; a constant is scanned once. An input keeps its shared index.
+                 (and (= bound params) (not (variable? (second terms)))) :literal
                  :else :arranged)]
     (when (or (some nil? terms) (and negative? (not (every? bound vars))))
       (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
@@ -96,13 +98,13 @@
      :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
      :right-key (fn [row] (binding/pick row cols))}))
 
-(defn- compile-clause [db bound clause]
+(defn- compile-clause [db params bound clause]
   (cond
     (and (seq? clause) (= 'not (first clause)) (= 2 (count clause)))
-    (pattern db bound (second clause) true)
+    (pattern db params bound (second clause) true)
     (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
     (expression bound clause)
-    :else (pattern db bound clause false)))
+    :else (pattern db params bound clause false)))
 
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
@@ -162,9 +164,10 @@
                    (every? variable? params) (= (count inputs) (count params) (count (set params)))
                    (not-any? nil? inputs))
       (fail "Expected :find, :where and matching scalar :in arguments" query))
-    (let [steps (reduce (fn [steps clause]
-                          (let [bound (or (:next-bound (peek steps)) (set params))]
-                            (conj steps (compile-clause db bound clause))))
+    (let [given (set params)
+          steps (reduce (fn [steps clause]
+                          (let [bound (or (:next-bound (peek steps)) given)]
+                            (conj steps (compile-clause db given bound clause))))
                         [] where)
           seed (zipmap params inputs)
           {:keys [source access terms negative?]} (first steps)
