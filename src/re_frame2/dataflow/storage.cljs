@@ -385,6 +385,15 @@
   (cond
     (neg? code) j
     (nil? vs) (emit! out j source code)
+    ;; A byte code can sit in most rows of its block. Reading every row then
+    ;; costs less than entering a builtin for each hit.
+    (instance? js/Uint8Array vs)
+    (let [n (alength vs)]
+      (loop [i 0 j j]
+        (if (== i n) j
+            (recur (inc i) (if (== code (aget vs i)) (emit! out j source i) j)))))
+    ;; Wider codes mean over 256 distinct values in the block, so few rows
+    ;; hold any one of them. Let the builtin skip to those rows.
     :else (loop [i (.indexOf vs code) j j]
             (if (== -1 i) j
                 (recur (.indexOf vs code (inc i)) (emit! out j source i))))))
