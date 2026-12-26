@@ -100,8 +100,6 @@ wouldn't exist.
 By way of reciprocity, I hope that one day some of the techniques here
 make their way into a faster DataScript.
 
-**[Documentation and tutorials](https://day8.github.io/re-frame2-dataflow/)**
-
 ## Checks
 
 Use Node.js 24 and JDK 21. From the repository root, run `npm ci` once
