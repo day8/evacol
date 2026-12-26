@@ -188,6 +188,31 @@
       (is (= #{1 3 9 10} (s/seek-value (s/apply-delta t {[1 7] 1 [3 7] 1 [9 7] 1 [10 7] 1}) 7)))
       (is (= (set rows) (set (s/entries t)))))))
 
+(deftest a-block-keeps-the-other-rows-of-an-entity-that-loses-one
+  ;; Only the rows of an entity that loses one are looked up in the delta.
+  ;; Its other rows stay, and so does an equal value of another entity.
+  (doseq [kind [:int :keyword :any]
+          index? [true false]
+          :let [value (fn [i] (case kind :int i :keyword (keyword (str "v" i)) :any [i]))
+                rows (for [e (range 1 25) i [0 1 2]] [e (value i)])
+                t (add-all {:type kind :many? true :block-size 6 :index? index?} rows)
+                losses (map (fn [[e i]] [e (value i)]) [[2 1] [3 0] [3 2] [10 0] [10 1] [10 2] [24 2]])
+                gains [[3 (value 7)] [11 (value 9)]]
+                child (s/apply-delta t (merge (zipmap gains (repeat 1)) (zipmap losses (repeat -1))))
+                expected (reduce disj (into (set rows) gains) losses)
+                entries (vec (s/entries child))
+                values-of (fn [e] (into #{} (keep (fn [[x v]] (when (= x e) v))) expected))]]
+    (testing (str kind " " index?)
+      (is (= expected (set entries)))
+      (is (= (count expected) (count entries) (:rows (s/table-info child))))
+      (is (= (sort (map first expected)) (map first entries)))
+      (doseq [e [1 2 3 4 10 11 24]]
+        (is (= (values-of e) (set (s/lookup child e)))))
+      (doseq [i [0 1 2 7 9]]
+        (is (= (into #{} (keep (fn [[e v]] (when (= v (value i)) e))) expected)
+               (s/seek-value child (value i)))))
+      (is (= (set rows) (set (s/entries t)))))))
+
 (deftest numeric-scans
   (doseq [kind [:int :long :double]]
     (let [rows [[1 -2147483648] [2 -1] [3 0] [4 4] [5 9] [6 2147483647]]

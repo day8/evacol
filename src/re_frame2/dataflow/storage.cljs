@@ -879,10 +879,13 @@
       (fn [m [e :as pair] w]
         (let [k (or (when first-key (first (floor-entry blocks e))) first-key)
               group (get m k)
-              bucket (or group #js [(array) 0])]
+              bucket (or group #js [(array) 0 nil])]
           (if (pos? w)
             (.push (aget bucket 0) pair)
-            (aset bucket 1 (inc (aget bucket 1))))
+            ;; Keep the IDs that lose a row, so that the rewrite of this
+            ;; block probes delta for those entities alone.
+            (do (aset bucket 1 (inc (aget bucket 1)))
+                (.add (or (aget bucket 2) (aset bucket 2 (js/Set.))) e)))
           (if group m (assoc! m k bucket))))
       (transient {}) delta))))
 
@@ -893,12 +896,14 @@
         (if-let [patched (replacement b additions (aget bucket 1) delta)]
           (assoc-in t [:blocks k] (seal patched))
           ;; Additions are absent facts, so a row can only match a removal.
-          ;; A block with no removal keeps every row without probing delta.
-          (let [removals? (pos? (aget bucket 1))]
+          ;; Only a row of an entity that loses one is looked up in delta,
+          ;; and a block with no removal keeps every row.
+          (let [losing (aget bucket 2)]
             ;; Only the transaction-local additions array is mutable.
             (dotimes [i (length b)]
               (let [pair (row-at b i)]
-                (when-not (and removals? (contains? delta pair)) (.push additions pair))))
+                (when-not (and losing (.has losing (nth pair 0)) (contains? delta pair))
+                  (.push additions pair))))
             (pack (-> t
                       (update :blocks dissoc k)
                       (update :rows plus (- (length b)))
