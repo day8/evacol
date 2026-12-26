@@ -697,12 +697,40 @@
         after (if (pos? w) (add-id entry e) (remove-id entry e))]
     (if (nil? after) (dissoc index v) (assoc index v after))))
 
+(defn- index-rows
+  "The reverse index of a table's first rows, a private array of pairs. A
+   new value is added persistently, which sizes every node of the map
+   exactly. A value that repeats keeps its entry in a private box, so later
+   rows grow its set without copying a path of the map. Each box gives way
+   to its set at the end. A transient map would also save the copies, and
+   would leave spare slots beside every new key for as long as the index
+   lives."
+  [index rows]
+  (let [boxes (array)
+        n (alength rows)]
+    (loop [i 0 m index]
+      (if (< i n)
+        (let [row (aget rows i)
+              e (nth row 0)
+              v (nth row 1)
+              entry (get m v)]
+          (recur (inc i)
+                 (cond
+                   (nil? entry) (assoc m v e)
+                   (array? entry) (do (aset entry 1 (add-id (aget entry 1) e)) m)
+                   :else (let [box (array v (add-id entry e))]
+                           (.push boxes box)
+                           (assoc m v box)))))
+        (areduce boxes j out m
+                 (let [box (aget boxes j)]
+                   (assoc out (aget box 0) (aget box 1))))))))
+
 (defn load-table
   "Pack distinct additions to an empty table from a private array of pairs."
   [table rows]
   (let [t (pack table rows)]
     (if-some [index (:index t)]
-      (assoc t :index (reduce #(amend-index %1 %2 1) index rows))
+      (assoc t :index (index-rows index rows))
       t)))
 
 (defn- changed-copy [xs i v]

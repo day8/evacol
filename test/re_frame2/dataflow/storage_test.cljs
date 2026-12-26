@@ -399,3 +399,20 @@
         (is (= (into #{} (keep (fn [[e v]] (when (= v shared) e))) rows) (s/seek-value t shared)))
         (is (= (vec (sort (keep (fn [[e v]] (when (= v shared) e)) rows)))
                (vec (s/select-ids t '= shared))))))))
+
+(deftest a-first-load-builds-the-same-entries-as-later-edits
+  ;; Rows arrive sorted by entity, so a value's entities are interleaved
+  ;; with those of every other value.
+  (doseq [[kind value] [[:string str] [:int identity] [:any vector]]
+          size [1 2 3 9 16 17 40 600]
+          :let [spec {:type kind :index? true}
+                rows (for [e (range 1 601)] [e (value (mod (* e 7) size))])
+                loaded (load-all spec rows)]]
+    (testing (str kind " with " size " values")
+      (is (= (expected-index rows) (:index loaded) (:index (add-all spec rows))))
+      (is (= size (count (:index loaded))))
+      (is (every? #(if (= size 600) (number? %) (set? %)) (vals (:index loaded))))
+      (is (= (vec rows) (vec (s/entries loaded))))
+      (let [edited (s/apply-delta loaded {[600 (value (mod 4200 size))] -1 [601 (value 0)] 1})
+            after (-> (set rows) (disj [600 (value (mod 4200 size))]) (conj [601 (value 0)]))]
+        (is (= (expected-index after) (:index edited) (:index (load-all spec after))))))))
