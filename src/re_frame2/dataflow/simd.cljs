@@ -4,7 +4,8 @@
 
 (def ^:private operators
   {'= ["eq" (fn [x y] (== x y))] 'not= ["ne" (fn [x y] (not (== x y)))]
-   '< ["lt" <] '<= ["le" <=] '> ["gt" >] '>= ["ge" >=]})
+   '< ["lt" (fn [x y] (< x y))] '<= ["le" (fn [x y] (<= x y))]
+   '> ["gt" (fn [x y] (> x y))] '>= ["ge" (fn [x y] (>= x y))]})
 
 (defonce ^:private backend (volatile! nil))
 

@@ -30,7 +30,8 @@
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
     [nil {}] query)))
 
-(def ^:private arithmetic {'+ + '- - '* * '/ /})
+(def ^:private arithmetic
+  {'+ (fn [a b] (+ a b)) '- (fn [a b] (- a b)) '* (fn [a b] (* a b)) '/ (fn [a b] (/ a b))})
 
 (defn- expression [bound [expr output :as clause]]
   (let [[op x y] expr

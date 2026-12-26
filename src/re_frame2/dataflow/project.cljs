@@ -12,12 +12,14 @@
                          (operations (first %)) (known? (second %)))]
     (when-not (seq terms)
       (throw (ex-info "Expected at least one :find term" {})))
-    (doseq [t terms]
-      (when-not (or (known? t) (aggregate? t))
-        (throw (ex-info "Invalid :find term or unbound variable" {:term t}))))
-    (doseq [v with-vars]
-      (when-not (known? v)
-        (throw (ex-info "Unbound variable in :with" {:variable v}))))
+    (run! (fn [t]
+            (when-not (or (known? t) (aggregate? t))
+              (throw (ex-info "Invalid :find term or unbound variable" {:term t}))))
+          terms)
+    (run! (fn [v]
+            (when-not (known? v)
+              (throw (ex-info "Unbound variable in :with" {:variable v}))))
+          with-vars)
     (let [aggs (filter seq? terms)
           keys (into [] (comp (filter symbol?) (distinct)) terms)
           sums (into #{} (keep (fn [[op v]] (when (#{'sum 'avg} op) v))) aggs)

@@ -6,7 +6,10 @@
    'ends-with? (fn [s part] (.endsWith s part))
    'includes? (fn [s part] (.includes s part))})
 
-(def predicates (merge {'= = 'not= not= '< < '<= <= '> > '>= >=} text))
+(def predicates
+  (merge {'= = 'not= (fn [a b] (not= a b)) '< (fn [a b] (< a b)) '<= (fn [a b] (<= a b))
+          '> (fn [a b] (> a b)) '>= (fn [a b] (>= a b))}
+         text))
 
 (defn scannable? [kind op k]
   (and (contains? predicates op)

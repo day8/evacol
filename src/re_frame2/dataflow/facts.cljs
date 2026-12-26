@@ -130,7 +130,7 @@
               (fn [v e]
                 (directory/extend-page! directory e empty-fields extended a)
                 (if (:many? spec)
-                  (doseq [x v] (.push rows [e x]))
+                  (run! #(.push rows [e %]) v)
                   (.push rows [e v]))))
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
@@ -173,7 +173,7 @@
     (if (empty? staged)
       [db {}]
       (let [directory (js/Map.)
-            [loaded changes] (reduce-kv (partial load-column directory needed?) [db {}] staged)
+            [loaded changes] (reduce-kv #(load-column directory needed? %1 %2 %3) [db {}] staged)
             by-id (directory/finish directory)]
         [(assoc loaded :directory by-id :field-sets (field-sets by-id)) changes]))))
 
@@ -188,7 +188,7 @@
 (defn transaction [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (let [cells (:cells (reduce (partial apply-op db) {:cells {}} tx))]
+  (let [cells (:cells (reduce #(apply-op db %1 %2) {:cells {}} tx))]
     (reduce-kv
      (fn [d e fields]
        (reduce-kv
@@ -230,7 +230,7 @@
 
 (defn remove-field [db a ids]
   (let [edits (js/Map.)]
-    (doseq [e ids] (.set edits e (disj (get (:directory db) e) a)))
+    (run! #(.set edits % (disj (get (:directory db) %) a)) ids)
     (install-fields db edits)))
 
 (defn- stage-column [edits db a changes]
@@ -239,9 +239,11 @@
     (let [spec (get-in db [:schema a])
           derived? (contains? (:derived db) a)
           _ (when derived?
-              (doseq [[[e v] w] changes :when (pos? w)]
-                (check-id e)
-                (check-value spec a v)))
+              (reduce-kv (fn [_ [e v] w]
+                           (when (pos? w)
+                             (check-id e)
+                             (check-value spec a v)))
+                         nil changes))
           t (storage/apply-delta (table db a) changes)
           many? (:many? spec)
           dir (:directory db)
@@ -267,7 +269,7 @@
    in dependency order so downstream readers see a complete snapshot."
   ([db delta]
    (let [edits (js/Map.)]
-     (install-fields (reduce-kv (partial stage-column edits) db delta) edits)))
+     (install-fields (reduce-kv #(stage-column edits %1 %2 %3) db delta) edits)))
   ([db a changes]
    (let [edits (js/Map.)]
      (install-fields (stage-column edits db a changes) edits))))
@@ -300,7 +302,7 @@
         fields (when-not all? (disj (set attrs) :db/id))
         ids (to-array ids)
         n (alength ids)]
-    (doseq [a fields] (table db a))
+    (run! #(table db %) fields)
     (cond
       (zero? n) []
       all? (mapv #(pull db attrs %) ids)
@@ -321,14 +323,15 @@
                     (let [order (js/Uint32Array. n)]
                       (dotimes [i n] (aset order i i))
                       (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))]
-        (doseq [a fields]
-          (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])]
-            (if points?
-              (dotimes [i n]
-                (when-let [row (aget rows i)]
-                  (let [e (aget ids i)
-                        v (if many? (storage/lookup t e) (storage/lookup-one t e))]
-                    (when (if many? (seq v) (some? v))
-                      (aset rows i (assoc row a v))))))
-              (storage/gather! t a many? ids order rows))))
+        (run! (fn [a]
+                (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])]
+                  (if points?
+                    (dotimes [i n]
+                      (when-let [row (aget rows i)]
+                        (let [e (aget ids i)
+                              v (if many? (storage/lookup t e) (storage/lookup-one t e))]
+                          (when (if many? (seq v) (some? v))
+                            (aset rows i (assoc row a v))))))
+                    (storage/gather! t a many? ids order rows))))
+              fields)
         (vec rows)))))

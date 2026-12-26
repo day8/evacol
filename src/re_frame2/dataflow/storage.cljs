@@ -11,6 +11,7 @@
 (deftype ^:private Block [base es vs dictionary])
 
 (defn- block [token] (.get buffers token))
+(defn- plus [a b] (+ a b))
 (defn- length [^Block b] (.-length (or (.-vs b) (.-dictionary b))))
 (defn- entity-at [^Block b i]
   (+ (.-base b) (if-some [es (.-es b)] (aget es i) i)))
@@ -97,8 +98,8 @@
     (when es (dotimes [i n] (aset es i (- (nth (aget rows (+ start i)) 0) base))))
     (-> table
         (update :blocks assoc base (seal b))
-        (update :rows + n)
-        (update :bytes + (block-bytes b)))))
+        (update :rows plus n)
+        (update :bytes plus (block-bytes b)))))
 
 (defn- end-of-block
   "Split overflow roughly in half. Keep all values for an E together, even
@@ -155,7 +156,7 @@
         add-buffer (fn [m a]
                      (let [buf (.-buffer a)]
                        (if (fresh? buf)
-                         (-> m (update :bytes + (.-byteLength buf)) (update :buffers inc))
+                         (-> m (update :bytes plus (.-byteLength buf)) (update :buffers inc))
                          m)))
         add-block (fn [m _ token]
                     (if (fresh? token)
@@ -164,7 +165,7 @@
                         (cond-> (update m :blocks inc)
                           (.-es b) (add-buffer (.-es b))
                           (.-vs b) (add-buffer (.-vs b))
-                          (fresh? dict) (update :dictionary-entries + (alength dict))))
+                          (fresh? dict) (update :dictionary-entries plus (alength dict))))
                       m))]
     (reduce #(reduce-kv add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
@@ -756,8 +757,8 @@
               (let [base (.-base next-block)]
                 (-> t
                     (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
-                    (update :rows + w)
-                    (update :bytes + (- (block-bytes next-block) (block-bytes b))))))))))))
+                    (update :rows plus w)
+                    (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))))
 
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
@@ -789,8 +790,8 @@
                 (when-not (contains? delta pair) (.push additions pair))))
             (pack (-> t
                       (update :blocks dissoc k)
-                      (update :rows - (length b))
-                      (update :bytes - (block-bytes b)))
+                      (update :rows plus (- (length b)))
+                      (update :bytes plus (- (block-bytes b))))
                   additions))))
       (pack t additions))))
 
