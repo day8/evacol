@@ -158,6 +158,24 @@
     (is (= [0 0 0] ((juxt :rows :bytes :blocks) (s/table-info empty-t))))
     (is (= #{99} (s/lookup (s/apply-delta empty-t {[2 99] 1}) 2)))))
 
+(deftest additions-beside-removals-in-other-blocks
+  ;; Blocks that only gain rows keep all their old ones, exactly once.
+  (doseq [index? [true false]]
+    (let [rows (for [e (range 1 33) v [0 1]] [e v])
+          t (add-all {:type :int :many? true :block-size 8 :index? index?} rows)
+          gains [[2 5] [3 7] [3 8] [9 9] [20 9] [40 1]]
+          losses [[20 0] [31 1]]
+          child (s/apply-delta t (merge (zipmap gains (repeat 1)) (zipmap losses (repeat -1))))
+          expected (reduce disj (into (set rows) gains) losses)
+          entries (vec (s/entries child))]
+      (is (= 8 (:blocks (s/table-info t))))
+      (is (= expected (set entries)))
+      (is (= (count expected) (count entries) (:rows (s/table-info child))))
+      (is (= (sort (map first expected)) (map first entries)))
+      (is (= [#{0 1 5} #{0 1 7 8} #{1 9} #{0}] (mapv #(s/lookup child %) [2 3 20 31])))
+      (is (= #{1 3 9 10} (s/seek-value (s/apply-delta t {[1 7] 1 [3 7] 1 [9 7] 1 [10 7] 1}) 7)))
+      (is (= (set rows) (set (s/entries t)))))))
+
 (deftest numeric-scans
   (doseq [kind [:int :long :double]]
     (let [rows [[1 -2147483648] [2 -1] [3 0] [4 4] [5 9] [6 2147483647]]

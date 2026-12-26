@@ -782,11 +782,13 @@
       (let [^Block b (block token)]
         (if-let [patched (replacement b additions (aget bucket 1) delta)]
           (assoc-in t [:blocks k] (seal patched))
-          (do
+          ;; Additions are absent facts, so a row can only match a removal.
+          ;; A block with no removal keeps every row without probing delta.
+          (let [removals? (pos? (aget bucket 1))]
             ;; Only the transaction-local additions array is mutable.
             (dotimes [i (length b)]
               (let [pair (row-at b i)]
-                (when-not (contains? delta pair) (.push additions pair))))
+                (when-not (and removals? (contains? delta pair)) (.push additions pair))))
             (pack (-> t
                       (update :blocks dissoc k)
                       (update :rows plus (- (length b)))
