@@ -223,7 +223,8 @@
   (let [schema (apply dissoc (:schema db) (:derived db))]
     {:format :re-frame2.dataflow/v1
      :schema schema
-     :facts (into {} (map (fn [a] [a (set (datoms db a))])) (keys schema))
+     ;; into reduces the rows directly. set would walk them as a lazy sequence.
+     :facts (into {} (map (fn [a] [a (into #{} (datoms db a))])) (keys schema))
      :definitions
      (mapv (fn [k]
              (let [{:keys [query inputs source reach]} (get-in db [:plans k])]
