@@ -195,7 +195,8 @@ For example, the query below counts the engineers.
 ```
 
 Against `indexed`, the 2 is the size of `#{101 102}`. Against `plain`,
-the query scans the column and counts the matches. A count for every
+the query [counts the matching codes](execution.md#fused-counts) in
+the column. A count for every
 department is read the same way, one set size for each value.
 
 ```clojure
@@ -234,10 +235,11 @@ another clause first copies the IDs into a sorted array.
 
 A transaction keeps the index in step with the EV table. For each fact
 it removes from an indexed attribute, it takes the entity's ID out of
-the set for that fact's value. For each fact it adds, it puts the ID
-into the set for the new value. A set that becomes empty is removed
-together with its key, and a value seen for the first time gets a new
-set. The table and its index change in the same transaction.
+the entry for that fact's value. For each fact it adds, it puts the ID
+into the entry for the new value. An entry that loses its last ID is
+removed together with its key, and a value seen for the first time
+gets a new entry. The table and its index change in the same
+transaction.
 
 Only the sets for the values that the transaction removes or adds are
 replaced. Every other set is shared with the earlier database. The
@@ -276,6 +278,12 @@ for the old value, the new value or both, on top of the change to the
 EV table. Edits to other attributes cost nothing extra. The sets also
 take memory beside the table, which they don't replace.
 
+A value that only one entity has costs the least. Its entry holds that
+entity's ID alone, and no set is built until a second entity takes the
+value. When all but one of the entities give the value up, the entry
+goes back to a single ID. The index of a unique attribute therefore
+holds no sets at all.
+
 A [snapshot](values.md#save-and-restore) doesn't contain the index.
 `d/restore` builds it again, from the schema in the snapshot, as it
 loads the facts.
@@ -302,15 +310,15 @@ always indexed.
 
 The [index benchmarks](reverse-indexes.md#counting-a-team-or-listing-its-members)
 show both ends of the range. With one million employees in 16 teams,
-counting one team's members took 5.3 ms without an index and 0.069 ms
-with one. Returning the same 62,500 IDs took 43.6 ms without the index
-and 56.2 ms with it. The count reads the size of a set. The list has
-to build 62,500 rows either way, and in that run taking the IDs from
-the set was slower than scanning the column for them.
+counting one team's members took 1.375 ms without an index and
+0.004 ms with one. Returning the same 62,500 IDs took 29 ms without
+the index and 23.5 ms with it, a difference no larger than the spread
+between runs. The count reads the size of a set. The list has to build
+62,500 rows either way, and building them is most of its time.
 
 Whether the saving repays the cost depends on how many lookups happen
 between one load and the next. In the same benchmark the index on the
-team attribute added 1,566 ms to the load, which about 300 counts
+team attribute added 544 ms to the load, which about 400 counts
 repay. The
 [break-even estimate](reverse-indexes.md#does-the-index-pay-for-itself)
 gives the arithmetic, and the

@@ -105,6 +105,46 @@
                   [[:db/add 1 :name "temp"] [:db/retractEntity 1]]]]
       (is (identical? blank (d/db-with blank noop))))))
 
+(deftest load-errors-match-the-ordered-editor
+  ;; Each attribute has been seen before it fails. "name" is not :name.
+  (let [blank (d/empty-db schema)
+        derived (d/derive blank :alias {:type :string} '[:find ?e ?n :where [?e :name ?n]])
+        failure (fn [f db tx]
+                  (try (f db tx) nil
+                       (catch :default e [(ex-message e) (ex-data e)])))
+        unknown (fn [a] ["Unknown attribute" {:attribute a}])]
+    (doseq [[db tx expected]
+            [[blank [{:db/id 1 :name "ok"} [:db/add 2 :name 7]]
+              ["Value does not match the attribute type" {:attribute :name :type :string :value 7}]]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :tags [1 nil]}]
+              ["Value does not match the attribute type" {:attribute :tags :type :any :value nil}]]
+             [blank [{:db/id 1 :tags [1]} {:db/id 2 :tags "bad"}]
+              ["Many-valued map entries require a collection" {:attribute :tags}]]
+             [blank [{:db/id 1 :name "ok"} {:db/id 0 :name "bad"}]
+              ["Entity IDs must be positive uint32 integers" {:id 0}]]
+             [blank [[:db/add 1 :name "ok"] [:db/add 0 :bad 1]]
+              ["Entity IDs must be positive uint32 integers" {:id 0}]]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 :bad 1]] (unknown :bad)]
+             [blank [[:db/add 1 :bad 1] [:db/add 1 :bad 1]] (unknown :bad)]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :load-test/name "x"}]
+              (unknown :load-test/name)]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 "name" "x"]] (unknown "name")]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 "name" "x"}] (unknown "name")]
+             [blank [{:db/id 1 :name "ok"} {:db/id 2 'name "x"}] (unknown 'name)]
+             [blank [[:db/add 1 :name "ok"] [:db/add 1 nil "x"]] (unknown nil)]
+             [blank [[:db/add 1 :code "x"] [:db/add 2 :code "x"]]
+              ["Unique value already in use" {:attribute :code :value "x"}]]
+             [derived [{:db/id 1 :name "ok"} {:db/id 2 :name "ok" :alias "x"}]
+              ["Derived attributes are read-only" {:attribute :alias}]]
+             [derived [[:db/add 1 :name "ok"] [:db/add 1 :alias "x"]]
+              ["Derived attributes are read-only" {:attribute :alias}]]]]
+      (is (= expected (failure d/db-with db tx)))
+      (is (= expected (failure d/with db tx))))
+    (is (= {:db/id 2 :name "b" :tags #{1 2}}
+           (d/pull (d/db-with blank [{:db/id 1 :name "a" :tags [1]} [:db/add 2 :tags 1]
+                                     {:db/id 2 :name "b" :tags #{2}}])
+                   '[*] 2)))))
+
 (deftest initial-load-serves-existing-readers
   (let [blank (d/empty-db schema)
         tx [{:db/id 1 :enabled false}]
@@ -177,3 +217,113 @@
     (is (= #{[1] [9]} (matches multi "d")))
     (is (= #{"b" "d"} (:tag (d/pull multi [:tag] 1))))
     (is (= #{"a" "b"} (:tag (d/pull start [:tag] 1))))))
+
+(def ^:private entry-schema
+  {:code {:type :string :unique? true :block-size 5}
+   :label {:type :string :index? true :block-size 4}
+   :mentor {:type :ref :block-size 4}
+   :peers {:type :ref :many? true :block-size 4}
+   :tags {:type :any :many? true :index? true :block-size 4}})
+
+(defn- index-of [db a] (get-in db [:tables a :index]))
+
+(defn- expected-index
+  "From the stored pairs alone: one entity is a bare ID, several are a set."
+  [db a]
+  (reduce-kv (fn [m v es] (assoc m v (if (= 1 (count es)) (first es) es)))
+             {}
+             (reduce (fn [m [e v]] (update m v (fnil conj #{}) e)) {} (d/datoms db a))))
+
+(defn- check-entries [db]
+  ;; The same facts as one first batch, and through a snapshot.
+  (let [snap (d/snapshot db)
+        batch (d/db-with (d/empty-db entry-schema)
+                         (for [[a pairs] (:facts snap) [e v] pairs] [:db/add e a v]))
+        restored (d/restore snap)]
+    (doseq [a (keys entry-schema)]
+      (is (= (expected-index db a) (index-of db a) (index-of batch a) (index-of restored a))
+          (str a)))))
+
+(defn- random-generator [seed]
+  (let [state (volatile! seed)]
+    (fn [bound]
+      (mod (vswap! state #(mod (* 48271 %) 2147483647)) bound))))
+
+(deftest one-batch-and-single-transactions-build-equal-indexes
+  ;; Forty entities share their labels, mentors, peers and tags. A third of
+  ;; the facts are added and retracted again, so many values that end with
+  ;; one entity, or with none, had several on the way.
+  (let [pick (random-generator 4711)
+        shuffled (fn [xs] (mapv second (sort-by first (mapv #(vector (pick 100000) %) xs))))
+        adds (vec (for [e (range 1 41)
+                        [a v] (concat [[:code (str "c/" e)] [:label (str "l" (mod (* e e) 23))]
+                                       [:mentor (inc (mod (* e e) 19))]]
+                                      (for [p [(inc (mod e 9)) (inc (mod (* e e) 31))]] [:peers p])
+                                      (for [t [(nth [:a :b [1] {:k 1} "s"] (mod e 5)) [:pair (quot e 2)]]]
+                                        [:tags t]))]
+                    [:db/add e a v]))
+        kept? (fn [[_ e a _ :as add]] (pos? (mod (+ e (hash add)) 3)))
+        kept (filterv kept? adds)
+        dropped (filterv (complement kept?) adds)
+        batch (d/db-with (d/empty-db entry-schema) kept)
+        stepwise (reduce #(d/db-with %1 [%2]) (d/empty-db entry-schema) (shuffled adds))
+        trimmed (reduce (fn [db [_ e a v]] (d/db-with db [[:db/retract e a v]]))
+                        stepwise (shuffled dropped))]
+    (is (< 60 (count dropped) (count kept)))
+    (is (= (d/snapshot batch) (d/snapshot trimmed)))
+    (is (not= (d/snapshot batch) (d/snapshot stepwise)))
+    (doseq [a (keys entry-schema)]
+      (is (= (expected-index batch a) (index-of batch a) (index-of trimmed a)) (str a))
+      ;; Both forms of entry are present, so the comparison covers each.
+      (when-not (= a :code)
+        (is (some number? (vals (index-of trimmed a))) (str a))
+        (is (some set? (vals (index-of trimmed a))) (str a))))
+    (is (every? number? (vals (index-of trimmed :code))))
+    (doseq [db [batch stepwise trimmed]] (check-entries db))))
+
+(deftest indexes-after-a-random-history
+  ;; Additions, replacements, retractions, unique swaps and retracted
+  ;; entities in any order. A refused transaction changes nothing.
+  (let [pick (random-generator 90210)
+        attrs (vec (keys entry-schema))
+        value (fn [a e] (case a
+                          :code (str "c/" e "/" (pick 2))
+                          :label (str "l" (pick 6))
+                          (:mentor :peers) (inc (pick 12))
+                          :tags (nth [:a :b [1] {:k 1} "s" 7] (pick 6))))
+        operation (fn [db]
+                    (let [a (attrs (pick (count attrs)))
+                          e (inc (pick 12))
+                          stored (vec (d/datoms db a))
+                          codes (vec (d/datoms db :code))]
+                      (case (pick 10)
+                        0 [[:db/retractEntity e]]
+                        1 [[:db/retract e a]]
+                        (2 3) (if-let [[e v] (when (seq stored) (stored (pick (count stored))))]
+                                [[:db/retract e a v]]
+                                [])
+                        4 (if (< 1 (count codes))
+                            (let [[e1 c1] (codes (pick (count codes)))
+                                  [e2 c2] (codes (pick (count codes)))]
+                              [[:db/add e1 :code c2] [:db/add e2 :code c1]])
+                            [])
+                        5 [[:db/add e a (value a e)] [:db/add (inc (pick 12)) :label (value :label 0)]
+                           [:db/add (inc (pick 12)) :peers (inc (pick 12))]]
+                        ;; Claim a code that an entity already has.
+                        6 (if-let [[_ c] (when (seq codes) (codes (pick (count codes))))]
+                            [[:db/add e :code c]]
+                            [])
+                        [[:db/add e a (value a e)]])))
+        refused (volatile! 0)]
+    (loop [n 0 db (d/empty-db entry-schema) history []]
+      (when (< n 260)
+        (let [base (if (and (seq history) (zero? (mod n 23))) (history (pick (count history))) db)
+              tx (operation base)
+              child (try (d/db-with base tx)
+                         (catch :default error
+                           (is (= "Unique value already in use" (ex-message error)))
+                           (vswap! refused inc)
+                           base))]
+          (check-entries child)
+          (recur (inc n) child (conj history child)))))
+    (is (pos? @refused))))

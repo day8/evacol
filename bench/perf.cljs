@@ -116,6 +116,8 @@
         groups '[:find ?t (count ?e) :where [?e :pay ?p] [(>= ?p 110000)] [?e :team ?t]]
         matched (filterv #(>= (:pay %) 110000) rows)
         counts (frequencies (map :team matched))
+        pays (mapv :pay rows)
+        team-pays (into [] (comp (filter #(= "team/0" (:team %))) (map :pay)) rows)
         trial (fn [query expected & args]
                 (measure 8 #(apply d/q query db args) #(check expected %)))
         filtered (fn []
@@ -136,6 +138,12 @@
          {:scalar js :simd wasm
           :fields (trial '[:find (count ?e) :where [?e :pay _] [?e :team _]] #{[n]})
           :join (trial '[:find (count ?e) :where [?d :region 1] [?e :dept ?d]] #{[(/ n 4)]})
+          ;; One row per employee: the entity is in the basis, or the
+          ;; aggregate does not depend on how often a value repeats.
+          :sum (trial '[:find (sum ?p) :with ?e :where [?e :pay ?p]] #{[(reduce + pays)]})
+          :max (trial '[:find (max ?p) :where [?e :pay ?p]] #{[(reduce max pays)]})
+          :team-sum (trial '[:find (sum ?p) :with ?e :where [?e :team "team/0"] [?e :pay ?p]]
+                           #{[(reduce + team-pays)]})
           :window (pull (vec (range 14111 14151)))
           :scatter (pull (mapv #(inc (mod (* % 7919) n)) (range 40)))
           :page (pull (vec (range 14111 18207)))

@@ -37,10 +37,29 @@
   [db attr]
   (storage/entries (facts/table db attr)))
 
+;; The last plan of each query object. A plan holds no database state. Off
+;; named views it is a function of the form, the inputs and the schema alone.
+(defonce ^:private compiled (js/WeakMap.))
+
+(defn- plan-for [db query inputs]
+  (let [schema (:schema db)
+        hit (.get compiled query)]
+    (if (and hit (identical? schema (aget hit 0)) (= (aget hit 1) inputs))
+      (aget hit 2)
+      (let [plan (query/compile-query db query inputs)]
+        ;; Key only a form that was immutable as given. Compare only scalars,
+        ;; since an unchecked lazy sequence can equal a checked vector. A
+        ;; source in the schema is the same column wherever the schema is.
+        (when (and (identical? query (:query plan))
+                   (not-any? coll? inputs)
+                   (every? #(contains? schema %) (:deps plan)))
+          (.set compiled query (array schema inputs plan)))
+        plan))))
+
 (defn q
   "Run a fresh Datalog query. Returns a set of tuples."
   [query db & inputs]
-  (query/batch db (query/compile-query db query inputs)))
+  (query/batch db (plan-for db query inputs)))
 
 (defn view
   "Read a materialised relation. Its identity survives net-zero result changes."
@@ -70,7 +89,7 @@
 (defn- register [db k spec query inputs]
   (check-name db k)
   (let [[prepared loaded] (flow/prepare db query inputs)]
-    (install prepared k spec (assoc loaded :inputs (vec inputs))
+    (install prepared k spec (assoc loaded :inputs (vec inputs) :advance flow/advance)
              (get-in loaded [:projection :result]))))
 
 (defn materialise
@@ -86,6 +105,10 @@
     (throw (ex-info "Derived attributes require a specification" {:attribute k})))
   (register db k spec query inputs))
 
+(defn- advance-closure [_ _ {:keys [reach source] :as plan} updates]
+  (let [[next-reach output info] (reach/advance reach (get updates source))]
+    [(assoc plan :reach next-reach) output info]))
+
 (defn closure
   "Derive all pairs reachable through one or more edges of a reference attribute."
   [db k attr]
@@ -94,21 +117,17 @@
     (throw (ex-info "Closure needs a reference attribute" {:attribute attr})))
   (let [state (reach/build (datoms db attr))]
     (install db k {:type :ref :many? true}
-             {:source attr :deps #{attr} :width 2 :reach state}
+             {:source attr :deps #{attr} :width 2 :reach state :advance advance-closure}
              (set (reach/pairs state)))))
 
 (defn- adjust [tuples delta]
   (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
 
 (defn- advance-plan [before {:keys [db updates] :as acc} k]
-  (let [{:keys [deps reach source] :as plan} (get-in db [:plans k])]
+  (let [{:keys [deps reach advance] :as plan} (get-in db [:plans k])]
     (if-not (some #(contains? updates %) deps)
       acc
-      (let [[next-plan delta stats]
-            (if reach
-              (let [[next-reach output info] (reach/advance reach (get updates source))]
-                [(assoc plan :reach next-reach) output info])
-              (flow/advance before db plan updates))
+      (let [[next-plan delta stats] (advance before db plan updates)
             acc (cond-> (assoc-in acc [:work k] stats)
                   (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
         (if (empty? delta)
@@ -134,7 +153,7 @@
 
 (defn- finish [db base delta]
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
-        report (reduce (partial step-plan db)
+        report (reduce #(step-plan db %1 %2)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
                        (when (seq delta) (:order db)))]
     (when (seq delta)
@@ -187,13 +206,13 @@
                          steps)))))
 
 (defn- trim-arrangements [db]
-  (let [live (for [plan (vals (:plans db))
-                   {:keys [access source cols]} (:steps plan)
-                   :when (= :arranged access)]
-               [source cols])]
-    (assoc db :arrangements
-           (reduce (fn [out path] (assoc-in out path (get-in (:arrangements db) path)))
-                   {} live))))
+  (assoc db :arrangements
+         (reduce (fn [out {:keys [access source cols]}]
+                   (if (= :arranged access)
+                     (let [path [source cols]]
+                       (assoc-in out path (get-in (:arrangements db) path)))
+                     out))
+                 {} (mapcat :steps (vals (:plans db))))))
 
 (defn drop-view
   "Detach a leaf view from this branch. Remove its column if it is derived.
@@ -211,7 +230,7 @@
                    (facts/remove-field k (into #{} (map first) tuples)))
                db)]
       (-> db
-          (update :order #(filterv (partial not= k) %))
+          (update :order (fn [order] (filterv #(not= k %) order)))
           (update :plans dissoc k)
           (update :views dissoc k)
           (trim-arrangements)))))
@@ -223,7 +242,8 @@
   (let [schema (apply dissoc (:schema db) (:derived db))]
     {:format :re-frame2.dataflow/v1
      :schema schema
-     :facts (into {} (map (fn [a] [a (set (datoms db a))])) (keys schema))
+     ;; into reduces the rows directly. set would walk them as a lazy sequence.
+     :facts (into {} (map (fn [a] [a (into #{} (datoms db a))])) (keys schema))
      :definitions
      (mapv (fn [k]
              (let [{:keys [query inputs source reach]} (get-in db [:plans k])]
@@ -267,5 +287,5 @@
                  (vector? definitions) (every? vector? definitions))
     (throw (ex-info "Invalid snapshot structure or format" {:format format})))
   (let [db (empty-db schema)
-        tx (persistent! (reduce-kv (partial restore-table db) (transient []) facts))]
+        tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))]
     (reduce restore-definition (db-with db tx) definitions)))

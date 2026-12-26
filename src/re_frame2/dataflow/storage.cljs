@@ -11,6 +11,7 @@
 (deftype ^:private Block [base es vs dictionary])
 
 (defn- block [token] (.get buffers token))
+(defn- plus [a b] (+ a b))
 (defn- length [^Block b] (.-length (or (.-vs b) (.-dictionary b))))
 (defn- entity-at [^Block b i]
   (+ (.-base b) (if-some [es (.-es b)] (aget es i) i)))
@@ -97,8 +98,8 @@
     (when es (dotimes [i n] (aset es i (- (nth (aget rows (+ start i)) 0) base))))
     (-> table
         (update :blocks assoc base (seal b))
-        (update :rows + n)
-        (update :bytes + (block-bytes b)))))
+        (update :rows plus n)
+        (update :bytes plus (block-bytes b)))))
 
 (defn- end-of-block
   "Split overflow roughly in half. Keep all values for an E together, even
@@ -155,7 +156,7 @@
         add-buffer (fn [m a]
                      (let [buf (.-buffer a)]
                        (if (fresh? buf)
-                         (-> m (update :bytes + (.-byteLength buf)) (update :buffers inc))
+                         (-> m (update :bytes plus (.-byteLength buf)) (update :buffers inc))
                          m)))
         add-block (fn [m _ token]
                     (if (fresh? token)
@@ -164,7 +165,7 @@
                         (cond-> (update m :blocks inc)
                           (.-es b) (add-buffer (.-es b))
                           (.-vs b) (add-buffer (.-vs b))
-                          (fresh? dict) (update :dictionary-entries + (alength dict))))
+                          (fresh? dict) (update :dictionary-entries plus (alength dict))))
                       m))]
     (reduce #(reduce-kv add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
@@ -241,9 +242,9 @@
           (when-some [i (first-row b e)] (value-at b i)))))))
 
 (defn gather!
-  "Walk one attribute in entity order. Write to the caller's private
-   row array at the original request positions, including duplicates."
-  [{:keys [blocks]} a many? ids order rows]
+  "Walk one attribute in entity order. Write each value to the caller's
+   private column at its original request position, including duplicates."
+  [{:keys [blocks]} many? ids order col]
   (let [first-id (aget ids (if order (aget order 0) 0))
         start (or (first (floor-entry blocks first-id)) first-id)
         n (alength ids)]
@@ -259,8 +260,7 @@
                         (if (>= e end) j
                             (do
                               (when-some [r (first-row b e)]
-                                (aset rows ix (assoc (aget rows ix) a
-                                                     (if many? (run-values b r e) (value-at b r)))))
+                                (aset col ix (if many? (run-values b r e) (value-at b r))))
                               (recur (inc j)))))))]
           (recur j more))))))
 
@@ -297,6 +297,25 @@
                        (fn [^Block b]
                          (eduction (map #(entity-at b %)) (range (length b)))))))
 
+;; A reverse-index entry is the bare ID while one entity has the value and a
+;; set of IDs once two or more have it. A value that no entity has gets no
+;; entry, so equal facts give equal indexes however they arrived. Every
+;; reader goes through the next four functions and none tests the form.
+;; They are public only because the query compiler reads entries too.
+(defn entry-count [entry]
+  (if (number? entry) 1 (count entry)))
+
+(defn reduce-entry [f init entry]
+  (if (number? entry) (unreduced (f init entry)) (reduce f init entry)))
+
+(defn entry-set [entry]
+  (cond (number? entry) (conj #{} entry) (nil? entry) #{} :else entry))
+
+(defn entry-rows [f entry]
+  ;; The row of a lone ID is made at once. The rows of a set are made
+  ;; lazily, because a caller may only ask whether there is one.
+  (if (number? entry) (list (f entry)) (map f entry)))
+
 (defn- add-count! [counts v n]
   (assoc! counts v (+ n (get counts v 0))))
 
@@ -329,7 +348,7 @@
   [{:keys [index blocks]}]
   (persistent!
    (if index
-     (reduce-kv (fn [m v ids] (assoc! m v (count ids))) (transient {}) index)
+     (reduce-kv (fn [m v entry] (assoc! m v (entry-count entry))) (transient {}) index)
      (reduce-kv (fn [m _ token] (count-block! m (block token))) (transient {}) blocks))))
 
 (defn- count-selected-block! [m ^Block b ids start]
@@ -362,15 +381,6 @@
                    :else (count-selected-block! m b ids j))))]
     (persistent! (first (reduce-kv step [(transient {}) 0] blocks)))))
 
-(defn- offsets-where [n hit?]
-  (let [out (js/Uint32Array. n)]
-    (loop [i 0 j 0]
-      (if (== i n)
-        (.subarray out 0 j)
-        (if (hit? i)
-          (do (aset out j i) (recur (inc i) (inc j)))
-          (recur (inc i) j))))))
-
 (defn- code-for [dict x]
   ;; JS identity agrees with value equality for strings. Structured values
   ;; (including keywords) still need ClojureScript equality.
@@ -394,6 +404,15 @@
   (cond
     (neg? code) j
     (nil? vs) (emit! out j source code)
+    ;; A byte code can sit in most rows of its block. Reading every row then
+    ;; costs less than entering a builtin for each hit.
+    (instance? js/Uint8Array vs)
+    (let [n (alength vs)]
+      (loop [i 0 j j]
+        (if (== i n) j
+            (recur (inc i) (if (== code (aget vs i)) (emit! out j source i) j)))))
+    ;; Wider codes mean over 256 distinct values in the block, so few rows
+    ;; hold any one of them. Let the builtin skip to those rows.
     :else (loop [i (.indexOf vs code) j j]
             (if (== -1 i) j
                 (recur (.indexOf vs code (inc i)) (emit! out j source i))))))
@@ -441,28 +460,33 @@
                                  (emit! out j source i) j))))
           (emit-code! out used source vs code))))))
 
-(defn- matching-offsets [^Block b op k pred typed-int?]
+(defn- int-selector [table op k]
+  ;; Resolve the comparison once. It then serves every block of the column.
+  (when (and op (= :int (:type table)) (number? k))
+    (simd/selector op k)))
+
+(defn- matching-offsets [^Block b op k pred select-ints]
   (let [vs (.-vs b)]
     (cond
-      typed-int? (simd/select-i32 vs op k)
+      select-ints (select-ints vs)
       (.-dictionary b)
       (let [out (array)]
         (emit-dict! out 0 false b op pred k nil)
         out)
-      :else (offsets-where (length b) #(pred (aget vs %) k)))))
+      :else (cmp/select vs op k))))
 
 (defn reduce-matches
   "Pass one [E V] at a time as separate arguments. Only the current
    block's offsets are live. An indexed equality already supplies E and V."
-  [{:keys [blocks index type]} op k f init]
+  [{:keys [blocks index] :as table} op k f init]
   (if (and index (= op '=))
-    (reduce (fn [acc e] (f acc e k)) init (get index k))
+    (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
     (let [pred (cmp/predicates op)
-          int? (and (= :int type) (number? k))]
+          select-ints (int-selector table op k)]
       (reduce-kv
        (fn [acc _ token]
          (let [b (block token)
-               offsets (when op (matching-offsets b op k pred int?))
+               offsets (when op (matching-offsets b op k pred select-ints))
                n (if offsets (alength offsets) (length b))]
            (loop [i 0 out acc]
              (if (== i n) out
@@ -470,16 +494,46 @@
                    (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
        init blocks))))
 
+(defn- count-code [^Block b k]
+  ;; How many rows of this block hold k? Its code differs from block to block.
+  (let [code (code-for (.-dictionary b) k)
+        vs (.-vs b)]
+    (cond
+      (neg? code) 0
+      ;; In a distinct string block each code is one row.
+      (nil? vs) 1
+      ;; As in emit-code!, byte codes are read row by row and wider ones
+      ;; are left to the builtin.
+      (instance? js/Uint8Array vs)
+      (let [n (alength vs)]
+        (loop [i 0 total 0]
+          (if (== i n) total
+              (recur (inc i) (if (== code (aget vs i)) (inc total) total)))))
+      :else (loop [i (.indexOf vs code) total 0]
+              (if (neg? i) total
+                  (recur (.indexOf vs code (inc i)) (inc total)))))))
+
 (defn count-matches
   "Count rows in one single-valued column. Nil asks for the ordinary ID scan."
   [table op k]
-  (cond
-    (nil? op) (:rows table)
-    (and (= :int (:type table)) (number? k))
-    (reduce-kv (fn [n _ token]
-                 (let [^Block b (block token)]
-                   (+ n (simd/count-i32 (.-vs b) op k))))
-               0 (:blocks table))))
+  (let [total (fn [f]
+                (reduce-kv (fn [n _ token] (+ n (f (block token)))) 0 (:blocks table)))]
+    (if (nil? op)
+      (:rows table)
+      (case (:type table)
+        ;; An exact value is one code in each block. Every other row differs.
+        (:string :keyword :any :boolean)
+        (when (or (= op '=) (= op 'not=))
+          (let [hits (total #(count-code % k))]
+            (if (= op '=) hits (- (:rows table) hits))))
+        :int
+        (when (number? k)
+          (let [count-block (simd/counter op k)]
+            (total (fn [^Block b] (count-block (.-vs b) nil -1)))))
+        (:long :double :ref)
+        (when (number? k)
+          (total (fn [^Block b] (cmp/tally (.-vs b) op k))))
+        nil))))
 
 (defn- aligned-fold
   "Use positions only if both sides prove the same consecutive IDs. Discard
@@ -501,7 +555,8 @@
   (when (and op (= :int (:type numbers)) (number? k)
              (not (and (= op '=) (:index numbers)))
              (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
-    (let [pred (get cmp/predicates op)]
+    (let [pred (get cmp/predicates op)
+          count-block (simd/counter op k)]
       (aligned-fold
        numbers labels 0
        (fn [n ^Block a ^Block b]
@@ -509,7 +564,8 @@
                vs (.-vs a) codes (.-vs b)]
            (cond
              (neg? code) n
-             codes (+ n (simd/count-i32 vs op k codes code))
+             ;; Aligned blocks have one label for each number.
+             codes (+ n (count-block vs codes code))
              ;; A distinct string block uses the row number as its code.
              (pred (aget vs code) k) (inc n)
              :else n)))))))
@@ -519,28 +575,29 @@
   [filter-table op k groups]
   (when (and (= :int (:type filter-table)) op (number? k)
              (not (and (= op '=) (:index filter-table))))
-    (some->
-     (aligned-fold
-      filter-table groups (transient {})
-      (fn [out ^Block a ^Block b]
-        (let [positions (simd/select-i32 (.-vs a) op k)
-              n (alength positions) dict (.-dictionary b) vs (.-vs b)]
-          (cond
-            (zero? n) out
-            (and dict vs)
-            (let [bins (js/Uint32Array. (alength dict))]
-              (dotimes [i n]
-                (let [code (aget vs (aget positions i))]
-                  (aset bins code (inc (aget bins code)))))
-              (merge-bins! out dict bins))
-            :else
-            (loop [i 0 m out]
-              (if (== i n) m
-                  (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
-     persistent!)))
+    (let [select (simd/selector op k)]
+      (some->
+       (aligned-fold
+        filter-table groups (transient {})
+        (fn [out ^Block a ^Block b]
+          (let [positions (select (.-vs a))
+                n (alength positions) dict (.-dictionary b) vs (.-vs b)]
+            (cond
+              (zero? n) out
+              (and dict vs)
+              (let [bins (js/Uint32Array. (alength dict))]
+                (dotimes [i n]
+                  (let [code (aget vs (aget positions i))]
+                    (aset bins code (inc (aget bins code)))))
+                (merge-bins! out dict bins))
+              :else
+              (loop [i 0 m out]
+                (if (== i n) m
+                    (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
+       persistent!))))
 
-(defn- select-block [b op k pred typed-int?]
-  (let [offsets (matching-offsets b op k pred typed-int?)]
+(defn- select-block [b op k pred select-ints]
+  (let [offsets (matching-offsets b op k pred select-ints)]
     (when (pos? (alength offsets))
       (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))))
 
@@ -561,7 +618,7 @@
 (defn- scan-ids [table op k]
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
-        int? (and (= :int (:type table)) (number? k))
+        select-ints (int-selector table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
@@ -569,7 +626,7 @@
           (let [^Block b (block token)]
             (if (and op (.-dictionary b))
               (emit-dict! out used true b op pred k scratch)
-              (emit-positions! out used b (when op (matching-offsets b op k pred int?))))))]
+              (emit-positions! out used b (when op (matching-offsets b op k pred select-ints))))))]
     (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
 
 (defn select-ids
@@ -577,9 +634,9 @@
    are needed when a filter's only output is entity membership."
   [table op k]
   (if (and (= '= op) (:index table))
-    (let [ids (get (:index table) k)
-          out (js/Uint32Array. (count ids))]
-      (reduce (fn [i e] (aset out i e) (inc i)) 0 ids)
+    (let [entry (get (:index table) k)
+          out (js/Uint32Array. (entry-count entry))]
+      (reduce-entry (fn [i e] (aset out i e) (inc i)) 0 entry)
       (.sort out))
     (scan-ids table op k)))
 
@@ -598,29 +655,82 @@
 (defn scan
   "Ordered matching rows. Callers validate column and bound types."
   [table op k]
-  (let [pred (get cmp/predicates op)
-        typed-int? (and (= :int (:type table)) (number? k))]
+  (let [pred (get cmp/predicates op)]
     (when-not pred
       (throw (ex-info "Unknown comparison" {:op op})))
-    (block-seq table #(select-block % op k pred typed-int?))))
+    (let [select-ints (int-selector table op k)]
+      (block-seq table #(select-block % op k pred select-ints)))))
 
 (defn seek-value
-  "IDs carrying v, via the optional persistent reverse index or a scan."
+  "IDs carrying v, via the optional persistent reverse index or a scan.
+   Always a set. A caller that counts, reduces or joins has cheaper readers."
   [{:keys [index] :as table} v]
-  (if index (get index v #{}) (into #{} (map first) (scan table '= v))))
+  (if index (entry-set (get index v)) (into #{} (map first) (scan table '= v))))
+
+(defn seek-rows
+  "A row [e v] for each entity carrying v, via the reverse index or a scan."
+  [{:keys [index] :as table} v]
+  (if index (entry-rows #(vector % v) (get index v)) (scan table '= v)))
+
+(defn seek-count
+  "How many entities carry v? Only for a table with a reverse index."
+  [table v]
+  (entry-count (get (:index table) v)))
+
+(defn- add-id [entry e]
+  ;; The second entity turns the bare ID into a set. Two conj calls leave
+  ;; the set at its exact size. A set literal is built with spare slots.
+  (cond
+    (nil? entry) e
+    (number? entry) (if (== entry e) entry (conj (conj #{} entry) e))
+    :else (conj entry e)))
+
+(defn- remove-id [entry e]
+  ;; Nil once no entity is left. A set of one goes back to its bare ID.
+  (if (number? entry)
+    (when-not (== entry e) entry)
+    (let [left (disj entry e)]
+      (if (== 1 (count left)) (first left) left))))
 
 (defn- amend-index [index [e v] w]
-  (if (pos? w)
-    (update index v (fnil conj #{}) e)
-    (let [left (disj (get index v) e)]
-      (if (empty? left) (dissoc index v) (assoc index v left)))))
+  (let [entry (get index v)
+        after (if (pos? w) (add-id entry e) (remove-id entry e))]
+    (if (nil? after) (dissoc index v) (assoc index v after))))
+
+(defn- index-rows
+  "The reverse index of a table's first rows, a private array of pairs. A
+   new value is added persistently, which sizes every node of the map
+   exactly. A value that repeats keeps its entry in a private box, so later
+   rows grow its set without copying a path of the map. Each box gives way
+   to its set at the end. A transient map would also save the copies, and
+   would leave spare slots beside every new key for as long as the index
+   lives."
+  [index rows]
+  (let [boxes (array)
+        n (alength rows)]
+    (loop [i 0 m index]
+      (if (< i n)
+        (let [row (aget rows i)
+              e (nth row 0)
+              v (nth row 1)
+              entry (get m v)]
+          (recur (inc i)
+                 (cond
+                   (nil? entry) (assoc m v e)
+                   (array? entry) (do (aset entry 1 (add-id (aget entry 1) e)) m)
+                   :else (let [box (array v (add-id entry e))]
+                           (.push boxes box)
+                           (assoc m v box)))))
+        (areduce boxes j out m
+                 (let [box (aget boxes j)]
+                   (assoc out (aget box 0) (aget box 1))))))))
 
 (defn load-table
   "Pack distinct additions to an empty table from a private array of pairs."
   [table rows]
   (let [t (pack table rows)]
     (if-some [index (:index t)]
-      (assoc t :index (reduce #(amend-index %1 %2 1) index rows))
+      (assoc t :index (index-rows index rows))
       t)))
 
 (defn- changed-copy [xs i v]
@@ -756,8 +866,8 @@
               (let [base (.-base next-block)]
                 (-> t
                     (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
-                    (update :rows + w)
-                    (update :bytes + (- (block-bytes next-block) (block-bytes b))))))))))))
+                    (update :rows plus w)
+                    (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))))
 
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
@@ -769,10 +879,13 @@
       (fn [m [e :as pair] w]
         (let [k (or (when first-key (first (floor-entry blocks e))) first-key)
               group (get m k)
-              bucket (or group #js [(array) 0])]
+              bucket (or group #js [(array) 0 nil])]
           (if (pos? w)
             (.push (aget bucket 0) pair)
-            (aset bucket 1 (inc (aget bucket 1))))
+            ;; Keep the IDs that lose a row, so that the rewrite of this
+            ;; block probes delta for those entities alone.
+            (do (aset bucket 1 (inc (aget bucket 1)))
+                (.add (or (aget bucket 2) (aset bucket 2 (js/Set.))) e)))
           (if group m (assoc! m k bucket))))
       (transient {}) delta))))
 
@@ -782,15 +895,19 @@
       (let [^Block b (block token)]
         (if-let [patched (replacement b additions (aget bucket 1) delta)]
           (assoc-in t [:blocks k] (seal patched))
-          (do
+          ;; Additions are absent facts, so a row can only match a removal.
+          ;; Only a row of an entity that loses one is looked up in delta,
+          ;; and a block with no removal keeps every row.
+          (let [losing (aget bucket 2)]
             ;; Only the transaction-local additions array is mutable.
             (dotimes [i (length b)]
               (let [pair (row-at b i)]
-                (when-not (contains? delta pair) (.push additions pair))))
+                (when-not (and losing (.has losing (nth pair 0)) (contains? delta pair))
+                  (.push additions pair))))
             (pack (-> t
                       (update :blocks dissoc k)
-                      (update :rows - (length b))
-                      (update :bytes - (block-bytes b)))
+                      (update :rows plus (- (length b)))
+                      (update :bytes plus (- (block-bytes b))))
                   additions))))
       (pack t additions))))
 

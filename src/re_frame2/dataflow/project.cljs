@@ -12,12 +12,14 @@
                          (operations (first %)) (known? (second %)))]
     (when-not (seq terms)
       (throw (ex-info "Expected at least one :find term" {})))
-    (doseq [t terms]
-      (when-not (or (known? t) (aggregate? t))
-        (throw (ex-info "Invalid :find term or unbound variable" {:term t}))))
-    (doseq [v with-vars]
-      (when-not (known? v)
-        (throw (ex-info "Unbound variable in :with" {:variable v}))))
+    (run! (fn [t]
+            (when-not (or (known? t) (aggregate? t))
+              (throw (ex-info "Invalid :find term or unbound variable" {:term t}))))
+          terms)
+    (run! (fn [v]
+            (when-not (known? v)
+              (throw (ex-info "Unbound variable in :with" {:variable v}))))
+          with-vars)
     (let [aggs (filter seq? terms)
           keys (into [] (comp (filter symbol?) (distinct)) terms)
           sums (into #{} (keep (fn [[op v]] (when (#{'sum 'avg} op) v))) aggs)
@@ -32,7 +34,7 @@
        :basis (when (seq aggs) (into [] (distinct) (concat keys (map second aggs) with-vars)))
        :support {} :groups {} :result #{}})))
 
-(defn- finite [x]
+(defn finite [x]
   (when-not (js/Number.isFinite x)
     (throw (ex-info "Expected a finite aggregate number" {:value x})))
   x)
@@ -57,7 +59,7 @@
         signed (js/BigInt (if (neg? x) (- significand) significand))]
     (bit-shift-left signed (js/BigInt (max 0 (dec exponent))))))
 
-(defn- add-number [total x]
+(defn add-number [total x]
   (if (and (number? total) (js/Number.isSafeInteger x)
            (js/Number.isSafeInteger (+ total x)))
     (+ total x)
@@ -68,7 +70,7 @@
         i
         (Exact. n)))))
 
-(defn- rounded [total divisor]
+(defn rounded [total divisor]
   (if (number? total)
     (/ total divisor)
     ;; Divide the exact total before rounding. Choose a spacing that keeps
@@ -102,9 +104,9 @@
   (if basis
     (let [rows (into #{} (map #(binding/retain % basis)) bindings)]
       (into #{} (map (fn [[k group]]
-                       (mapv #(if (symbol? %) (get k %) (batch-value group %)) terms)))
+                       (binding/pick #(if (symbol? %) (get k %) (batch-value group %)) terms)))
             (group-by #(binding/retain % keys) rows)))
-    (into #{} (map #(mapv % terms)) bindings)))
+    (into #{} (map #(binding/pick % terms)) bindings)))
 
 (defn- checked-add [previous weight]
   (let [n (+ previous weight)]
@@ -122,7 +124,7 @@
   [{:keys [terms basis support]} changes]
   (let [projected (reduce-kv
                    (fn [m b w]
-                     (add-weight m (if basis (binding/retain b basis) (mapv b terms)) w))
+                     (add-weight m (if basis (binding/retain b basis) (binding/pick b terms)) w))
                    {} changes)]
     (reduce-kv
      (fn [[counts delta] row w]
@@ -161,7 +163,7 @@
                         max (ffirst (rseq (get-in group [:freq v])))
                         sum (rounded (get group v) 1)
                         avg (rounded (get group v) (:n group))))))]
-      (assoc group :tuple (mapv value terms)))))
+      (assoc group :tuple (binding/pick value terms)))))
 
 (defn- aggregate [{:keys [keys terms sums indexes groups]} delta]
   ;; Publish each touched group once, after cancellations. A temporary

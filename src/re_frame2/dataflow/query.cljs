@@ -2,6 +2,7 @@
   "Compile a finite, data-only Datalog subset. Both evaluators share the
    language and row matcher. Batch evaluation never uses incremental state."
   (:require [clojure.string :as str]
+            [re-frame2.dataflow.binding :as binding]
             [re-frame2.dataflow.comparison :as cmp]
             [re-frame2.dataflow.facts :as facts]
             [re-frame2.dataflow.histogram :as histogram]
@@ -30,7 +31,8 @@
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
     [nil {}] query)))
 
-(def ^:private arithmetic {'+ + '- - '* * '/ /})
+(def ^:private arithmetic
+  {'+ (fn [a b] (+ a b)) '- (fn [a b] (- a b)) '* (fn [a b] (* a b)) '/ (fn [a b] (/ a b))})
 
 (defn- expression [bound [expr output :as clause]]
   (let [[op x y] expr
@@ -60,7 +62,7 @@
                       (fail "Non-finite arithmetic result" expr))
                     (assoc binding output value)))))})))
 
-(defn- pattern [db bound clause negative?]
+(defn- pattern [db params bound clause negative?]
   (when-not (vector? clause) (fail "Expected a fact pattern" clause))
   (let [[e a v] clause
         from-view? (seq? e)
@@ -85,22 +87,24 @@
                  (not (contains? (:tables db) source)) :arranged
                  (= cols [0]) :entity
                  (get-in db [:schema source :index?]) :reverse
-                 (and (empty? bound) (not (variable? (second terms)))) :literal
+                 ;; Until a clause binds a variable only the seed can arrive, so
+                 ;; a constant is scanned once. An input keeps its shared index.
+                 (and (= bound params) (not (variable? (second terms)))) :literal
                  :else :arranged)]
     (when (or (some nil? terms) (and negative? (not (every? bound vars))))
       (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
     {:kind :pattern :source source :terms terms :cols cols
      :negative? negative? :access access :next-bound (into bound vars)
-     :left-key (fn [binding] (mapv #(resolve-term binding %) key-terms))
-     :right-key (fn [row] (mapv row cols))}))
+     :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
+     :right-key (fn [row] (binding/pick row cols))}))
 
-(defn- compile-clause [db bound clause]
+(defn- compile-clause [db params bound clause]
   (cond
     (and (seq? clause) (= 'not (first clause)) (= 2 (count clause)))
-    (pattern db bound (second clause) true)
+    (pattern db params bound (second clause) true)
     (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
     (expression bound clause)
-    :else (pattern db bound clause false)))
+    :else (pattern db params bound clause false)))
 
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
@@ -160,9 +164,10 @@
                    (every? variable? params) (= (count inputs) (count params) (count (set params)))
                    (not-any? nil? inputs))
       (fail "Expected :find, :where and matching scalar :in arguments" query))
-    (let [steps (reduce (fn [steps clause]
-                          (let [bound (or (:next-bound (peek steps)) (set params))]
-                            (conj steps (compile-clause db bound clause))))
+    (let [given (set params)
+          steps (reduce (fn [steps clause]
+                          (let [bound (or (:next-bound (peek steps)) given)]
+                            (conj steps (compile-clause db given bound clause))))
                         [] where)
           seed (zipmap params inputs)
           {:keys [source access terms negative?]} (first steps)
@@ -196,9 +201,18 @@
 
 (defn- alter-index [index k row w]
   (if (pos? w)
-    (update index k (fnil conj #{}) row)
+    (assoc index k (conj (get index k #{}) row))
     (let [remaining (disj (get index k) row)]
       (if (seq remaining) (assoc index k remaining) (dissoc index k)))))
+
+(defn- index-rows [right-key rows]
+  ;; Only the map is transient. A transient bucket would keep its spare
+  ;; slots for as long as a view retains the index.
+  (persistent!
+   (reduce (fn [m row]
+             (let [k (right-key row)]
+               (assoc! m k (conj (get m k #{}) row))))
+           (transient {}) rows)))
 
 (defn arrange
   "Build each required lookup once. Attributes already sorted by E or
@@ -208,8 +222,7 @@
    (reduce (fn [d {:keys [access source cols right-key]}]
              (if (and (= access :arranged) (not (get-in d [:arrangements source cols])))
                (let [index (or (when reuse (reuse source cols))
-                               (reduce #(alter-index %1 (right-key %2) %2 1)
-                                       {} (rows d source)))]
+                               (index-rows right-key (rows d source)))]
                  (assoc-in d [:arrangements source cols] index))
                d))
            db steps)))
@@ -223,7 +236,7 @@
                 (fn [m cols index]
                   (assoc m cols
                          (or (when reuse (reuse source cols))
-                             (reduce-kv #(alter-index %1 (mapv %2 cols) %2 %3) index delta))))
+                             (reduce-kv #(alter-index %1 (binding/pick %2 cols) %2 %3) index delta))))
                 {} indexes))
      db)))
 
@@ -235,7 +248,7 @@
               (storage/scan t (first scan-filter) (second scan-filter))
               (rows db source))
       :entity (when (number? x) (map #(vector x %) (storage/lookup t x)))
-      :reverse (map #(vector % x) (storage/seek-value t x))
+      :reverse (storage/seek-rows t x)
       :literal (storage/scan t '= x)
       :arranged (get-in db [:arrangements source cols key])
       :exact (when (if t
@@ -374,19 +387,19 @@
         (count-result terms
                       (loop [i 0 n 0]
                         (if (== i (alength ids)) n
-                            (recur (inc i) (+ n (count (get index (aget ids i))))))))))))
+                            (recur (inc i) (+ n (storage/entry-count (get index (aget ids i))))))))))))
 
 (defn- project-members [db scans terms count?]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
   (let [[a op k] (first scans)
         index (when (and (= 1 (count scans)) (= '= op)) (get-in db [:tables a :index]))
-        hits (when index (get index k #{}))
-        total (when count? (if index (count hits) (count-members db scans)))
-        ids (when (nil? total) (or hits (matching-ids db scans)))]
+        entry (when index (get index k))
+        total (when count? (if index (storage/entry-count entry) (count-members db scans)))
+        ids (when (and (nil? index) (nil? total)) (matching-ids db scans))]
     (cond
       count? (count-result terms (or total (alength ids)))
-      index (persistent! (reduce (fn [out e] (conj! out [e])) (transient #{}) ids))
+      index (persistent! (storage/reduce-entry (fn [out e] (conj! out [e])) (transient #{}) entry))
       :else (loop [i 0 out (transient #{})]
               (if (== i (alength ids))
                 (persistent! out)
@@ -435,16 +448,65 @@
                                        read))) more))
         slots (into {entity 0} (map-indexed (fn [i [_ _ _ v]] [v (inc i)]) columns))
         positions (mapv #(or (get slots %) (dec (.push values (seed %)))) terms)
+        slot #(aget values %)
         emit (fn [out e v]
                (aset values 0 e)
                (aset values 1 v)
                (loop [i 0]
                  (if (== i (alength readers))
-                   (conj! out (mapv #(aget values %) positions))
+                   (conj! out (binding/pick slot positions))
                    (if-some [x ((aget readers i) e)]
                      (do (aset values (+ 2 i) x) (recur (inc i)))
                      out))))]
     (persistent! (storage/reduce-matches table op k emit (transient #{})))))
+
+(defn- fold-column
+  "Aggregate one numeric column without building a binding. With E and V in
+   the basis, each stored pair is one basis row. Without E the basis rows are
+   the distinct values, and only min and max ignore how often a value repeats."
+  [db entity scans tail {:keys [terms basis sums]}]
+  (let [{:keys [source access] [e v] :terms} (first tail)
+        table (get-in db [:tables source])
+        pairs? (some #{e} basis)
+        fits? (fn [term]
+                (and (seq? term)
+                     (case (first term)
+                       (min max) (= v (second term))
+                       (sum avg) (and pairs? (= v (second term)))
+                       count pairs?
+                       false)))]
+    (when (and (= 1 (count tail)) (#{:int :long :double} (:type table))
+               (every? fits? terms) (some #{v} basis) (not= e v)
+               ;; Either access path means this step is the first to bind V,
+               ;; so the pattern is not negated and V is no input. The
+               ;; reader below returns one value for each selected ID.
+               (if scans
+                 (and (= e entity) (= access :entity)
+                      (not (get-in db [:schema source :many?])))
+                 (= access :scan)))
+      (let [sum? (seq sums)
+            acc #js [0 0 js/Infinity (- js/Infinity)]
+            step (fn [acc _ x]
+                   (project/finite x)
+                   (aset acc 0 (inc (aget acc 0)))
+                   (when sum? (aset acc 1 (project/add-number (aget acc 1) x)))
+                   (aset acc 2 (min (aget acc 2) x))
+                   (aset acc 3 (max (aget acc 3) x))
+                   acc)]
+        (if scans
+          (let [ids (matching-ids db scans)
+                read (storage/column-reader table)]
+            (dotimes [i (alength ids)]
+              (when-some [x (read (aget ids i))] (step acc nil x))))
+          (storage/reduce-matches table nil nil step acc))
+        (let [[n total low high] acc]
+          (if (zero? n)
+            #{}
+            #{(mapv (fn [[op]]
+                      (case op
+                        count n min low max high
+                        (project/rounded total (if (= 'sum op) 1 n))))
+                    terms)}))))))
 
 (defn- scan-batch [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
@@ -453,9 +515,11 @@
         columns (when (and (nil? (:basis projection)) (seq tail))
                   (projection-columns db steps seed))
         buckets (when (and scans (= 1 (count tail)) (:basis projection))
-                  (disjoint-count db entity scans tail projection))]
+                  (disjoint-count db entity scans tail projection))
+        folded (fold-column db entity scans tail projection)]
     (cond
       buckets buckets
+      folded folded
       group
       (let [all (into (or scans []) (:scans group))
             table (get-in db [:tables (:source group)])

@@ -39,20 +39,28 @@
    arrangements arrangements))
 
 (defn release! [db arrangements]
-  (doseq [[source by-key] arrangements
-          [cols _] by-key
-          :when (nil? (get-in db [:arrangements source cols]))]
-    (let [value (relation db source)
-          bucket (.get indexes value)
-          path [source cols]]
-      (when (zero? (vswap! (:readers (get bucket path)) dec))
-        (if (= 1 (count bucket))
-          (.delete indexes value)
-          (.set indexes value (dissoc bucket path)))))))
+  (reduce-kv
+   (fn [_ source by-key]
+     (reduce-kv
+      (fn [_ cols _]
+        (when (nil? (get-in db [:arrangements source cols]))
+          (let [value (relation db source)
+                bucket (.get indexes value)
+                path [source cols]]
+            (when (zero? (vswap! (:readers (get bucket path)) dec))
+              (if (= 1 (count bucket))
+                (.delete indexes value)
+                (.set indexes value (dissoc bucket path)))))))
+      nil by-key))
+   nil arrangements))
 
 (defn describe [db arrangements]
-  (vec (for [[source by-key] arrangements
-             [cols index] by-key]
-         (if (get-in db [:arrangements source cols])
-           {:owner :database :keys (count index)}
-           {:owner :live :keys (count index) :readers @(:readers (entry db source cols))}))))
+  (reduce-kv
+   (fn [out source by-key]
+     (reduce-kv
+      (fn [out cols index]
+        (conj out (if (get-in db [:arrangements source cols])
+                    {:owner :database :keys (count index)}
+                    {:owner :live :keys (count index) :readers @(:readers (entry db source cols))})))
+      out by-key))
+   [] arrangements))

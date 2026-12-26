@@ -68,14 +68,14 @@
         (and (= op :db/add) (= :ref (:type spec)))
         (update-in [:inbound v] (fnil conj #{}) [e a])))))
 
-(defn- entity-map [db pending row add]
+(defn- entity-map [spec-of pending row add]
   (let [e (:db/id row)]
     (check-id e)
     (reduce-kv
      (fn [acc a value]
        (cond
          (= :db/id a) acc
-         (:many? (check-base db a))
+         (:many? (spec-of a))
          (do
            (when-not (or (vector? value) (set? value) (list? value))
              (throw (ex-info "Many-valued map entries require a collection" {:attribute a})))
@@ -92,15 +92,15 @@
         with-incoming (reduce-kv
                        (fn [p a spec]
                          (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
-                           (reduce #(edit db %1 :db/retract %2 a e)
-                                   p (storage/seek-value (table db a) e))
+                           (storage/reduce-matches
+                            (table db a) '= e (fn [p id _] (edit db p :db/retract id a e)) p)
                            p)) initial (:schema db))]
     (reduce (fn [p [id a]] (edit db p :db/retract id a e))
             with-incoming (get-in pending [:inbound e]))))
 
 (defn- apply-op [db pending form]
   (cond
-    (map? form) (entity-map db pending form #(edit db %1 :db/add %2 %3 %4))
+    (map? form) (entity-map #(check-base db %) pending form #(edit db %1 :db/add %2 %3 %4))
     (vector? form)
     (let [[op e a v] form]
       (cond
@@ -112,7 +112,7 @@
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
 
 (defn- check-unique [spec a t v]
-  (when (and (:unique? spec) (> (count (storage/seek-value t v)) 1))
+  (when (and (:unique? spec) (> (storage/seek-count t v) 1))
     (throw (ex-info "Unique value already in use" {:attribute a :value v}))))
 
 (defn- addition? [form]
@@ -130,7 +130,7 @@
               (fn [v e]
                 (directory/extend-page! directory e empty-fields extended a)
                 (if (:many? spec)
-                  (doseq [x v] (.push rows [e x]))
+                  (run! #(.push rows [e %]) v)
                   (.push rows [e v]))))
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
@@ -156,8 +156,18 @@
   "Allocate only for attributes that occur in this batch. All scratch maps
    are private to this call."
   [db tx needed?]
-  (let [add (fn [columns e a v]
-              (let [spec (check-base db a)
+  (let [specs (js/Map.)
+        ;; Check each attribute once per batch. Only a keyword is remembered,
+        ;; so any other key fails in check-base as before.
+        spec-of (fn [a]
+                  (if (keyword? a)
+                    (or (.get specs (.-fqn ^Keyword a))
+                        (let [spec (check-base db a)]
+                          (.set specs (.-fqn ^Keyword a) spec)
+                          spec))
+                    (check-base db a)))
+        add (fn [columns e a v]
+              (let [spec (spec-of a)
                     existing (get columns a)
                     cells (or existing (js/Map.))]
                 (check-value spec a v)
@@ -167,13 +177,13 @@
                 (if existing columns (assoc columns a cells))))
         staged (reduce (fn [cols form]
                          (if (map? form)
-                           (entity-map db cols form add)
+                           (entity-map spec-of cols form add)
                            (let [[_ e a v] form] (check-id e) (add cols e a v))))
                        {} tx)]
     (if (empty? staged)
       [db {}]
       (let [directory (js/Map.)
-            [loaded changes] (reduce-kv (partial load-column directory needed?) [db {}] staged)
+            [loaded changes] (reduce-kv #(load-column directory needed? %1 %2 %3) [db {}] staged)
             by-id (directory/finish directory)]
         [(assoc loaded :directory by-id :field-sets (field-sets by-id)) changes]))))
 
@@ -188,7 +198,7 @@
 (defn transaction [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (let [cells (:cells (reduce (partial apply-op db) {:cells {}} tx))]
+  (let [cells (:cells (reduce #(apply-op db %1 %2) {:cells {}} tx))]
     (reduce-kv
      (fn [d e fields]
        (reduce-kv
@@ -230,7 +240,7 @@
 
 (defn remove-field [db a ids]
   (let [edits (js/Map.)]
-    (doseq [e ids] (.set edits e (disj (get (:directory db) e) a)))
+    (run! #(.set edits % (disj (get (:directory db) %) a)) ids)
     (install-fields db edits)))
 
 (defn- stage-column [edits db a changes]
@@ -239,9 +249,11 @@
     (let [spec (get-in db [:schema a])
           derived? (contains? (:derived db) a)
           _ (when derived?
-              (doseq [[[e v] w] changes :when (pos? w)]
-                (check-id e)
-                (check-value spec a v)))
+              (reduce-kv (fn [_ [e v] w]
+                           (when (pos? w)
+                             (check-id e)
+                             (check-value spec a v)))
+                         nil changes))
           t (storage/apply-delta (table db a) changes)
           many? (:many? spec)
           dir (:directory db)
@@ -267,7 +279,7 @@
    in dependency order so downstream readers see a complete snapshot."
   ([db delta]
    (let [edits (js/Map.)]
-     (install-fields (reduce-kv (partial stage-column edits) db delta) edits)))
+     (install-fields (reduce-kv #(stage-column edits %1 %2 %3) db delta) edits)))
   ([db a changes]
    (let [edits (js/Map.)]
      (install-fields (stage-column edits db a changes) edits))))
@@ -293,25 +305,48 @@
              m))))
      (when present {:db/id e}) (if all? present attrs))))
 
+(defn- pulled
+  "Build one pull-many row at its final size, or nil for an unknown entity."
+  [dir known e fields cols i]
+  (let [nf (alength fields)
+        found (loop [f 0 c 0]
+                (if (== f nf) c
+                    (recur (inc f) (if (nil? (aget cols f i)) c (inc c)))))]
+    ;; A value proves the entity exists. Only an empty row needs the
+    ;; directory, unless a scattered request has already read it.
+    (when (or (pos? found) (if known (aget known i) (contains? dir e)))
+      (let [kvs (js/Array. (* 2 (inc found)))]
+        (aset kvs 0 :db/id)
+        (aset kvs 1 e)
+        (loop [f 0 j 2]
+          (when (< f nf)
+            (let [v (aget cols f i)]
+              (recur (inc f)
+                     (if (nil? v) j
+                         (do (aset kvs j (aget fields f))
+                             (aset kvs (inc j) v)
+                             (+ j 2)))))))
+        ;; The same map types as assoc. A wide row needs a hash map.
+        (if (< found (.-HASHMAP-THRESHOLD PersistentArrayMap))
+          (PersistentArrayMap. nil (inc found) kvs nil)
+          (.fromArray PersistentHashMap kvs true))))))
+
 (defn pull-many [db attrs ids]
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [all? (= attrs '[*])
-        fields (when-not all? (disj (set attrs) :db/id))
+        fields (when-not all? (to-array (disj (set attrs) :db/id)))
         ids (to-array ids)
         n (alength ids)]
-    (doseq [a fields] (table db a))
+    (run! #(table db %) fields)
     (cond
       (zero? n) []
       all? (mapv #(pull db attrs %) ids)
       :else
-      (let [rows (js/Array. n)
-            dir (:directory db)
-            ordered? (loop [i 0 prev 0 ordered? true]
+      (let [ordered? (loop [i 0 prev 0 ordered? true]
                        (if (== i n) ordered?
                            (let [e (aget ids i)]
                              (check-id e)
-                             (aset rows i (when (contains? dir e) {:db/id e}))
                              (recur (inc i) e (and ordered? (<= prev e))))))
             ;; Avoid sorting a small scattered request or walking thousands
             ;; of intervening blocks for distant, already ordered IDs.
@@ -320,15 +355,24 @@
             order (when-not (or ordered? points?)
                     (let [order (js/Uint32Array. n)]
                       (dotimes [i n] (aset order i i))
-                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))]
-        (doseq [a fields]
-          (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])]
-            (if points?
-              (dotimes [i n]
-                (when-let [row (aget rows i)]
-                  (let [e (aget ids i)
-                        v (if many? (storage/lookup t e) (storage/lookup-one t e))]
-                    (when (if many? (seq v) (some? v))
-                      (aset rows i (assoc row a v))))))
-              (storage/gather! t a many? ids order rows))))
+                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
+            dir (:directory db)
+            ;; An unknown entity in a scattered request costs no lookups.
+            known (when points? (.map ids #(contains? dir %)))
+            ;; One array of values per attribute, in request order. A hole
+            ;; reads as nil. Rows are built once all their values are known.
+            cols (.map fields
+                       (fn [a]
+                         (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])
+                               col (js/Array. n)]
+                           (if points?
+                             (dotimes [i n]
+                               (when (aget known i)
+                                 (let [e (aget ids i)
+                                       v (if many? (storage/lookup t e) (storage/lookup-one t e))]
+                                   (when (if many? (seq v) (some? v)) (aset col i v)))))
+                             (storage/gather! t many? ids order col))
+                           col)))
+            rows (js/Array. n)]
+        (dotimes [i n] (aset rows i (pulled dir known (aget ids i) fields cols i)))
         (vec rows)))))

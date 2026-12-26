@@ -84,8 +84,8 @@
   "Apply {[source target] +/-1} and return [new-state reachability-delta stats].
   All paths are evaluated against the final graph for this transaction."
   [{:keys [edges up down] :as state} delta]
-  (let [[out work] (reduce-kv (partial schedule up) [edges {}] delta)
-        [targets origins changes] (reduce-kv (partial refresh out)
+  (let [[out work] (reduce-kv #(schedule up %1 %2 %3) [edges {}] delta)
+        [targets origins changes] (reduce-kv #(refresh out %1 %2 %3)
                                             [down up (transient {})] work)]
     [(if (empty? work) state {:edges out :down targets :up origins})
      (persistent! changes)

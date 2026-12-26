@@ -97,6 +97,94 @@
     (is (= #{[1]} (d/q '[:find ?e :where [?e :name "Ada"]] a)))
     (is (= #{[1]} (d/q '[:find ?e :where [?e :tags :design]] a)))))
 
+;; d/q may keep the plan of a query object. Each test below runs one object
+;; where a plan kept from the previous call would answer wrongly or not fail.
+
+(deftest a-reused-query-follows-the-schema
+  (let [a (db)
+        build #(d/db-with (d/empty-db %1) %2)
+        indexed (build (assoc-in schema [:tags :index?] true) staff)
+        text (build (assoc schema :salary {:type :string}) (map #(update % :salary str) staff))
+        without (build (dissoc schema :salary) (map #(dissoc % :salary) staff))
+        east '[:find ?e :where [?b :name "Ada"] [?e :tags :east]]
+        paid '[:find ?e :where [?e :salary ?s] [(>= ?s 100)]]]
+    ;; A reverse lookup in one database is a scan in the other.
+    (doseq [x [indexed a indexed (d/db-with a [[:db/add 3 :tags :east]])]]
+      (is (= (d/q (vec (seq east)) x) (d/q east x))))
+    (is (= #{[1] [2]} (d/q east a)))
+    (doseq [x [a text a without a]]
+      (if (identical? x a)
+        (is (= #{[2] [3]} (d/q paid x)))
+        (is (fails? #(d/q paid x)))))))
+
+(deftest a-reused-query-follows-derived-attributes-and-views
+  (let [a (db)
+        named '[:find ?e :where [?e :boss-name "Ada"]]
+        pairs '[:find ?e ?n :where [(:view :boss-name) ?e ?n]]
+        boss-name '[:find ?e ?n :where [?e :boss ?b] [?b :name ?n]]
+        b (d/derive a :boss-name {:type :string} boss-name)
+        c (d/db-with b [{:db/id 3 :boss 1}])
+        dropped (d/drop-view c :boss-name)
+        again (d/derive dropped :boss-name {:type :string :index? true} boss-name)
+        reads '[:find ?x :where [(:view :v) ?x]]
+        one (d/materialise a :v '[:find ?e :where [?e :boss _]])
+        two (d/materialise a :v '[:find ?e ?b :where [?e :boss ?b]])]
+    ;; Thrown at the first compile, then answered, then thrown again.
+    (is (fails? #(d/q named a)))
+    (is (= #{[2]} (d/q named b)))
+    (is (= #{[2] [3]} (d/q named c) (d/q named again)))
+    (is (fails? #(d/q named dropped)))
+    (is (= #{[2]} (d/q named b)))
+    (is (= #{[2 "Ada"] [3 "Grace"]} (d/q pairs b)))
+    (is (fails? #(d/q pairs dropped)))
+    (is (= #{[2 "Ada"] [3 "Ada"]} (d/q pairs c) (d/q pairs again)))
+    ;; Registering or replacing a plain view leaves the schema untouched.
+    (is (identical? (:schema one) (:schema two)))
+    (is (= #{[2] [3]} (d/q reads one)))
+    (is (fails? #(d/q reads two)))
+    (is (fails? #(d/q reads a)))
+    (is (= #{[2] [3]} (d/q reads one)))))
+
+(deftest a-reused-query-follows-its-inputs
+  (let [a (db)
+        floor '[:find ?e :in $ ?floor :where [?e :salary ?s] [(>= ?s ?floor)]]
+        prefix '[:find ?e :in $ ?part :where [?e :name ?n] [(starts-with? ?n ?part)]]
+        notes (d/db-with (d/empty-db {:note {:type :any}}) [{:db/id 1 :note [1 2]}])
+        noted '[:find ?e :in $ ?v :where [?e :note ?v]]
+        computed [:find '?e :where ['?e :salary '?s] [(cons '>= '(?s 100))]]]
+    (is (fails? #(d/q floor a)))
+    (is (= #{[2] [3]} (d/q floor a 100)))
+    (is (= #{[3]} (d/q floor a 120)))
+    (is (= #{[2] [3]} (d/q floor a 100) (d/q floor a 100)))
+    (is (fails? #(d/q floor a 100 100)))
+    (is (fails? #(d/q floor a)))
+    (is (fails? #(d/q floor a "100")))
+    (is (= #{[1]} (d/q prefix a "A") (d/q prefix a "A")))
+    (is (fails? #(d/q prefix a 65)))
+    (is (= #{[2]} (d/q prefix a "G")))
+    ;; Equal collections are not interchangeable inputs.
+    (is (= #{[1]} (d/q noted notes [1 2]) (d/q noted notes '(1 2))))
+    (is (fails? #(d/q noted notes (map inc [0 1]))))
+    (is (fails? #(d/q noted notes (array 1 2))))
+    (is (= #{[2] [3]} (d/q computed a) (d/q computed a)))))
+
+(deftest tuples-are-ordinary-vectors
+  ;; Scan, join, value-count and grouped results, fresh and maintained.
+  (let [a (db)]
+    (doseq [query '[[:find ?e ?n :where [?e :salary ?v] [(>= ?v 100)] [?e :name ?n]]
+                    [:find ?n ?v :where [?e :name ?n] [?e :boss ?b] [?b :salary ?v]]
+                    [:find ?tag (count ?e) :where [?e :tags ?tag]]
+                    [:find ?b (count ?e) (sum ?v) :where [?e :boss ?b] [?e :salary ?v]]]
+            rows [(d/q query a) (d/view (d/materialise a :rows query) :rows)]]
+      (is (seq rows))
+      (doseq [tuple rows
+              :let [copy (into [] tuple)]]
+        (is (vector? tuple))
+        (is (= copy tuple))
+        (is (= (hash copy) (hash tuple)))
+        (is (= (conj copy :x) (conj tuple :x)))
+        (is (= (assoc copy 0 :x) (assoc tuple 0 :x)))))))
+
 (deftest derived-recursion-and-dependents
   (let [a (-> (db)
               (d/closure :above :boss)
@@ -129,6 +217,44 @@
     (is (= :arranged (get-in (d/explain b :edges) [:steps 1 :access])))
     (is (= 1 (count (get-in b [:arrangements :tags]))))
     (is (= {} (:work (d/with a [[:db/add 1 :active true]]))))))
+
+(deftest arrangements-group-rows-by-key
+  (let [edges '[:find ?e ?f :where [?e :tags ?tag] [?f :tags ?tag]]
+        index #(get-in % [:arrangements :tags [1]])
+        grouped #(reduce (fn [m [_ v :as row]] (update m [v] (fnil conj #{}) row))
+                         {} (d/datoms % :tags))
+        a (d/materialise (db) :edges edges)
+        b (d/db-with a [[:db/retract 1 :tags :east] [:db/add 1 :tags :north]
+                        [:db/retract 3 :tags]])
+        rebuilt (d/materialise (d/drop-view b :edges) :edges edges)
+        bare (d/db-with b [[:db/retract 1 :tags] [:db/retract 2 :tags]])]
+    (is (= (grouped a) (index a)))
+    (is (= (grouped b) (index b) (index rebuilt)))
+    (is (= (hash (index b)) (hash (index rebuilt))))
+    (is (nil? (index (d/drop-view b :edges))))
+    (is (= {} (index bare) (index (d/materialise (d/drop-view bare :edges) :edges edges))))))
+
+(deftest constant-before-any-binding-scans-once
+  (let [paths (fn [query & inputs]
+                (let [probe (apply d/materialise (db) :probe query inputs)]
+                  (is (= (apply d/q query probe inputs) (d/view probe :probe)))
+                  (mapv :access (:steps (d/explain probe :probe)))))
+        query '[:find ?e :in $ ?who :where [?who :active true] [?e :tags :east]]
+        a (d/materialise (db) :east query 1)
+        b (d/db-with a [{:db/id 1 :active true}])
+        c (d/db-with b [[:db/retract 2 :tags :east] [:db/add 3 :tags :east]])
+        e (d/db-with c [{:db/id 1 :active false}])]
+    ;; Inputs are bound from the start, yet only the seed reaches these steps.
+    (is (= [:literal :entity nil]
+           (paths '[:find ?e :in $ ?floor
+                    :where [?e :tags :engineering] [?e :salary ?v] [(>= ?v ?floor)]] 110)))
+    (is (= [:exact :literal] (paths query 1)))
+    (is (empty? (:arrangements a)))
+    (is (= [#{} #{[1] [2]} #{[1] [3]} #{}] (mapv #(d/view % :east) [a b c e])))
+    (doseq [x [a b c e]] (is (= (d/q query x 1) (d/view x :east))))
+    ;; An input value, or a constant that many bindings reach, keeps an index.
+    (is (= [:arranged] (paths '[:find ?e :in $ ?tag :where [?e :tags ?tag]] :east)))
+    (is (= [:scan :arranged] (paths '[:find ?e ?f :where [?e :salary _] [?f :tags :east]])))))
 
 (deftest cancel-before-the-next-join
   (let [a (-> (db)

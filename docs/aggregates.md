@@ -228,6 +228,10 @@ the basis. `count`, `sum` and `avg` are not.
 ;; => #{[95000 120000]}
 ```
 
+A query with no group key that aggregates one numeric column, like the
+one above, is answered by
+[one pass over that column](execution.md#column-aggregates).
+
 `sum`, `avg`, `min` and `max` accept finite numbers only. `min` and
 `max` do not put strings or keywords in order.
 
