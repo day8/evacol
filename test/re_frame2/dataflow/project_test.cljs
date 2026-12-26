@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.set :as set]
             [re-frame2.dataflow :as d]
+            [re-frame2.dataflow.binding :as binding]
             [re-frame2.dataflow.project :as p]))
 
 (defn- plan [terms extra]
@@ -13,6 +14,10 @@
 (def ^:private a (row 1 :east 10 :red))
 (def ^:private b (row 2 :east 10 :blue))
 (def ^:private c (row 3 :east 25 :blue))
+
+(deftest retain-copies-only-to-drop
+  (is (identical? a (binding/retain a (quote [?tag ?x ?d ?e]))))
+  (is (= {(quote ?d) :east (quote ?e) 1} (binding/retain a (quote [?d ?e])))))
 
 (deftest support-is-distinct-from-membership
   (let [initial (plan '[?d ?x] [])

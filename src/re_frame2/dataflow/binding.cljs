@@ -1,9 +1,14 @@
 (ns re-frame2.dataflow.binding
   "Projection for bindings whose variables the query compiler has proven present.")
 
-(defn retain [binding vars]
-  ;; Every keyword is a legal payload, including :cljs.core/not-found.
-  (reduce (fn [out v] (assoc out v (get binding v))) {} vars))
+(defn retain
+  "Keep vars, which are distinct and all bound. Equal counts then leave
+   nothing to drop, and the binding itself is the answer."
+  [binding vars]
+  (if (== (count binding) (count vars))
+    binding
+    ;; Every keyword is a legal payload, including :cljs.core/not-found.
+    (reduce (fn [out v] (assoc out v (get binding v))) {} vars)))
 
 (defn pick
   "Like mapv over a short vector. Keys and tuples are retained by the
