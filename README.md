@@ -87,10 +87,7 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
-## re-frame2 is optional
-
-**EvaCol doesn't depend on re-frame2.** It is a database you can use
-on its own.
+## re-frame2
 
 With the optional
 [adapter](https://day8.github.io/evacol/re-frame2/#adapter),

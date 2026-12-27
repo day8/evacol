@@ -88,10 +88,7 @@ query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
 
-## re-frame2 is optional
-
-**EvaCol doesn't depend on re-frame2.** It is a database you can use
-on its own.
+## re-frame2
 
 With the optional [adapter](re-frame2.md#adapter), a Datalog query
 becomes a re-frame2 subscription that stays current as the facts
