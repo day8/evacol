@@ -43,11 +43,17 @@ It has one workhorse and two helpers.
 * **[EV per A](storage.md)** is the [<s>novel</s>](novel.md)
   workhorse. Each attribute has its own pair of columns, entity IDs and
   values, laid out for vectorised scans.
-* **[The entity directory](ea.md)** records which attributes each
-  entity has, so that `d/pull` can put an entity back together.
-* **[Reverse indexes](indexes.md)** go from an exact value to its
-  entities. They are optional, one attribute at a time, and you
-  probably won't need them.
+* **[The entity directory](ea.md)** is an `EA` index. It maps each
+  entity ID to the set of its attributes. A Datalog query never reads
+  it; `d/pull` does, to put an entity back together.
+* **[Reverse indexes](indexes.md)** are `VE per A`. They go from an
+  exact value to its entities. References and unique attributes get
+  one automatically, and for any other attribute you probably won't
+  need one.
+
+Three structures are listed, but EV per A does nearly all the work.
+`d/pull` adds the entity directory, and declaring a reverse index
+yourself is unusual.
 
 ## Scope and limits { #scope }
 
