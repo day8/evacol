@@ -18,9 +18,8 @@ Datalog views.
 
 ## What's interesting?
 
-* **Very fast queries.** Facts are stored in compact columns, which a
-  query scans quickly using JavaScript typed arrays and optional
-  WebAssembly SIMD.
+* **Very fast queries and bulk loads.** Both come from a
+  [<s>novel</s>](novel.md) columnar index structure.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](views.md) update as the underlying facts change.
@@ -30,19 +29,19 @@ Datalog views.
   ClojureScript. Adding Dataflow to our sample application costs just
   20.9 KiB of gzipped JavaScript, or 24.3 KiB with live queries.
 
-## Columnar EAV?
+## Columnar indexes?
 
-*Columnar* describes the implementation, which is hidden from you and
-is where the sizzling speed comes from. On the surface, Dataflow is an
-ordinary EAV datastore that you query with Datalog.
+Dataflow implements a variation on the traditional
+[covering indexes](about-indexes.md#covering-indexes)
+(EAV, AEV, AVE). Each of those is a sorted copy of every fact.
+Dataflow stores a fact once, in one workhorse index, and adds two
+helpers:
 
-Underneath, Dataflow keeps none of the usual
-[covering indexes](about-indexes.md#covering-indexes) (EAV, AEV, AVE).
-It has one workhorse and two helpers.
-
-* **[EV per A](storage.md)** is the [<s>novel</s>](novel.md)
-  workhorse. Each attribute has its own pair of columns, entity IDs and
-  values, laid out for vectorised scans.
+* **[EV per A](storage.md)** is the workhorse. Each attribute
+  (A) has its own EV table of two columns, entity IDs and values. The
+  table is stored as two parallel vectors, one per column, built on
+  JavaScript typed arrays for vectorised scans, with WebAssembly SIMD
+  as an option.
 * **[The entity directory](ea.md)** is an `EA` index. It maps each
   entity ID to the set of its attributes. A Datalog query never reads
   it; `d/pull` does, to put an entity back together.
@@ -52,8 +51,8 @@ It has one workhorse and two helpers.
   need one.
 
 Three structures are listed, but EV per A does nearly all the work.
-`d/pull` adds the entity directory, and declaring a reverse index
-yourself is unusual.
+The entity directory matters only when a whole entity is read or
+removed, and declaring a reverse index yourself is unusual.
 
 ## Scope and limits { #scope }
 
