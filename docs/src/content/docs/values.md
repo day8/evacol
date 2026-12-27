@@ -1,4 +1,7 @@
-# Database values: schema, transactions and saving
+---
+title: 'Database values: schema, transactions and saving'
+description: How a schema declares attributes, how a transaction returns a new database, and how to save and restore one.
+---
 
 A Dataflow **database** is an immutable value. No function changes one
 in place. A **transaction** takes a database and a batch of edits and
@@ -17,9 +20,9 @@ back into a database.
 `d/empty-db` returns a database that has a schema and no facts.
 `d/db-with` takes a database and a transaction and returns another
 database. Every function that reads, such as
-[`d/q`](queries.md#query-shape) and [`d/pull`](pull.md#pull), takes the
+[`d/q`](/re-frame2-dataflow/queries/#query-shape) and [`d/pull`](/re-frame2-dataflow/pull/#pull), takes the
 database to read as an argument. The library keeps no current database
-of its own and has [no connection object](datascript.md#no-connection).
+of its own and has [no connection object](/re-frame2-dataflow/datascript/#no-connection).
 The program holds the values it wants, for example in a var, an atom
 or re-frame2's app-db.
 
@@ -33,15 +36,15 @@ Three consequences follow.
   parent database give two independent databases.
 
 A new database is not a full copy. It shares with its parent every
-[block](blocks.md#updating) that the transaction did not touch. A
+[block](/re-frame2-dataflow/blocks/#updating) that the transaction did not touch. A
 database kept for undo keeps alive the blocks, index entries and view
 results that later transactions replaced, so a long history has a
 cost. That cost has been
-[measured](measurements.md#memory-for-undo).
+[measured](/re-frame2-dataflow/measurements/#memory-for-undo).
 
 A database holds its current facts and no record of how it came to
 hold them. Facts carry no
-[transaction IDs](about-indexes.md#what-does-the-t-in-eavt-mean).
+[transaction IDs](/re-frame2-dataflow/about-indexes/#what-does-the-t-in-eavt-mean).
 There is no log and no query “as of” an earlier time. The history of a
 program's data is the set of database values the program chooses to
 keep. What one transaction changed is available from the
@@ -77,7 +80,7 @@ gives Bob a raise and the other moves him to Sales.
 with the ID under `:db/id`. The three calls read the same entity from
 three databases. Neither branch contains the other's edit. `db` is as
 it was, so holding `db` is the undo. A database value also carries its
-[materialised views](views.md#materialise), so each branch has its own
+[materialised views](/re-frame2-dataflow/views/#materialise), so each branch has its own
 results.
 
 ## The schema declares every attribute { #schema }
@@ -90,7 +93,7 @@ an attribute missing from the schema throws.
 The schema is fixed when the database is created. No function adds an
 attribute to it or removes one afterwards. The only kind of attribute
 that can be added later is a
-[derived attribute](derive.md#derive), whose facts are computed by
+[derived attribute](/re-frame2-dataflow/derive/#derive), whose facts are computed by
 a view.
 
 `:type` is required. It names one of eight types, and a transaction
@@ -104,21 +107,21 @@ rejects a value that does not fit. `nil` fits none of them.
 | `:boolean` | `true` or `false`. |
 | `:string` | A string. |
 | `:keyword` | A keyword. |
-| `:ref` | An [entity ID](#entity-ids). The value is a [reference](eav.md#references) to another entity. |
+| `:ref` | An [entity ID](#entity-ids). The value is a [reference](/re-frame2-dataflow/eav/#references) to another entity. |
 | `:any` | An immutable value: a keyword, string, boolean, symbol, UUID or finite number, or a map, vector, list or set built from such values. |
 
 The type also decides how a block
-[encodes the values](blocks.md#v-encoding). `:any` rejects mutable
+[encodes the values](/re-frame2-dataflow/blocks/#v-encoding). `:any` rejects mutable
 JavaScript objects and ClojureScript records.
 
 A specification may also set four options.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `:many?` | `false` | With `true`, the attribute is [many-valued](eav.md#many-values): an entity may hold several values of it. [Replace or accumulate](#replace-or-accumulate) gives the rule. |
+| `:many?` | `false` | With `true`, the attribute is [many-valued](/re-frame2-dataflow/eav/#many-values): an entity may hold several values of it. [Replace or accumulate](#replace-or-accumulate) gives the rule. |
 | `:unique?` | `false` | With `true`, a value may belong to at most one entity. [Uniqueness](#uniqueness) gives the rule. |
-| `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
-| `:block-size` | `512` | The target number of rows in each [block](blocks.md#block-size) of the attribute's EV table. A positive integer. |
+| `:index?` | `false` | With `true`, the database keeps a [reverse index](/re-frame2-dataflow/indexes/#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
+| `:block-size` | `512` | The target number of rows in each [block](/re-frame2-dataflow/blocks/#block-size) of the attribute's EV table. A positive integer. |
 
 `d/empty-db` throws when the schema is not a map, when an attribute is
 not a keyword or is `:db/id`, when `:type` is missing or is not one of
@@ -174,7 +177,7 @@ identifies the fault, which `ex-data` returns.
 
 ## Entity IDs are supplied by the caller { #entity-ids }
 
-An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
+An [entity ID](/re-frame2-dataflow/eav/#eav) is an integer from 1 to 4,294,967,295, the
 range of an unsigned 32-bit integer. The caller chooses every ID.
 Dataflow allocates none, and a transaction has no temporary IDs and no
 way to name an entity by one of its values.
@@ -354,10 +357,10 @@ null, and asserting `nil` throws for every type. Zero, `false` and the
 empty string are ordinary values, and each is a stored fact like any
 other.
 
-Reads keep the two cases apart. A [pattern](eav.md#patterns) matches
+Reads keep the two cases apart. A [pattern](/re-frame2-dataflow/eav/#patterns) matches
 stored facts only, so an entity without the fact produces no row.
 `d/pull` leaves an absent attribute out of its map.
-[EV per A](storage.md#missing-and-repeated-values) shows the same rule
+[EV per A](/re-frame2-dataflow/storage/#missing-and-repeated-values) shows the same rule
 in the storage layout.
 
 For example, in `team` only Nora has an `:active` fact, and its value
@@ -398,7 +401,7 @@ Three rules follow.
 * **A transaction is atomic.** If any edit is invalid, the call throws
   and returns no database. The same holds when the uniqueness check
   fails or
-  [a view rejects the result](views.md#views-can-reject-a-transaction). No
+  [a view rejects the result](/re-frame2-dataflow/views/#views-can-reject-a-transaction). No
   database ever holds part of a transaction.
 
 The `replaced` transaction above retracts Bob's skills and then asserts
@@ -489,7 +492,7 @@ the report holds under `:db-after`.
 | `:work` | A map from view name to counts of the work done to bring that view up to date. |
 
 The values in `:changes` and `:view-changes` are
-[signed changes](differential.md#signed-changes). An attribute or a
+[signed changes](/re-frame2-dataflow/differential/#signed-changes). An attribute or a
 view with no net change has no entry, and a single value that was
 replaced appears as one removal and one addition.
 
@@ -498,16 +501,16 @@ that changed. For a view defined by a query the entry holds
 `:stage-deltas`, one count for each step of the query, and
 `:output-count`, the number of rows that entered or left the result.
 One replaced row counts twice.
-[How a view is maintained](differential.md#stage-deltas) explains how
+[How a view is maintained](/re-frame2-dataflow/differential/#stage-deltas) explains how
 to read the counts. For a
-[transitive closure](recursion.md#how-closure-is-maintained) the entry
+[transitive closure](/re-frame2-dataflow/recursion/#how-closure-is-maintained) the entry
 holds `:roots-visited` and `:roots-recomputed`. All of these are
 counts, not times.
 
 A report refers to both databases, so keeping a report keeps both
 alive.
 
-For example, [`d/materialise`](views.md#materialise) below registers
+For example, [`d/materialise`](/re-frame2-dataflow/views/#materialise) below registers
 the view `:engineers`, a query whose result the database keeps
 current. The transaction that follows moves Nora to Engineering and
 exchanges one of Bob's skills for another.
@@ -558,7 +561,7 @@ retraction, takes the ordinary path. So does every call to `d/with`.
 
 Views and live queries that exist before the load still cost work. A
 view registered on the empty database receives the changes for the
-attributes it reads, and a [live query](re-frame2.md#live-query)
+attributes it reads, and a [live query](/re-frame2-dataflow/re-frame2/#live-query)
 already open on it needs the complete set of changes. Loading the data
 before registering views avoids building those changes.
 
@@ -566,7 +569,7 @@ A lazy input can still occupy memory alongside the loader's staging
 maps. Splitting a load into several transactions can lower the peak,
 at the cost of extra work and intermediate databases, and only the
 first of them uses the loader. The time a load takes has been
-[measured](measurements.md#loading-facts).
+[measured](/re-frame2-dataflow/measurements/#loading-facts).
 
 For example, the transaction below is a lazy sequence of entity maps
 followed by two `:db/add` edits, with Nora's row first.
@@ -591,7 +594,7 @@ followed by two `:db/add` edits, with Nora's row first.
 ;; => {:db/id 103 :name "Nora" :salary 105000 :manager 102}
 ```
 
-[`d/datoms`](storage.md#datoms) lists the `[entity value]` pairs of
+[`d/datoms`](/re-frame2-dataflow/storage/#datoms) lists the `[entity value]` pairs of
 one attribute. The salary table is in entity ID order although the
 input was not.
 
@@ -672,7 +675,7 @@ attribute must itself be readable EDN to survive that journey.
 ```
 
 The restored database has the same facts and the same view, and its
-snapshot equals the original. [`d/view`](views.md#reading-a-view)
+snapshot equals the original. [`d/view`](/re-frame2-dataflow/views/#reading-a-view)
 reads the view's result. The two database values are not `=`,
 because each has blocks and compiled functions of its own. Whether two
 databases hold the same facts and definitions is a comparison of their

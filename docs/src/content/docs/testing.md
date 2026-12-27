@@ -1,4 +1,7 @@
-# How Dataflow is tested: checked examples, cross-checks and browser suites
+---
+title: 'How Dataflow is tested: checked examples, cross-checks and browser suites'
+description: The checks that run the documentation examples and compare the engine with reference models and with DataScript.
+---
 
 Dataflow is checked in five ways. The `clojure` code blocks on the
 pages listed in
@@ -14,7 +17,7 @@ A further check, for maintainers, confirms that the embedded
 WebAssembly module matches its C source. CI runs every check in the
 table below on each push and pull request, and the site is published
 only from a run on `main` in which they all pass. The commands run
-from the repository root after the [setup](start.md#run-the-examples).
+from the repository root after the [setup](/re-frame2-dataflow/start/#run-the-examples).
 The browser checks also need Chromium, which
 `npx playwright install chromium` installs.
 
@@ -31,7 +34,7 @@ The browser checks also need Chromium, which
 ## Documentation examples { #documentation-examples }
 
 Every `clojure` code block on a checked page is run, and each value
-written after [`;; =>`](start.md#reading-the-examples) is compared
+written after [`;; =>`](/re-frame2-dataflow/start/#reading-the-examples) is compared
 with the value the code returns. A page that shows a wrong result
 fails the check.
 
@@ -70,7 +73,7 @@ expression or no expected value, and a listed page that has no
 `;; =>` at all.
 
 All the pages run in one Node process. A setting that is global to
-the process, such as the [SIMD switch](simd.md#enabling), carries over
+the process, such as the [SIMD switch](/re-frame2-dataflow/simd/#enabling), carries over
 from one page to the pages that run after it.
 
 The check establishes that the examples return the values shown, in a
@@ -81,7 +84,7 @@ re-frame2 cannot run here and is left to the
 only. A statement in prose, a timing or a published benchmark figure
 is compared with nothing. The benchmark tables have one narrower
 check: `npm run docs:datascript -- --check` fails when the
-[DataScript comparison](datascript-benchmarks.md) page is out of step
+[DataScript comparison](/re-frame2-dataflow/datascript-benchmarks/) page is out of step
 with the recorded results.
 
 ## Library tests against reference models { #storage-and-simd-tests }
@@ -107,7 +110,7 @@ ClojureScript build.
   entity IDs, numeric comparisons, block sharing across branches and
   retained parents. A deterministic test compares transactions with a
   plain set of pairs, both with and without a
-  [reverse index](indexes.md#reverse-index).
+  [reverse index](/re-frame2-dataflow/indexes/#reverse-index).
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
@@ -130,10 +133,10 @@ ClojureScript build.
   compare incremental and full group results across every transition
   of a small set.
 * **Fresh queries and views.** A fresh query and a
-  [materialised view](views.md) are evaluated by different code. The
+  [materialised view](/re-frame2-dataflow/views/) are evaluated by different code. The
   tests require both to return the same rows for the same query, which
   checks each against the other. The two share the query compiler,
-  the row matcher, the [access-path](execution.md#access-paths) lookup
+  the row matcher, the [access-path](/re-frame2-dataflow/execution/#access-paths) lookup
   and the storage layer, so this comparison does not test those.
 
 These tests run in Node. Their generated histories come from fixed
@@ -190,7 +193,7 @@ database states it compares six results from DataScript with both a
 fresh query and a materialised view. The cases cover grouping, a
 numeric predicate, reference traversal, a self-join, negation and
 `:with`. That is 390 comparisons across six query shapes. Separate
-checks record the [differences](datascript.md#shared-names) for
+checks record the [differences](/re-frame2-dataflow/datascript/#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes.
 
 `npm run test:datascript` checks the native ClojureScript APIs in
@@ -209,7 +212,7 @@ Dataflow reads it from a materialised view. The suite checks the exact
 added and removed rows against the difference between the two
 DataScript answers, then rereads the parent and ultimately every saved
 database. The same command checks the
-[benchmark workloads](datascript-benchmarks.md#run-the-comparison)
+[benchmark workloads](/re-frame2-dataflow/datascript-benchmarks/#run-the-comparison)
 without collecting timings.
 
 These checks cover the query shapes they name. They cannot establish
@@ -217,7 +220,7 @@ general DataScript compatibility.
 
 ## re-frame2 integration { #re-frame2-integration }
 
-The integration check runs [live queries](re-frame2.md#live-query)
+The integration check runs [live queries](/re-frame2-dataflow/re-frame2/#live-query)
 against the real re-frame2 subscription cache, in real frames, with
 re-frame2's plain-atom adapter under Node. It verifies that
 subscribers share one result, that the result advances when the
@@ -348,7 +351,7 @@ explainers, confirms that every page is in the sidebar and runs one
 search.
 
 `npm run size` builds three advanced bundles of a small re-frame2 app.
-Before printing their [sizes](measurements.md#browser-bundle-size), it
+Before printing their [sizes](/re-frame2-dataflow/measurements/#browser-bundle-size), it
 verifies the initial render and four edits in each build offline in
 Chromium. It needs the re-frame2 sources, as the integration check
 does.

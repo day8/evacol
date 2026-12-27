@@ -1,4 +1,7 @@
-# EV per A: one pair of columns for each attribute
+---
+title: 'EV per A: one pair of columns for each attribute'
+description: How Dataflow stores each attribute as one table of two parallel columns, entity IDs and values.
+---
 
 <span id="columnar-eav-one-ev-table-per-attribute"></span>
 <span id="eav"></span>
@@ -10,7 +13,7 @@
 <span id="how-the-directory-stores-fields"></span>
 <span id="searching-by-prefix"></span>
 
-Dataflow stores each [fact](eav.md#eav) once, in a table chosen by the
+Dataflow stores each [fact](/re-frame2-dataflow/eav/#eav) once, in a table chosen by the
 fact's attribute. **EV per A** is the name of this layout. Every
 attribute (A) has one table of two columns, entity IDs (E) and values
 (V). The same position in both columns describes one fact, and the
@@ -27,26 +30,26 @@ that selects the table, so it is recorded once for the whole table and
 not once in every fact.
 
 A database value holds a map from attribute to EV table. The
-[schema](values.md#schema) declares the attributes, so it fixes which
+[schema](/re-frame2-dataflow/values/#schema) declares the attributes, so it fixes which
 tables exist and the type of value each one holds. An attribute with
-no facts has an empty table. A [derived attribute](derive.md#derive)
+no facts has an empty table. A [derived attribute](/re-frame2-dataflow/derive/#derive)
 has a table of the same kind, which the library fills.
 
 A pair has no third part. In particular, the tables carry no
-[transaction ID](about-indexes.md#what-does-the-t-in-eavt-mean).
+[transaction ID](/re-frame2-dataflow/about-indexes/#what-does-the-t-in-eavt-mean).
 
 For example, the three employees used throughout these pages each have
 a name, a department and a salary. Their nine facts fill three EV
 tables of three rows each.
 
-![Three attribute keys select three two-column tables. In the salary table, reading down E gives 101, 102, 103 and reading down V gives 120000, 95000, 105000.](attribute-map.svg)
+![Three attribute keys select three two-column tables. In the salary table, reading down E gives 101, 102, 103 and reading down V gives 120000, 95000, 105000.](../../assets/attribute-map.svg)
 
 The fact `[102 :salary 95000]` is the pair `[102 95000]` in the table
 that `:salary` selects. Bob's name and department are in the other two
 tables, under the same ID.
 
 The layout is a form of vertical partitioning, and
-[How novel is “EV per A”?](novel.md) traces the earlier work that
+[How novel is “EV per A”?](/re-frame2-dataflow/novel/) traces the earlier work that
 describes it.
 
 ## The E and V columns are paired by position { #paired-columns }
@@ -58,7 +61,7 @@ is not stored as an object. It exists only as a position that the two
 columns share.
 
 The rows are in ascending order of entity ID, the order of an
-[AEV index](about-indexes.md#why-keep-facts-in-several-orders). An
+[AEV index](/re-frame2-dataflow/about-indexes/#why-keep-facts-in-several-orders). An
 entity with several values for the attribute has several adjacent
 rows, and the order of those rows is unspecified.
 
@@ -76,7 +79,7 @@ Position 1 holds `102` in E and `95000` in V. Together with the
 table's key, that is the fact `[102 :salary 95000]`.
 
 The two columns are not stored as two long arrays. A table is cut into
-[blocks](blocks.md#blocks), 512 rows each by default, and each block
+[blocks](/re-frame2-dataflow/blocks/#blocks), 512 rows each by default, and each block
 encodes its part of the two columns compactly. The pairing by position
 holds within every block.
 
@@ -91,7 +94,7 @@ follow.
   declared as `:int` fill a typed array of 32-bit integers, four bytes
   each. Departments declared as `:keyword` are stored as small codes,
   one byte each for the three employees.
-  [Blocks](blocks.md#v-encoding) lists the encoding for every type.
+  [Blocks](/re-frame2-dataflow/blocks/#v-encoding) lists the encoding for every type.
 * **A test on one attribute reads one column.** A scan applies the
   test to each value in the V column. It consults the E column only
   for the positions that pass, to report which entities matched. No
@@ -108,12 +111,12 @@ E at passing positions    101               103
 ```
 
 The names and departments of the three employees are never read.
-[How a query runs](execution.md#vectorised-scans) describes scans in
+[How a query runs](/re-frame2-dataflow/execution/#vectorised-scans) describes scans in
 full.
 
 The layout provides no order by value. Finding the entities that have
 a given value means scanning the whole V column, unless the attribute
-has a [reverse index](indexes.md#reverse-index).
+has a [reverse index](/re-frame2-dataflow/indexes/#reverse-index).
 
 ## `d/datoms` returns one table in entity order { #datoms }
 
@@ -126,11 +129,11 @@ declare throws `Unknown attribute`.
 
 The result can be reduced or turned into a sequence. The examples wrap
 it in `vec`. The name comes from DataScript, where `datoms`
-[does a different job](datascript.md#shared-names).
+[does a different job](/re-frame2-dataflow/datascript/#shared-names).
 
 The database below holds the three employees. Its schema also declares
-`:mentors`, a [reference](eav.md#references) that can hold
-[many values](eav.md#many-values) and has no facts yet.
+`:mentors`, a [reference](/re-frame2-dataflow/eav/#references) that can hold
+[many values](/re-frame2-dataflow/eav/#many-values) and has no facts yet.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -170,10 +173,10 @@ When the IDs in a table are consecutive, the position is a
 subtraction. The salary table above starts at ID `101`, so Bob's
 position is `102 − 101 = 1`, and position 1 of V holds `95000`.
 
-[`d/pull`](pull.md#pull) reads each value this way. A pattern whose
+[`d/pull`](/re-frame2-dataflow/pull/#pull) reads each value this way. A pattern whose
 entity is already known, as a constant or through a variable that an
 earlier clause bound, can be answered the same way.
-[How a query runs](execution.md#access-paths) lists the other ways a
+[How a query runs](/re-frame2-dataflow/execution/#access-paths) lists the other ways a
 pattern reaches its facts.
 
 The two queries below supply the entity and the attribute. An ID with
@@ -184,7 +187,7 @@ no row in the table matches nothing.
 (d/q '[:find ?pay :where [104 :salary ?pay]] staff) ;; => #{}
 ```
 
-<details markdown="1">
+<details>
 <summary>How does the lookup work across blocks and gaps?</summary>
 
 A table keeps its blocks in a sorted map, keyed by the first entity ID
@@ -195,7 +198,7 @@ from the requested ID gives an offset.
 * In a block of consecutive IDs, the offset is the position, provided
   it falls within the block.
 * Any other block
-  [stores the offset of every row](blocks.md#e-encoding), in ascending
+  [stores the offset of every row](/re-frame2-dataflow/blocks/#e-encoding), in ascending
   order. A binary search finds the first row with the requested
   offset. Further values of the same entity follow it directly.
 
@@ -228,7 +231,7 @@ this.
 
 A table never holds the same pair twice. A stored zero or `false` is a
 value and has a row.
-[Database values](values.md#missing-values) explains what absence
+[Database values](/re-frame2-dataflow/values/#missing-values) explains what absence
 means to a query.
 
 For example, the transaction below retracts Bob's salary and records
@@ -258,6 +261,6 @@ reference. The last example compares the pairs as a set because the
 order of Maya's two rows is unspecified.
 
 A query that combines two attributes therefore matches their rows by
-ID. A [fused count](execution.md#fused-counts) reads two tables by
+ID. A [fused count](/re-frame2-dataflow/execution/#fused-counts) reads two tables by
 position only after it has checked that both blocks hold the same run
 of consecutive IDs.

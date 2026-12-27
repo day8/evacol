@@ -1,4 +1,7 @@
-# Dataflow and DataScript timed on the same workloads { #dataflow-vs-datascript }
+---
+title: Dataflow and DataScript timed on the same workloads
+description: Query, load, edit, pull and view timings for Dataflow and DataScript on the same data in one browser build.
+---
 
 **Dataflow was faster on nearly every fresh query, on grouped counts
 and on bulk loads in this run. DataScript was faster at individual
@@ -67,7 +70,7 @@ count.
 <!-- /results:salary -->
 
 Neither library has a reverse index on these attributes. In Dataflow
-the count [finishes in the salary column](execution.md#vectorised-scans).
+the count [finishes in the salary column](/re-frame2-dataflow/execution/#vectorised-scans).
 Returning IDs requires building 9,994 result rows. Including salaries
 gives each row another column. The last row supplies the same threshold
 through `:in`.
@@ -109,7 +112,7 @@ rows.
 ```
 
 Dataflow can check the two constant-valued patterns
-[before it reads surnames and ages](execution.md#late-materialisation),
+[before it reads surnames and ages](/re-frame2-dataflow/execution/#late-materialisation),
 because each person has at most one of each. A person may have several
 aliases, so the alias queries take a
 [different path](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#returning-several-fields).
@@ -173,7 +176,7 @@ follows. Their clauses are the same and only the order differs.
 ```
 
 Dataflow runs the clauses
-[in the order written](execution.md#clause-order), and each step
+[in the order written](/re-frame2-dataflow/execution/#clause-order), and each step
 extends every binding that the step before it produced. About 10,000
 of the 20,000 people are men, so the second order carries four times
 as many bindings into the join as the first. It took 6.3 ms where the
@@ -188,17 +191,17 @@ libraries were level on it, at 19.1 ms and 19.8 ms. On the
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
 person 1, Dataflow has one surname to look for, and it
-[scans the surname column once](execution.md#arrangements). Pairing
+[scans the surname column once](/re-frame2-dataflow/execution/#arrangements). Pairing
 the Ivans of the same age costs far more. The join on age extends
 each of the 2,500 Ivans to all 200 people of that age, about 500,000
 candidate pairs. The test on the second name and the comparison of
 IDs then reduce them to 30,327. Dataflow builds an
-[arrangement](execution.md#arrangements) of the age column to find
+[arrangement](/re-frame2-dataflow/execution/#arrangements) of the age column to find
 those people, and it still creates a binding for every candidate.
 DataScript had the lower median on this query at both sizes, by 1.75×
 at 20,000 people.
 
-[How a query runs](execution.md#joins) describes the access path that
+[How a query runs](/re-frame2-dataflow/execution/#joins) describes the access path that
 each direction of a join takes and what it costs.
 
 ### Fetching a page of records { #fetching-a-page-of-records }
@@ -219,7 +222,7 @@ Scattered IDs cost it more than consecutive ones at both sizes.
 
 <!-- /results:pulls -->
 
-[Pull many](pull.md#pull-many) describes how Dataflow reads a batch of
+[Pull many](/re-frame2-dataflow/pull/#pull-many) describes how Dataflow reads a batch of
 IDs.
 
 ## Fresh queries and transactions { #fresh-queries-and-transactions }
@@ -296,7 +299,7 @@ timer. The harness compares the complete answers separately.
 
 A count grouped by an indexed attribute needs no scan in Dataflow. It
 reads the sizes of the sets in that attribute's reverse index, which is
-one of the [count shortcuts](execution.md#count-shortcuts). A predicate
+one of the [count shortcuts](/re-frame2-dataflow/execution/#count-shortcuts). A predicate
 on another attribute removes the shortcut, because the reverse index on
 department says nothing about salary. The query then has to test
 salaries and
@@ -368,12 +371,12 @@ with that database and removes every odd ID. Times cover **all transactions
 in the row**. The interactive comparison also has the 128-person run.
 
 Dataflow had the shortest bulk load. Its
-[initial loader](values.md#load-an-initial-batch) packs the columns
+[initial loader](/re-frame2-dataflow/values/#load-an-initial-batch) packs the columns
 directly from the staged additions. These timings cover a vector loaded
 before any query is active. With separate transactions, each new
-database [must leave its parent intact](blocks.md#updating). Changing
+database [must leave its parent intact](/re-frame2-dataflow/blocks/#updating). Changing
 several attributes of a person in one transaction also lets the
-[entity directory](ea.md#entity-directory) publish a single final field
+[entity directory](/re-frame2-dataflow/ea/#entity-directory) publish a single final field
 set for that person. A batch suits edits whose readers can wait for the
 whole transaction.
 
@@ -393,7 +396,7 @@ one at a time took a little longer.
 <!-- /results:blocks -->
 
 These Dataflow controls change only the target
-[block size](blocks.md#block-size). The same 1,024 people are added, or
+[block size](/re-frame2-dataflow/blocks/#block-size). The same 1,024 people are added, or
 half of them removed. A smaller block can reduce copying during an
 edit. It can also mean visiting more blocks during a scan, which this
 table does not time. A choice of block size needs both workloads
@@ -401,11 +404,11 @@ measured.
 
 ## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
-At 16,384 employees, building a [materialised view](views.md) of the
+At 16,384 employees, building a [materialised view](/re-frame2-dataflow/views/) of the
 engineers' salary query above took 21.2 ms. One raise followed by a
 read of the view took 0.01523 ms, and one raise followed by a fresh
 query took 0.7562 ms.
-[When a view repays its cost](views.md#when-a-view-pays-off) gives the
+[When a view repays its cost](/re-frame2-dataflow/views/#when-a-view-pays-off) gives the
 general rule.
 
 The code below materialises the `eligible` query on the employee
@@ -476,7 +479,7 @@ what paying for a view up front buys.
 ## Graph reachability { #graph-reachability }
 
 After one edge is cut, Dataflow updated its
-[transitive closure](recursion.md#closure) faster than DataScript
+[transitive closure](/re-frame2-dataflow/recursion/#closure) faster than DataScript
 evaluated a recursive rule again, on every shape measured. Building the
 closure from nothing was faster in Dataflow on the chains and the two
 smaller trees, and faster in DataScript on the two larger trees.
@@ -509,7 +512,7 @@ change the balance substantially.
 ## The commands that reproduce this run { #run-the-comparison }
 
 The comparison runs from the repository root, with
-[Node and a JDK](start.md#run-the-examples) installed. The first
+[Node and a JDK](/re-frame2-dataflow/start/#run-the-examples) installed. The first
 compilation fetches DataScript.
 
 ```sh
@@ -564,7 +567,7 @@ file from the recorded CSV without timing anything. On this page it
 rewrites only the marked results sections, so prose is edited outside
 them. CI runs
 `npm run docs:datascript -- --check` to catch drift. It also checks
-[answer compatibility](testing.md#datascript-cross-checks).
+[answer compatibility](/re-frame2-dataflow/testing/#datascript-cross-checks).
 Elapsed time never gates a merge.
 
 ## How the timings were collected { #how-the-timings-were-collected }
@@ -576,7 +579,7 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 <!-- /results:machine -->
 
 * Both libraries run in the same optimised ClojureScript build. Optional
-  WebAssembly SIMD was off. The [Node benchmark](measurements.md#when-to-materialise)
+  WebAssembly SIMD was off. The [Node benchmark](/re-frame2-dataflow/measurements/#when-to-materialise)
   uses DataScript's JavaScript API separately.
 * The [timing loop](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/timing.cljs)
   alternates which library runs first. Short calls run in batches. Each
@@ -589,6 +592,6 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
   Explicit positive IDs identify the same people across transactions.
   The page pulls and block-size controls are specific to this comparison.
 * The harness checks full results outside the timers. The write cases
-  compare all final facts against the expected set. The [branching history](testing.md#branching-history)
+  compare all final facts against the expected set. The [branching history](/re-frame2-dataflow/testing/#branching-history)
   checks intermediate states. The measurements exclude input construction,
   network traffic, serialisation and UI work.

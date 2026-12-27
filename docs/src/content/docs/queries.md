@@ -1,4 +1,7 @@
-# Datalog queries: the clauses, inputs and limits Dataflow supports
+---
+title: 'Datalog queries: the clauses, inputs and limits Dataflow supports'
+description: The clauses, inputs and predicates that Dataflow’s subset of Datalog supports, and what it omits.
+---
 
 A Dataflow **query** is a vector of plain data with up to four
 sections. `:find` names what to return, `:where` lists the clauses
@@ -14,12 +17,12 @@ negation of one pattern and six aggregates. It has no attribute
 variables, no disjunction, no rules and no result shape other than a
 set of rows. [What the language omits](#limits) gives the full list.
 
-[EAV and Datalog](eav.md) explains the ideas these forms rest on:
+[EAV and Datalog](/re-frame2-dataflow/eav/) explains the ideas these forms rest on:
 what a pattern matches, how a shared variable joins two patterns and
 what a predicate tests.
 
 The examples use the three employees of the staff table. `:manager`
-is a [reference](eav.md#references) to the person an employee reports
+is a [reference](/re-frame2-dataflow/eav/#references) to the person an employee reports
 to. Bob reports to Maya, and Nora reports to Bob.
 
 ```clojure
@@ -42,8 +45,8 @@ to the end of the vector.
 
 | Section | Holds | Required |
 | --- | --- | --- |
-| `:find` | One **term** for each column of the result. A term is a variable or an [aggregate](aggregates.md) such as `(sum ?pay)`. | Yes |
-| `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
+| `:find` | One **term** for each column of the result. A term is a variable or an [aggregate](/re-frame2-dataflow/aggregates/) such as `(sum ?pay)`. | Yes |
+| `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](/re-frame2-dataflow/aggregates/#with). | No |
 | `:in` | `$` for the database, then one variable for each [input](#inputs). | No |
 | `:where` | One or more clauses. | Yes |
 
@@ -52,10 +55,10 @@ appear once. A second `:find`, a keyword other than these four, or a
 query written as a list in place of a vector is rejected.
 
 `(d/q query db & inputs)` runs a query. It takes the query, a
-[database](values.md#database-values) and one further argument for
+[database](/re-frame2-dataflow/values/#database-values) and one further argument for
 each input that `:in` names. It returns a set of rows. The quote in
 front of the vector
-[passes it to `d/q` as data](eav.md#in-clojurescript).
+[passes it to `d/q` as data](/re-frame2-dataflow/eav/#in-clojurescript).
 
 For example, the query below has the two required sections and a
 single clause.
@@ -68,7 +71,7 @@ single clause.
 `d/q` computes its answer from the database it is given and keeps
 nothing afterwards. `d/materialise` and a live query accept the same
 query vector and keep its result current. The three are compared under
-[choosing between `d/q`, a view and a live query](views.md#choosing).
+[choosing between `d/q`, a view and a live query](/re-frame2-dataflow/views/#choosing).
 
 A query contains no code. Its operators are symbols that the engine
 looks up in a fixed table, and the table holds only the operators on
@@ -87,15 +90,15 @@ evaluated as a function.
 
 ## A pattern has three positions and a declared attribute { #patterns }
 
-A [pattern](eav.md#patterns) is a vector with exactly three positions:
+A [pattern](/re-frame2-dataflow/eav/#patterns) is a vector with exactly three positions:
 entity, attribute and value. The attribute must be a keyword that the
-[schema](values.md#schema) declares. The entity and the value can each
+[schema](/re-frame2-dataflow/values/#schema) declares. The entity and the value can each
 be a constant, a variable or the wildcard `_`.
 
 | In the entity or value position | A fact matches when | Binds |
 | --- | --- | --- |
 | A constant, such as `102`, `"Bob"` or `:sales` | It has exactly that entity or value. | Nothing |
-| A variable that is already bound | It agrees with the variable's value. This is a [join](eav.md#joins). | Nothing |
+| A variable that is already bound | It agrees with the variable's value. This is a [join](/re-frame2-dataflow/eav/#joins). | Nothing |
 | A variable that is not yet bound | Always. | The variable, to that part of the fact |
 | The wildcard `_` | Always. | Nothing |
 
@@ -139,11 +142,11 @@ attribute position such as `[?e ?a "Bob"]`. It also rejects a pattern
 with two positions or four. The short form `[?e :name]` is written
 `[?e :name _]`.
 
-A [derived attribute](derive.md#derive) is declared by the call
+A [derived attribute](/re-frame2-dataflow/derive/#derive) is declared by the call
 that creates it, and a pattern can match it like any other attribute.
 
 `nil` cannot appear in a pattern. An entity without a value for an
-attribute [has no fact for it](values.md#missing-values), and
+attribute [has no fact for it](/re-frame2-dataflow/values/#missing-values), and
 [negation](#negation) is the way to ask for such entities.
 
 ## `:in` names the database and the scalar inputs { #inputs }
@@ -205,11 +208,11 @@ The call below leaves out the second argument.
 ```
 
 `d/materialise` takes inputs in the same way and fixes them for the
-life of the [view](views.md#materialise).
+life of the [view](/re-frame2-dataflow/views/#materialise).
 
 ## A predicate tests two bound values { #predicates }
 
-A [predicate](eav.md#predicates) is written `[(op x y)]`: a vector
+A [predicate](/re-frame2-dataflow/eav/#predicates) is written `[(op x y)]`: a vector
 holding one list, which holds an operator and exactly two operands.
 Each operand is a constant or a variable that is already bound. The
 predicate keeps a match when the test holds and rejects it otherwise.
@@ -367,7 +370,7 @@ predicate, because the pattern `[?e :name "Bob"]` already states it.
 
 Where the predicate stands affects how a fresh query evaluates it.
 Placed directly after the pattern that binds the string, it can be
-applied to [each distinct string of a block](execution.md#dictionary-scans)
+applied to [each distinct string of a block](/re-frame2-dataflow/execution/#dictionary-scans)
 once.
 
 ## `(not […])` keeps a match when no fact fits { #negation }
@@ -406,13 +409,13 @@ place the query is the first one above.
 A negation holds one pattern or one [view clause](#view-clauses).
 A query can list several negations, and a match must pass every one.
 There is no form that negates several clauses as a group.
-A [view maintains a negation](differential.md#negation) as it does
+A [view maintains a negation](/re-frame2-dataflow/differential/#negation) as it does
 any other clause.
 
 ## A view clause matches the rows of a view { #view-clauses }
 
 A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
-of a [materialised view](views.md#composing-views) where a pattern
+of a [materialised view](/re-frame2-dataflow/views/#composing-views) where a pattern
 matches the facts of an attribute. The view must already exist in the
 database being queried, and the clause gives one constant, variable or
 `_` for each column of the view.
@@ -430,7 +433,7 @@ Four consequences follow from the result being a set of vectors.
 * **No match gives the empty set.** The result is `#{}`, never `nil`.
 * **Each distinct row appears once.** Matches that agree on every
   `:find` term produce one row, so
-  [leaving a variable out of `:find` can return fewer rows](eav.md#many-values).
+  [leaving a variable out of `:find` can return fewer rows](/re-frame2-dataflow/eav/#many-values).
 * **The rows have no order.** A printed result may list them in any
   order.
 * **The shape never varies.** A query for a single value still returns
@@ -492,9 +495,9 @@ same clauses are accepted.
 ```
 
 The written order also decides how much work a query does, as
-[How a query runs](execution.md#clause-order) describes. `d/q` can
+[How a query runs](/re-frame2-dataflow/execution/#clause-order) describes. `d/q` can
 read the columns in another order, as in
-[late materialisation](execution.md#late-materialisation), and a
+[late materialisation](/re-frame2-dataflow/execution/#late-materialisation), and a
 result never depends on that reordering.
 
 ## What the language omits { #limits }
@@ -502,7 +505,7 @@ result never depends on that reordering.
 The language leaves out the forms below. All but the last belong to
 Datalog as DataScript or Datomic define it. An unsupported section,
 `:find` term, input form or clause form is rejected with an error.
-[Differences from DataScript](datascript.md#queries) covers moving
+[Differences from DataScript](/re-frame2-dataflow/datascript/#queries) covers moving
 existing queries across.
 
 A constant is not interpreted. A list or a vector written as an
@@ -535,7 +538,7 @@ In `:where`:
   clauses.
 * **Rules and recursion.** A query cannot define or call a rule, so it
   cannot recurse. The one recursive computation is the
-  [transitive closure](recursion.md#closure) of a reference attribute,
+  [transitive closure](/re-frame2-dataflow/recursion/#closure) of a reference attribute,
   which `d/closure` maintains as an attribute that a pattern can
   match.
 * **Functions.** A predicate or an expression uses one of the
@@ -555,10 +558,10 @@ In `:find`:
   scalar form `?x .`, the collection form `[?x ...]`, the tuple form
   `[?x ?y]` and map results with `:keys` are rejected.
 * **Pull expressions.** `:find` cannot hold `(pull ?e […])`. A query
-  returns entity IDs, and [`d/pull-many`](pull.md#pull-many) reads the
+  returns entity IDs, and [`d/pull-many`](/re-frame2-dataflow/pull/#pull-many) reads the
   attributes of those IDs.
 * **Other aggregates.** There are
-  [six aggregate functions](aggregates.md#aggregate-functions) and no
+  [six aggregate functions](/re-frame2-dataflow/aggregates/#aggregate-functions) and no
   way to add one.
 * **Ordering and limits.** No section sorts the rows or returns only
   some of them. The result is a set, and the caller sorts or truncates

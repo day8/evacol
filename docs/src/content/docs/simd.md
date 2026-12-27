@@ -1,4 +1,7 @@
-# WebAssembly SIMD: four integer comparisons in one instruction
+---
+title: 'WebAssembly SIMD: four integer comparisons in one instruction'
+description: How the optional WebAssembly module compares four integers at a time, how to enable it, and what it gains.
+---
 
 **SIMD** stands for “single instruction, multiple data”. One machine
 instruction applies the same operation to several values at once.
@@ -8,7 +11,7 @@ with a number. A block keeps its integers side by side in an
 with the same threshold.
 
 SIMD is optional and off by default. With it off, the same
-[vectorised scans](execution.md#vectorised-scans) run as a JavaScript
+[vectorised scans](/re-frame2-dataflow/execution/#vectorised-scans) run as a JavaScript
 loop that compares one value at a time, the **scalar** path. A query
 returns the same result either way. Only the time differs.
 
@@ -88,12 +91,12 @@ are compared one at a time.
 * The **selector** returns the positions of the values that pass, in
   ascending order. It serves every scan of an `:int` column that needs
   to know which rows matched: a query that returns IDs or values, an
-  [ID intersection](execution.md#id-intersection) and a count for each
+  [ID intersection](/re-frame2-dataflow/execution/#id-intersection) and a count for each
   value of another attribute.
 * The **counter** returns how many values pass, and no positions. It
   keeps a running total in each of the four lanes and adds the four
   totals at the end. It serves a
-  [fused count](execution.md#fused-counts).
+  [fused count](/re-frame2-dataflow/execution/#fused-counts).
 
 The counter can apply a second test in the same pass, an exact value
 of a second attribute whose blocks cover the same consecutive IDs.
@@ -133,13 +136,13 @@ measurements show the range.
 | Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.551 ms | 0.516 ms |
 
 The first row is a count,
-[measured in Chromium](measurements.md#counts-and-page-reads). For
+[measured in Chromium](/re-frame2-dataflow/measurements/#counts-and-page-reads). For
 65,536 salaries, the 32-bit value arrays occupy **256 KiB**. The count
 reads those values and returns one number. It skips the E column and
 every other attribute, so the comparison is most of its work.
 
 The second row returns IDs,
-[measured in Node](measurements.md#integer-scans). The comparison is
+[measured in Node](/re-frame2-dataflow/measurements/#integer-scans). The comparison is
 shortened here too, but the query also has to collect the matching IDs
 and build a row for each of them in the result set. That work is the
 same under both settings. The time includes copying the values into

@@ -1,28 +1,34 @@
 ---
 title: Columnar EAV and materialised views
-hide:
-  - toc
-  - path
+tableOfContents: false
+hero:
+  title: re-frame2-dataflow
+  tagline: >-
+    A ClojureScript library that provides an immutable, in-memory
+    entity–attribute–value (EAV) database with incrementally maintained
+    Datalog views.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Install and run
+      link: /re-frame2-dataflow/start/
+      icon: right-arrow
+    - text: Try it in the browser
+      link: /re-frame2-dataflow/try/
+      variant: minimal
 ---
 
-<div class="df-home" markdown="1">
-
-# re-frame2-dataflow
-
-**re-frame2-dataflow** is a ClojureScript library that provides an immutable,
-in-memory entity–attribute–value (EAV) database with incrementally maintained
-Datalog views.
-
-!!! warning
-    This is currently just a prototype (with promise)
+:::caution
+This is currently just a prototype (with promise)
+:::
 
 ## What's interesting?
 
 * **Very fast queries and bulk loads.** Both come from a
-  [<s>novel</s>](novel.md) columnar index structure.
+  [~~novel~~](/re-frame2-dataflow/novel/) columnar index structure.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
-  [materialised views](views.md) update as the underlying facts change.
+  [materialised views](/re-frame2-dataflow/views/) update as the underlying facts change.
   Multiple re-frame2 subscriptions can share a view until the last
   subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
@@ -32,20 +38,20 @@ Datalog views.
 ## Columnar indexes?
 
 Dataflow implements a variation on the traditional
-[covering indexes](about-indexes.md#covering-indexes)
+[covering indexes](/re-frame2-dataflow/about-indexes/#covering-indexes)
 (EAV, AEV, AVE). Each of those is a sorted copy of every fact.
 Dataflow stores a fact once, in one workhorse index, and adds two
 helpers:
 
-* **[EV per A](storage.md)** is the workhorse. Each attribute
+* **[EV per A](/re-frame2-dataflow/storage/)** is the workhorse. Each attribute
   (A) has its own EV table of two columns, entity IDs and values. The
   table is stored as two parallel vectors, one per column, built on
   JavaScript typed arrays for vectorised scans, with WebAssembly SIMD
   as an option.
-* **[The entity directory](ea.md)** is an `EA` index. It maps each
+* **[The entity directory](/re-frame2-dataflow/ea/)** is an `EA` index. It maps each
   entity ID to the set of its attributes. A Datalog query never reads
   it; `d/pull` does, to put an entity back together.
-* **[Reverse indexes](indexes.md)** are optional `VE per A` indexes.
+* **[Reverse indexes](/re-frame2-dataflow/indexes/)** are optional `VE per A` indexes.
   They go from an exact value (V) to its entities (E). References and
   unique attributes get one automatically. Any other attribute gets one
   only if you declare it, and you probably won't need to.
@@ -64,28 +70,28 @@ else is left to the application. The limits are these.
 * **A prototype.** The API is experimental and can change.
 * **Memory only.** There is no server, no persistent log and no file
   on disk. A program that wants to keep a database stores the plain
-  data returned by [`d/snapshot`](values.md#save-and-restore).
+  data returned by [`d/snapshot`](/re-frame2-dataflow/values/#save-and-restore).
 * **Current facts only.** A database holds no history and no
   transaction IDs, and the library retains no earlier database on its
   own. Keeping an
-  [earlier database value](values.md#database-values) is the
+  [earlier database value](/re-frame2-dataflow/values/#database-values) is the
   application's decision.
 * **Synchronous, in one JavaScript realm.** A query or a transaction
   runs to completion in the page or worker that called it. No work
   moves to a background thread, so a large transaction or a large join
   can block a browser's main thread while it runs.
 * **Declared attributes and explicit IDs.** Every attribute is
-  declared with a type in the [schema](values.md#schema), and the
-  caller supplies every [entity ID](values.md#entity-ids).
+  declared with a type in the [schema](/re-frame2-dataflow/values/#schema), and the
+  caller supplies every [entity ID](/re-frame2-dataflow/values/#entity-ids).
 * **A subset of Datalog.**
-  [What the query language omits](queries.md#limits) is listed with
+  [What the query language omits](/re-frame2-dataflow/queries/#limits) is listed with
   its grammar.
 
 Like [DataScript](https://github.com/tonsky/datascript), Dataflow
 treats the database as an immutable value. The test suite
-[cross-checks](testing.md#datascript-cross-checks) a fixed set of
+[cross-checks](/re-frame2-dataflow/testing/#datascript-cross-checks) a fixed set of
 query shapes against DataScript, and
-[Differences from DataScript](datascript.md#not-supported) lists what
+[Differences from DataScript](/re-frame2-dataflow/datascript/#not-supported) lists what
 has no equivalent here.
 
 ## re-frame2 is optional
@@ -93,7 +99,7 @@ has no equivalent here.
 Don't let the name fool you: **Dataflow doesn't depend on re-frame2.**
 It is a database you can use on its own.
 
-With the optional [adapter](re-frame2.md#adapter), a Datalog query
+With the optional [adapter](/re-frame2-dataflow/re-frame2/#adapter), a Datalog query
 becomes a re-frame2 subscription that stays current as the facts
 change. If re-frame2 ever offers that directly, I'll probably rename
 Dataflow first.
@@ -106,5 +112,3 @@ wouldn't exist.
 
 By way of reciprocity, I hope that one day some of the techniques here
 make their way into a faster DataScript.
-
-</div>

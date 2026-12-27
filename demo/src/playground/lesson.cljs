@@ -140,9 +140,17 @@
 
     :else ""))
 
+;; The site's highlighter puts each line of a block in an element of its own,
+;; with no line break between them.
+(defn- starting-query [lab]
+  (->> (array-seq (.querySelectorAll lab "pre .ec-line"))
+       (map #(.-textContent %))
+       (str/join "\n")
+       str/trim))
+
 (defn- lab! [lab]
   (let [attr #(.getAttribute lab (str "data-" %))
-        original (str/trim (.-textContent (.querySelector lab "pre code")))
+        original (starting-query lab)
         database (case (attr "extra") "skills" skills "managers" directory db)
         editor (element "textarea")
         title (element "label" (attr "label"))

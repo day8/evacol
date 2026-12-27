@@ -1,4 +1,7 @@
-# Reverse indexes: from an exact value to its entities
+---
+title: 'Reverse indexes: from an exact value to its entities'
+description: What a reverse index stores, which attributes have one, what it costs, and when declaring one is worth it.
+---
 
 A **reverse index** maps each distinct value of one attribute to the
 set of entity IDs that have it. It answers “which entities have this
@@ -12,7 +15,7 @@ every transaction that edits the attribute.
 
 ## The same facts, keyed by value { #reverse-index }
 
-An attribute's [EV table](storage.md#ev-table) is ordered by entity
+An attribute's [EV table](/re-frame2-dataflow/storage/#ev-table) is ordered by entity
 ID. Given an ID, Dataflow finds it in the E column and reads the value
 beside it. Given a value, the table offers nowhere to start, and every
 value has to be tested. A reverse index holds the attribute's facts
@@ -38,12 +41,12 @@ of lookup.
 
 The index is an addition to the EV table and never a replacement for
 it. The table still holds every fact and still answers every lookup by
-entity ID. For a [many-valued attribute](eav.md#many-values), an
+entity ID. For a [many-valued attribute](/re-frame2-dataflow/eav/#many-values), an
 entity appears in the set of each value it has.
 
 ## Declaring a reverse index { #declaring }
 
-An attribute has a reverse index when its [schema](values.md#schema)
+An attribute has a reverse index when its [schema](/re-frame2-dataflow/values/#schema)
 entry says `:index? true`. A reference or a unique attribute has one
 whether or not the schema asks for it.
 
@@ -78,7 +81,7 @@ reverse index. `indexed` has one on `:dept` and one on `:salary`.
 (:indexed? (d/table-info indexed :dept)) ;; => true
 ```
 
-[`d/table-info`](blocks.md#measuring) describes one attribute's table.
+[`d/table-info`](/re-frame2-dataflow/blocks/#measuring) describes one attribute's table.
 Its `:indexed?` entry says whether that attribute has a reverse index.
 
 ### References and unique attributes are always indexed { #references-and-unique-attributes-are-always-indexed }
@@ -86,9 +89,9 @@ Its `:indexed?` entry says whether that attribute has a reverse index.
 Every attribute of type `:ref` and every attribute declared
 `:unique? true` has a reverse index. Dataflow needs these lookups for
 its own work. Each fact added to a
-[unique attribute](values.md#uniqueness) is checked by asking which
+[unique attribute](/re-frame2-dataflow/values/#uniqueness) is checked by asking which
 entities have its value.
-[`[:db/retractEntity e]`](values.md#retraction) finds the references
+[`[:db/retractEntity e]`](/re-frame2-dataflow/values/#retraction) finds the references
 to `e` by asking which entities have `e` as a value. For these
 attributes `:index?` has no effect, and `:index? false` doesn't remove
 the index.
@@ -111,9 +114,9 @@ unique attribute are indexed, and its plain string is not.
 A query never mentions an index. `d/q` uses the reverse index when a
 pattern supplies an exact value for an indexed attribute and leaves
 the entity open. Otherwise it reads the EV table. The value can be a
-constant in the pattern, a [query input](queries.md#inputs), or a
+constant in the pattern, a [query input](/re-frame2-dataflow/queries/#inputs), or a
 variable bound by an earlier pattern.
-[How a query runs](execution.md#access-paths) describes how each
+[How a query runs](/re-frame2-dataflow/execution/#access-paths) describes how each
 pattern gets its access path.
 
 The query below asks who works in Engineering. It runs unchanged
@@ -143,7 +146,7 @@ no entity.
 
 With the index, the second pattern is one lookup under the value of
 `?d`. Without it, the query finds the matching rows by a scan, or by
-building an [arrangement](execution.md#arrangements) for that step.
+building an [arrangement](/re-frame2-dataflow/execution/#arrangements) for that step.
 
 ## A reverse index answers exact matches, not ranges { #exact-values-only }
 
@@ -151,9 +154,9 @@ A reverse index is a map. It finds an entry by equality and keeps its
 keys in no order, so it serves a pattern that names one exact value
 and nothing else. A range predicate such as `[(>= ?pay 100000)]` scans
 the V column whether or not `:salary` is indexed. So does a
-[text predicate](queries.md#text-predicates) such as `starts-with?` on
+[text predicate](/re-frame2-dataflow/queries/#text-predicates) such as `starts-with?` on
 an indexed string. The
-[AVE order](about-indexes.md#why-keep-facts-in-several-orders) of a
+[AVE order](/re-frame2-dataflow/about-indexes/#why-keep-facts-in-several-orders) of a
 conventional EAV database keeps an attribute's values sorted, so it
 serves a range as well.
 
@@ -171,9 +174,9 @@ for a range of them.
 
 `exactly` is one lookup under `95000`. `at-least` does the same work
 against either database, a
-[vectorised scan](execution.md#vectorised-scans) of the three
+[vectorised scan](/re-frame2-dataflow/execution/#vectorised-scans) of the three
 salaries. The index on `:salary` plays no part in it. The
-[index benchmarks](reverse-indexes.md#exact-salaries-and-salary-ranges)
+[index benchmarks](/re-frame2-dataflow/reverse-indexes/#exact-salaries-and-salary-ranges)
 time both kinds of query with the index on and off.
 
 ## A lookup returns a set of entity IDs { #what-a-lookup-returns }
@@ -195,7 +198,7 @@ For example, the query below counts the engineers.
 ```
 
 Against `indexed`, the 2 is the size of `#{101 102}`. Against `plain`,
-the query [counts the matching codes](execution.md#fused-counts) in
+the query [counts the matching codes](/re-frame2-dataflow/execution/#fused-counts) in
 the column. A count for every
 department is read the same way, one set size for each value.
 
@@ -204,7 +207,7 @@ department is read the same way, one set size for each value.
 ;; => #{[:engineering 2] [:sales 1]}
 ```
 
-[Count shortcuts](execution.md#count-shortcuts) lists the counts that
+[Count shortcuts](/re-frame2-dataflow/execution/#count-shortcuts) lists the counts that
 a query answers from set sizes.
 
 **Other attributes still need their tables.** The index holds IDs. A
@@ -221,14 +224,14 @@ each engineer's name beside the ID.
 ```
 
 The index supplies `101` and `102`. The two names come from two
-[lookups by entity ID](storage.md#lookup-by-entity-id) in the `:name`
+[lookups by entity ID](/re-frame2-dataflow/storage/#lookup-by-entity-id) in the `:name`
 table.
 
 **The result still has to be built.** Every ID in the set becomes a
 row of the result. When tens of thousands of entities share a value,
 building those rows can cost more than finding the IDs did, and the
 index saves only the finding. The set also has no order. A query that
-[intersects](execution.md#id-intersection) it with the IDs from
+[intersects](/re-frame2-dataflow/execution/#id-intersection) it with the IDs from
 another clause first copies the IDs into a sorted array.
 
 ## What a transaction does to the index { #maintenance }
@@ -244,7 +247,7 @@ transaction.
 Only the sets for the values that the transaction removes or adds are
 replaced. Every other set is shared with the earlier database. The
 earlier database keeps its own index, as it keeps
-[everything else](values.md#database-values), and goes on answering
+[everything else](/re-frame2-dataflow/values/#database-values), and goes on answering
 from it.
 
 The example below moves Bob to Sales. One fact,
@@ -284,7 +287,7 @@ value. When all but one of the entities give the value up, the entry
 goes back to a single ID. The index of a unique attribute therefore
 holds no sets at all.
 
-A [snapshot](values.md#save-and-restore) doesn't contain the index.
+A [snapshot](/re-frame2-dataflow/values/#save-and-restore) doesn't contain the index.
 `d/restore` builds it again, from the schema in the snapshot, as it
 loads the facts.
 
@@ -308,7 +311,7 @@ scan, so an occasional exact match rarely justifies an index.
 References and unique attributes need no decision, because they are
 always indexed.
 
-The [index benchmarks](reverse-indexes.md#counting-a-team-or-listing-its-members)
+The [index benchmarks](/re-frame2-dataflow/reverse-indexes/#counting-a-team-or-listing-its-members)
 show both ends of the range. With one million employees in 16 teams,
 counting one team's members took 1.375 ms without an index and
 0.004 ms with one. Returning the same 62,500 IDs took 29 ms without
@@ -320,12 +323,12 @@ Whether the saving repays the cost depends on how many lookups happen
 between one load and the next. In the same benchmark the index on the
 team attribute added 544 ms to the load, which about 400 counts
 repay. The
-[break-even estimate](reverse-indexes.md#does-the-index-pay-for-itself)
+[break-even estimate](/re-frame2-dataflow/reverse-indexes/#does-the-index-pay-for-itself)
 gives the arithmetic, and the
-[cost tables](reverse-indexes.md#load-time-memory-and-writes) give the
+[cost tables](/re-frame2-dataflow/reverse-indexes/#load-time-memory-and-writes) give the
 load time, memory and edit time for three kinds of attribute.
 
 A query whose result is read again after every transaction is a
-different case. A [materialised view](views.md#when-a-view-pays-off)
+different case. A [materialised view](/re-frame2-dataflow/views/#when-a-view-pays-off)
 keeps that result current, so the fresh query that an index would
 speed up runs far less often.

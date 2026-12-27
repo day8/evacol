@@ -1,6 +1,9 @@
-# Reverse index benchmarks: lookups, counts, load time and memory { #when-to-add-a-reverse-index }
+---
+title: 'Reverse index benchmarks: lookups, counts, load time and memory'
+description: Lookups, counts, load time, memory and edits, timed with and without a reverse index.
+---
 
-In this run a [reverse index](indexes.md#reverse-index) made
+In this run a [reverse index](/re-frame2-dataflow/indexes/#reverse-index) made
 exact-value lookups and counts quicker, and the gain grew with the
 size of the table. With one million employees, **counting one team's
 members** took 1.375 ms without an index and 0.004 ms with one. The
@@ -11,7 +14,7 @@ settings overlapped. The index also added load time, memory and time
 on each edit. At one million employees, the index on team took the
 load from 660.9 ms to 1204.4 ms, retained 78.41 MiB more heap and
 took an edit from 8.6 µs to 9.4 µs.
-[When a reverse index is worth adding](indexes.md#when-to-add) gives
+[When a reverse index is worth adding](/re-frame2-dataflow/indexes/#when-to-add) gives
 the rule that follows from these figures.
 
 The run compares the same fresh queries, loads and edits with and
@@ -77,7 +80,7 @@ a count of the members of each of the 16 teams.
 | 1,000,000 | 29 → 23.5 | 1.375 → 0.004 | 5.3 → 0.012 |
 
 With the index, both counts use a
-[count shortcut](execution.md#count-shortcuts). They read the sizes of
+[count shortcut](/re-frame2-dataflow/execution/#count-shortcuts). They read the sizes of
 existing sets, one for a single team and 16 for the grouped count.
 Without it, both counts are taken from the codes inside each block.
 The grouped count tallies every code, and the count of one team counts
@@ -92,7 +95,7 @@ exclude rendering the list in the browser.
 
 ## Exact salaries and salary ranges { #exact-salaries-and-salary-ranges }
 
-A reverse index serves [exact values only](indexes.md#exact-values-only).
+A reverse index serves [exact values only](/re-frame2-dataflow/indexes/#exact-values-only).
 An exact salary lookup at one million employees took 5.25 ms without
 the index and 0.007 ms with it. Both range queries scan the same
 integer column with either setting, so the index gives them nothing to
@@ -154,7 +157,7 @@ storage, peak construction memory and browser process overhead.
 
 The extra heap follows the number of entities that share a value. The
 entry for a value that one entity has
-[holds that entity's ID and no set](indexes.md#maintenance). The
+[holds that entity's ID and no set](/re-frame2-dataflow/indexes/#maintenance). The
 profile paths are all distinct, so their index retains between 34 and
 56 bytes for each employee. A salary has one holder up to 100,000
 employees and ten at one million, where its index grows from 3.07 MiB
@@ -183,14 +186,14 @@ no dependable read saving to recover the cost.
 
 These estimates assume the measured mix of values and a steady cost per
 call. They are rough guides. For a screen that reads the same query on
-every edit, a [materialised view](measurements.md#when-to-materialise)
+every edit, a [materialised view](/re-frame2-dataflow/measurements/#when-to-materialise)
 changes how often a fresh query runs, and its cost belongs in the
 comparison.
 
 ## The commands that reproduce these measurements { #reproduce-the-measurements }
 
 The benchmark runs at the repository root, after the
-[development setup](start.md#run-the-examples).
+[development setup](/re-frame2-dataflow/start/#run-the-examples).
 
 ```sh
 npx playwright install chromium

@@ -1,4 +1,7 @@
-# Aggregates: groups, the counting basis and `:with`
+---
+title: 'Aggregates: groups, the counting basis and :with'
+description: 'How Dataflow groups the matches of a query, which rows an aggregate counts, and how :with changes that.'
+---
 
 An **aggregate** is a `:find` term such as `(sum ?pay)` that reduces
 many matches to one value. The plain variables beside it in `:find`
@@ -13,7 +16,7 @@ row unless the basis holds something that tells them apart.
 
 The examples use the staff table with two additions. Tess is a fourth
 employee who earns the same as Nora in the same department, and
-`:skill` is a [many-valued attribute](eav.md#many-values).
+`:skill` is a [many-valued attribute](/re-frame2-dataflow/eav/#many-values).
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -62,7 +65,7 @@ rows and nothing else.
 
 This is the rule that makes every query result a set, applied before
 the aggregates run and not after. A query without aggregates
-[returns each distinct row once](queries.md#results), so it returns
+[returns each distinct row once](/re-frame2-dataflow/queries/#results), so it returns
 fewer rows when `:find` leaves out a variable. A query with aggregates
 counts and adds fewer rows when the basis leaves one out. The variable
 most often left out is the entity.
@@ -230,7 +233,7 @@ the basis. `count`, `sum` and `avg` are not.
 
 A query with no group key that aggregates one numeric column, like the
 one above, is answered by
-[one pass over that column](execution.md#column-aggregates).
+[one pass over that column](/re-frame2-dataflow/execution/#column-aggregates).
 
 `sum`, `avg`, `min` and `max` accept finite numbers only. `min` and
 `max` do not put strings or keywords in order.
@@ -265,7 +268,7 @@ with a count of zero.
 ;; => #{[:engineering 1]}
 ```
 
-A [materialised view](views.md#materialise) follows the same rule.
+A [materialised view](/re-frame2-dataflow/views/#materialise) follows the same rule.
 When the last row of a group goes, the view drops the row for that
 group. When the last group goes, the view is the empty set.
 
@@ -288,7 +291,7 @@ For example, the view below counts the employees who earn at least
 (d/view tracked :top-paid)         ;; => #{[1]}
 ```
 
-The [transaction report](values.md#transaction-report) shows the row
+The [transaction report](/re-frame2-dataflow/values/#transaction-report) shows the row
 `[1]` leaving the view and nothing taking its place. `tracked` is the
 earlier database, and its view still holds `#{[1]}`. A caller that
 wants a number reads the empty set as zero.
@@ -296,20 +299,20 @@ wants a number reads the empty set as zero.
 ## What a materialised aggregate retains { #maintained-aggregates }
 
 This section applies when a query with aggregates is registered as a
-[view](views.md#materialise). The view keeps the state below, which
+[view](/re-frame2-dataflow/views/#materialise). The view keeps the state below, which
 lets it move a group from its old value to its new one without
 reading the other members of the group again.
 
 | The view keeps | Used for |
 | --- | --- |
-| A [support count](differential.md#support-counts) for each basis row: the number of matches that produce it | Deciding when a row joins its group and when it leaves |
+| A [support count](/re-frame2-dataflow/differential/#support-counts) for each basis row: the number of matches that produce it | Deciding when a row joins its group and when it leaves |
 | For each group, the number of rows | `count`, and the divisor of `avg` |
 | For each group, a running total for each variable under `sum` or `avg` | `sum` and `avg`. No copy of the values is kept. |
 | For each group, a frequency index for each variable under `min`, `max` or `count-distinct`: each value with the number of rows that hold it | `min`, `max` and `count-distinct`. The index is ordered only when `min` or `max` uses it, and aggregates on the same variable share one index. |
 | For each group, the row it last published | Deciding whether the group's result changed |
 
 A transaction reaches the view as
-[signed changes](differential.md#signed-changes). Only the groups
+[signed changes](/re-frame2-dataflow/differential/#signed-changes). Only the groups
 whose basis rows joined or left are touched, and a touched group
 reports a change only when its new row differs from the row it last
 published.
@@ -356,14 +359,14 @@ with `(count ?e)` or `(count-distinct ?e)`, a view takes the
 **value-count form**. It keeps one count for each distinct value of
 the attribute and no support count for individual matches.
 
-The form is sound because an [EV table](storage.md#ev-table) stores
+The form is sound because an [EV table](/re-frame2-dataflow/storage/#ev-table) stores
 each pair of entity and value once, even for a many-valued attribute.
 Within one value, the pairs, the entities and the distinct entities
 are therefore equal in number. Building such a view
-[has been measured](measurements.md#counting-by-value).
+[has been measured](/re-frame2-dataflow/measurements/#counting-by-value).
 
-[`d/explain`](differential.md#explain) reports the form under
-`:value-counts`, and [`:stage-deltas`](differential.md#stage-deltas)
+[`d/explain`](/re-frame2-dataflow/differential/#explain) reports the form under
+`:value-counts`, and [`:stage-deltas`](/re-frame2-dataflow/differential/#stage-deltas)
 then has a single entry, the number of values whose count changed. In
 the transaction below Maya drops SQL and Nora gains it.
 
@@ -481,5 +484,5 @@ currency, store integer units such as cents and keep the returned
 total within the safe integer range.
 
 The exact total belongs to `sum` and `avg`. An
-[arithmetic expression](queries.md#arithmetic) in `:where` is ordinary
+[arithmetic expression](/re-frame2-dataflow/queries/#arithmetic) in `:where` is ordinary
 JavaScript arithmetic.

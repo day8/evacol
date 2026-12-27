@@ -9,7 +9,9 @@
     "tutorial": "node scripts/tutorial.mjs && shadow-cljs compile tutorial && node out/tutorial.js",
     "build": "shadow-cljs release demo && node scripts/offline.mjs",
     "site": "npm run build && npm run site:docs",
-    "site:docs": "shadow-cljs release lesson && uvx zensical@0.1.8 build --clean --strict && node scripts/site.mjs",
+    "site:docs": "shadow-cljs release lesson && node scripts/site.mjs && astro build --root docs",
+    "site:dev": "astro dev --root docs",
+    "site:preview": "astro preview --root docs",
     "test:site": "node scripts/test-site.mjs",
     "test:browser": "node scripts/browser.mjs",
     "bench:browser": "shadow-cljs release perf && node scripts/bench-browser.mjs",
@@ -24,6 +26,9 @@
     "bench": "shadow-cljs release bench && node out/bench.js"
   },
   "devDependencies": {
+    "@astrojs/markdown-satteri": "0.5.1",
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3",
     "datascript": "1.8.1",
     "playwright": "1.59.1",
     "react": "19.3.0",

@@ -1,10 +1,8 @@
 ---
-hide:
-  - toc
-  - path
+title: How novel is “EV per A”?
+description: Where the EV per A layout came from, and the papers that described parts of it first.
+tableOfContents: false
 ---
-
-# How novel is “EV per A”?
 
 When I invented the “EV per A” technique to facilitate vectorised scans
 during queries, I thought I had created something novel. Sadly, a search
@@ -59,12 +57,12 @@ given modern JavaScript engines, typed arrays and WebAssembly SIMD.
 Eventually, I built this library, aimed at re-frame2 (my other love).
 I pitted it against the wonderful DataScript (which is a work of art)
 and found it to be
-[much faster at queries](datascript-benchmarks.md), in fewer lines of
+[much faster at queries](/re-frame2-dataflow/datascript-benchmarks/), in fewer lines of
 code. As a proof of concept, I think it is a win.
 
 ## Prior art
 
-### 1985 — One table per attribute
+### 1985 — One table per attribute { #1985-one-table-per-attribute }
 
 George P. Copeland and Setrag N. Khoshafian,
 [A Decomposition Storage Model](https://cs-people.bu.edu/mathan/reading-groups/papers-classics/dsm.pdf),
@@ -78,7 +76,7 @@ They kept two copies of each attribute table, one ordered by ID and one
 by value. In Dataflow I keep the pairs in ID order and make a reverse
 index optional.
 
-### 2007 — The same trick with triples
+### 2007 — The same trick with triples { #2007-the-same-trick-with-triples }
 
 Daniel J. Abadi, Adam Marcus, Samuel R. Madden and Kate Hollenbach,
 [Scalable Semantic Web Data Management Using Vertical Partitioning](https://www.vldb.org/conf/2007/papers/research/p411-abadi.pdf#page=4),
@@ -92,7 +90,7 @@ There it is. EV per A.
 If Bob lists two skills, his ID appears twice in the skills table. If
 Nora lists none, she takes up no space in that table.
 
-### 2008 — Even the paired vectors
+### 2008 — Even the paired vectors { #2008-even-the-paired-vectors }
 
 Peter A. Boncz, Martin L. Kersten and Stefan Manegold,
 [Breaking the Memory Wall in MonetDB](https://cse.buffalo.edu/~okennedy/courses/papers/monetdb.pdf#page=3),

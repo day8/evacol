@@ -1,6 +1,9 @@
-# Blocks: how an EV table is encoded, measured and updated
+---
+title: 'Blocks: how an EV table is encoded, measured and updated'
+description: How an EV table is split into immutable blocks, how each block encodes its columns, and what a transaction copies.
+---
 
-An [EV table](storage.md#ev-table) is stored as a series of **blocks**.
+An [EV table](/re-frame2-dataflow/storage/#ev-table) is stored as a series of **blocks**.
 A block is an immutable chunk of the table, 512 rows by default, that
 holds the E and V entries for one range of entity IDs. Each block
 picks its own encoding for each column. A run of consecutive IDs needs
@@ -24,12 +27,12 @@ has up to four parts.
 A **typed array** is a JavaScript array of fixed-width numbers, such
 as an `Int32Array` or a `Uint8Array`. The numeric parts of a block are
 typed arrays. Within a block, the E and V columns stay
-[paired by position](storage.md#paired-columns).
+[paired by position](/re-frame2-dataflow/storage/#paired-columns).
 
 The table keeps its blocks in a persistent sorted map, keyed by first
 entity ID. The blocks are in ID order, their ranges do not overlap,
 and all the rows of one entity are in the same block.
-[Lookup by entity ID](storage.md#lookup-by-entity-id) starts in the
+[Lookup by entity ID](/re-frame2-dataflow/storage/#lookup-by-entity-id) starts in the
 sorted map. The target is 512 rows a block unless the schema sets
 another [block size](#block-size).
 
@@ -43,7 +46,7 @@ Blocks are part of the database value. No file, connection or worker
 stands behind them. A database value that is still referenced keeps
 its blocks. When no database value and no read in progress refers to a
 block, its arrays become eligible for garbage collection. A
-[snapshot](values.md#save-and-restore) holds facts and not blocks, so
+[snapshot](/re-frame2-dataflow/values/#save-and-restore) holds facts and not blocks, so
 `d/restore` packs every table again.
 
 The database below holds the three employees used throughout these
@@ -90,7 +93,7 @@ that starts at 3,000,000,000 and whose last ID is 900 places further
 on needs two bytes per offset.
 
 Two things end a consecutive run. An entity with no value for the
-attribute [leaves a gap](storage.md#missing-and-repeated-values), and
+attribute [leaves a gap](/re-frame2-dataflow/storage/#missing-and-repeated-values), and
 an entity with several values repeats its ID. The first and last ID
 cannot tell a full run from a run with one repeat and one gap, such as
 `101 101 103`, so the block writer checks every ID before it omits the
@@ -136,7 +139,7 @@ leaves 511 values and adds 511 offsets of two bytes each.
 
 ## How the block stores V { #v-encoding }
 
-The attribute's `:type` in the [schema](values.md#schema) decides how
+The attribute's `:type` in the [schema](/re-frame2-dataflow/values/#schema) decides how
 a block stores V. A number or a boolean goes into a typed array whose
 width the type fixes. A keyword, an `:any` value or a repeated string
 goes into the block's dictionary once, and the V column holds a code
@@ -176,7 +179,7 @@ each.
 | `:dept` | The codes `0 0 1` in a `Uint8Array`, with the dictionary `:engineering`, `:sales` | 3 |
 | `:salary` | `120000 95000 105000` in an `Int32Array` | 12 |
 
-[`d/datoms`](storage.md#datoms) resolves the department codes.
+[`d/datoms`](/re-frame2-dataflow/storage/#datoms) resolves the department codes.
 
 ```clojure
 (mapv #(:bytes (d/table-info staff %)) [:name :dept :salary])
@@ -252,13 +255,13 @@ The figure shows three of these blocks. All have consecutive IDs from
 the names are held directly, and the offices are three one-byte codes
 beside a dictionary of two strings.
 
-![A consecutive block starts at ID 101. The office dictionary maps code 0 to Sydney and 1 to Perth. The array of codes is 0, 0, 1, so employees 101 and 102 share Sydney.](inside-a-block.svg)
+![A consecutive block starts at ID 101. The office dictionary maps code 0 to Sydney and 1 to Perth. The array of codes is 0, 0, 1, so employees 101 and 102 share Sydney.](../../assets/inside-a-block.svg)
 
 The dictionary serves searches as well as space. A search tests each
 distinct string once and then compares codes, as the second half of
 the figure shows.
-[How a query runs](execution.md#dictionary-scans) describes those
-scans. The [playground](playground.md#string-columns) shows both kinds
+[How a query runs](/re-frame2-dataflow/execution/#dictionary-scans) describes those
+scans. The [playground](/re-frame2-dataflow/playground/#string-columns) shows both kinds
 of block for six people, using `d/string-block`.
 
 ## `d/table-info` and `d/retained-info` report what a table occupies { #measuring }
@@ -278,7 +281,7 @@ they understate the memory in use.
 | `:blocks` | The number of blocks. |
 | `:block-size` | The target number of rows in a block. |
 | `:bytes` | The total size of the E and V typed arrays. |
-| `:indexed?` | `true` when the attribute has a [reverse index](indexes.md#reverse-index). |
+| `:indexed?` | `true` when the attribute has a [reverse index](/re-frame2-dataflow/indexes/#reverse-index). |
 
 `(d/retained-info dbs attr)` takes a collection of database values and
 returns a map with four keys. A block, a typed array or a dictionary
@@ -342,7 +345,7 @@ offsets and eight of values, beside the 12 bytes that `staff` keeps.
 ;; => {:bytes 22 :buffers 3 :blocks 2 :dictionary-entries 0}
 ```
 
-The [memory-for-undo measurements](measurements.md#memory-for-undo)
+The [memory-for-undo measurements](/re-frame2-dataflow/measurements/#memory-for-undo)
 use `d/retained-info` to count what a history of 129 database values
 retains.
 
@@ -353,7 +356,7 @@ changed fact, it writes new arrays and puts a new block into a new
 sorted map. Every other block of that table, and every table that the
 transaction did not edit, is shared with the parent database. The
 parent keeps all of its arrays and stays
-[valid](values.md#database-values).
+[valid](/re-frame2-dataflow/values/#database-values).
 
 An edit to one fact copies at most one block of one table. It often
 copies less, because the new block can share a column or a dictionary
@@ -395,7 +398,7 @@ arrays.
 ;; => {:bytes 18 :buffers 3 :blocks 2 :dictionary-entries 0}
 ```
 
-The tables receive the net [changes](values.md#transaction-report) of
+The tables receive the net [changes](/re-frame2-dataflow/values/#transaction-report) of
 a transaction. An edit that states a fact already present changes
 nothing, and the new database shares the whole table.
 
@@ -408,15 +411,15 @@ nothing, and the new database shares the whole table.
 
 Given a database with no entities and a transaction made only of
 additions, `d/db-with` takes a
-[shorter path](values.md#load-an-initial-batch). The loader packs each
+[shorter path](/re-frame2-dataflow/values/#load-an-initial-batch). The loader packs each
 table straight from the transaction. `d/with` does not take it.
 
 Outside the EV tables, a transaction
-[updates the reverse index](indexes.md#maintenance) of an edited
-attribute, and the [entity directory](ea.md#entity-directory) when an
+[updates the reverse index](/re-frame2-dataflow/indexes/#maintenance) of an edited
+attribute, and the [entity directory](/re-frame2-dataflow/ea/#entity-directory) when an
 entity gains or loses an attribute.
 
-<details markdown="1">
+<details>
 <summary>When can a transaction reuse an array?</summary>
 
 A new block shares an array with the block it replaces when the change
@@ -486,7 +489,7 @@ an edit against the number of blocks. A smaller block means less
 copying when a transaction touches it. It also means more blocks for
 the same rows, so a scan visits more of them, and each block carries
 its own dictionary. The
-[comparison with DataScript](datascript-benchmarks.md) times the same
+[comparison with DataScript](/re-frame2-dataflow/datascript-benchmarks/) times the same
 transactions with blocks of 512 rows and of 64. Both kinds of work
 need measuring before the size is changed.
 

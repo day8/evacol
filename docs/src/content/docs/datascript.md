@@ -1,4 +1,7 @@
-# Differences from DataScript: what carries over and what changes
+---
+title: 'Differences from DataScript: what carries over and what changes'
+description: What a DataScript program can keep and what it has to change to run on Dataflow.
+---
 
 Dataflow and [DataScript](https://github.com/tonsky/datascript) share
 seven function names, and each of the seven behaves differently in
@@ -30,13 +33,13 @@ language.
 
 | Call in Dataflow | How it differs from DataScript |
 | --- | --- |
-| `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. A transaction, a pull or a query that names an undeclared attribute throws. |
-| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, all with explicit positive integer IDs. You allocate the IDs. There are no tempids, lookup refs, nested entity maps or identity upserts. |
-| `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data`, `:tempids` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. |
+| `(d/empty-db schema)` | The [schema](/re-frame2-dataflow/values/#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](/re-frame2-dataflow/indexes/#reverse-index) and `:unique?` rejects a value that another entity already holds. A transaction, a pull or a query that names an undeclared attribute throws. |
+| `(d/db-with db tx)` | A [transaction](/re-frame2-dataflow/values/#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, all with explicit positive integer IDs. You allocate the IDs. There are no tempids, lookup refs, nested entity maps or identity upserts. |
+| `(d/with db tx)` | The [report](/re-frame2-dataflow/values/#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data`, `:tempids` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. |
 | `(d/q query db & inputs)` | The result is always a set of rows, each a vector. Only [part of the query language](#queries) is accepted. |
-| `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a flat vector of attributes or `'[*]`. The result for an existing entity always includes `:db/id`. A reference comes back as an ID, a many-valued attribute as a set and a missing entity as `nil`. |
-| `(d/pull-many db attrs ids)` | [`d/pull-many`](pull.md#pull-many) applies the same flat pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
-| `(d/datoms db attr)` | A different operation. [`d/datoms`](storage.md#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
+| `(d/pull db attrs id)` | [`d/pull`](/re-frame2-dataflow/pull/#pull) takes a flat vector of attributes or `'[*]`. The result for an existing entity always includes `:db/id`. A reference comes back as an ID, a many-valued attribute as a set and a missing entity as `nil`. |
+| `(d/pull-many db attrs ids)` | [`d/pull-many`](/re-frame2-dataflow/pull/#pull-many) applies the same flat pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
+| `(d/datoms db attr)` | A different operation. [`d/datoms`](/re-frame2-dataflow/storage/#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
 
 For example, the block below builds the three employees used across
 this site and gives Bob a reference to his manager. The schema names
@@ -83,7 +86,7 @@ aggregates. Dataflow rejects a section or a clause form outside that
 part with an error. It does not interpret a constant, so a lookup ref
 or a nested call written where a value belongs is accepted as plain
 data and is not resolved or evaluated.
-[The limits of the query language](queries.md#limits) lists what is
+[The limits of the query language](/re-frame2-dataflow/queries/#limits) lists what is
 left out.
 
 For example, the query below finds everyone who earns at least a given
@@ -112,18 +115,18 @@ Queries fall into three groups.
   repeated variables, constants, the wildcard `_`, scalar `:in`
   inputs, arithmetic, comparison predicates, `(not [...])` around one
   pattern, `:with` and the six aggregates. Keep the
-  [clause order](queries.md#clause-order), so that a variable is bound
+  [clause order](/re-frame2-dataflow/queries/#clause-order), so that a variable is bound
   before a predicate or a negation uses it.
 * **Needs rewriting.** Scalar, collection, tuple and map return forms,
   pull expressions inside `:find`, attribute variables, several
   databases, relation or collection inputs, arbitrary functions,
   disjunctions, `not-join` and rules. For one recursive rule,
   reachability along a reference attribute,
-  [`d/closure`](recursion.md#closure) maintains the transitive
+  [`d/closure`](/re-frame2-dataflow/recursion/#closure) maintains the transitive
   closure. It does not evaluate arbitrary recursive rules.
 * **Needs its numbers checked.** Dataflow accumulates finite
   floating-point sums and averages exactly and
-  [rounds the result once](aggregates.md#numeric-behaviour). Ordered
+  [rounds the result once](/re-frame2-dataflow/aggregates/#numeric-behaviour). Ordered
   comparisons require numbers.
 
 An attribute that the schema does not declare is an error in a
@@ -138,7 +141,7 @@ query here.
 ```
 
 The results of the shared part are
-[cross-checked against DataScript 1.8.1](testing.md#datascript-cross-checks)
+[cross-checked against DataScript 1.8.1](/re-frame2-dataflow/testing/#datascript-cross-checks)
 for a fixed set of query shapes. Those checks do not establish general
 compatibility. A port should run its own queries and transactions on
 both libraries and compare the shapes of the results as well as the
@@ -159,7 +162,7 @@ or `listen!`.
 In a re-frame2 application the database is kept in app-db. An event
 handler computes the next database with `d/db-with` and returns it as
 part of the new app-db value. A
-[live query](re-frame2.md#live-query) keeps a query's result current
+[live query](/re-frame2-dataflow/re-frame2/#live-query) keeps a query's result current
 for as long as a subscription uses it. Without re-frame2, the program
 holds the current database wherever it keeps its other state and
 replaces it after each transaction.
@@ -180,8 +183,8 @@ forms are covered above. The table lists the rest.
 | --- | --- |
 | Lazy `entity` navigation | Nothing lazy. `d/pull` returns a plain map in which a reference is an ID. Following it takes another pull or a join in a query. |
 | Nested pull patterns | A flat vector of attributes, or `'[*]`. |
-| A transaction ID on every datom | None. A fact is an entity, an attribute and a value, as [the T in EAVT](about-indexes.md#what-does-the-t-in-eavt-mean) explains. `d/with` reports what one transaction changed. Undo keeps the [earlier database](values.md#database-values). |
+| A transaction ID on every datom | None. A fact is an entity, an attribute and a value, as [the T in EAVT](/re-frame2-dataflow/about-indexes/#what-does-the-t-in-eavt-mean) explains. `d/with` reports what one transaction changed. Undo keeps the [earlier database](/re-frame2-dataflow/values/#database-values). |
 | Filtered databases | No equivalent. |
 | Index ranges | Dataflow keeps no index sorted by value. A range is a predicate in a query. |
-| Schema replacement | The declared attributes are fixed by `d/empty-db`. The only later addition is a read-only [derived attribute](derive.md#derive). |
-| DataScript serialisation | [`d/snapshot` and `d/restore`](values.md#save-and-restore), in Dataflow's own format. `d/restore` does not read a saved DataScript database. |
+| Schema replacement | The declared attributes are fixed by `d/empty-db`. The only later addition is a read-only [derived attribute](/re-frame2-dataflow/derive/#derive). |
+| DataScript serialisation | [`d/snapshot` and `d/restore`](/re-frame2-dataflow/values/#save-and-restore), in Dataflow's own format. `d/restore` does not read a saved DataScript database. |

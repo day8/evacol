@@ -1,6 +1,9 @@
-# Live queries in re-frame2: a subscription that owns a view
+---
+title: 'Live queries in re-frame2: a subscription that owns a view'
+description: How the optional adapter turns a Datalog query into a re-frame2 subscription that owns a materialised view.
+---
 
-A **live query** is a [materialised view](views.md) that belongs to a
+A **live query** is a [materialised view](/re-frame2-dataflow/views/) that belongs to a
 re-frame2 subscription and not to the database. The view is built when
 the subscription is first read. It is advanced when the database value
 held in application state is replaced, and it is released when the
@@ -11,7 +14,7 @@ In [re-frame2](https://github.com/day8/re-frame2), a **subscription**
 is a named value computed from **app-db**, the application's state,
 and registered with `rf/reg-sub`. A component reads the subscription
 while it is on screen and stops when it leaves. With a live query,
-app-db holds a [database value](values.md#database-values) and the
+app-db holds a [database value](/re-frame2-dataflow/values/#database-values) and the
 subscription's handler is a Datalog query over it. An event handler
 only stores the next database value. No handler or component works
 out which rows to add or remove.
@@ -20,7 +23,7 @@ re-frame2 is optional. Everything in `re-frame2.dataflow` runs in
 plain ClojureScript, and the library does not depend on re-frame2.
 The namespace `re-frame2.dataflow.live` adds live queries through
 three functions, `live/adapter`, `live/query` and `live/status`.
-[Choosing between `d/q`, a view and a live query](views.md#choosing)
+[Choosing between `d/q`, a view and a live query](/re-frame2-dataflow/views/#choosing)
 compares the three ways to get a result.
 
 ## `live/adapter` ties a view's lifetime to a reaction { #adapter }
@@ -64,12 +67,12 @@ Four rules apply.
 `(live/query path query)` returns a handler for `rf/reg-sub`. `path`
 is a vector that locates the database value inside app-db, as `get-in`
 would. `query` is a query vector in the
-[grammar that `d/q` accepts](queries.md#query-shape). The
+[grammar that `d/q` accepts](/re-frame2-dataflow/queries/#query-shape). The
 subscription's value is the query's result, a set of rows.
 
 A **subscription vector** is a subscription's ID followed by any
 arguments, such as `[::earners 100000]`. The arguments become the
-query's [scalar inputs](queries.md#inputs). They are matched in order
+query's [scalar inputs](/re-frame2-dataflow/queries/#inputs). They are matched in order
 to the variables that follow `$` in `:in`, and there must be exactly
 as many arguments as variables. A query with no `:in` takes a
 subscription vector that holds the ID alone.
@@ -130,7 +133,7 @@ the reaction decides who shares the view and how long it lives.
   elsewhere and the database value is the same object, the previous
   result is returned at once.
 * **Stable when unchanged.** When an advance leaves the result as it
-  was, subscribers receive [the same object](views.md#result-identity)
+  was, subscribers receive [the same object](/re-frame2-dataflow/views/#result-identity)
   as before, and a watch on the reaction is not notified.
 * **Released with the last subscriber.** When the last subscriber
   unsubscribes, re-frame2 disposes of the reaction and the view is
@@ -153,7 +156,7 @@ replaces it with the result of `d/db-with`.
 
 The code needs re-frame2, so the documentation checker does not run
 it. It runs in
-[a REPL in the integration project](testing.md#integration-repl),
+[a REPL in the integration project](/re-frame2-dataflow/testing/#integration-repl),
 with the wrapped plain-atom adapter installed and `example.team`
 under the alias `team`. The keywords registered there as `::earners` and
 `::team` are therefore written `::team/earners` and `::team/team`.
@@ -202,7 +205,7 @@ is notified once, for the raise that changed the result.
 
 Subscriptions with different arguments have different results, and
 each has its own view. They can still share an
-[arrangement](execution.md#arrangements). Live queries that look up
+[arrangement](/re-frame2-dataflow/execution/#arrangements). Live queries that look up
 the same attribute or view by the same columns use one arrangement
 between them. It is held outside the database value for as long as at
 least one live query reads it.
@@ -237,12 +240,12 @@ one arrangement, which maps each team to the entity IDs on it.
   view in the database already keeps the same arrangement, live
   queries read that one and build nothing.
 
-A [reverse index](indexes.md#reverse-index) declared with
+A [reverse index](/re-frame2-dataflow/indexes/#reverse-index) declared with
 `:index? true` removes the need for the arrangement. It stays in the
 database with no subscribers at all. That costs work at load time and
 on every edit to the attribute, and it can make the first read
 cheaper. The
-[benchmark with one and with eight subscriptions](measurements.md#sharing-live-indexes)
+[benchmark with one and with eight subscriptions](/re-frame2-dataflow/measurements/#sharing-live-indexes)
 measures both choices.
 
 ## A reader that misses edits catches up within limits { #missed-edits }
@@ -263,7 +266,7 @@ the next read, and several database values can pass in the meantime.
 * **One transaction.** The changes from a database to its direct child
   are always handed over complete, however many there are.
 * **A short gap.** The
-  [signed changes](differential.md#signed-changes) of the transactions
+  [signed changes](/re-frame2-dataflow/differential/#signed-changes) of the transactions
   are summed and the view advances once on the net change. Changes
   that cancel disappear, so a raise followed by its reversal leaves
   nothing to process. No intermediate result is produced.
@@ -301,7 +304,7 @@ result rows.
 | `:advances` | How many times the view was advanced by changes to something the query reads. |
 | `:skips` | How many times a new database value arrived whose net changes touched nothing the query reads. |
 | `:last-batches` | The number of transactions covered by the most recent advance or skip. Absent after a build. |
-| `:last-work` | The work of the most recent advance, in the form `d/with` reports under `:work` for a view, including [`:stage-deltas`](differential.md#stage-deltas). Absent after a build or a skip. |
+| `:last-work` | The work of the most recent advance, in the form `d/with` reports under `:work` for a view, including [`:stage-deltas`](/re-frame2-dataflow/differential/#stage-deltas). Absent after a build or a skip. |
 | `:indexes` | One entry for each arrangement the view reads. `:owner` is `:live` when live queries hold it and `:database` when a materialised view does. `:keys` is its number of distinct keys. A `:live` entry also has `:readers`, the number of live queries sharing it. A reverse index adds no entry. |
 
 For example, the lifecycle check opens two subscriptions that look up
@@ -366,7 +369,7 @@ ordinary dispatch for events from the user interface.
 A database value in app-db is not plain data. It holds references to
 private typed arrays, so a printed app-db or a JSON copy of it can't
 be turned back into a database. Persistence and server rendering go
-through [`d/snapshot` and `d/restore`](values.md#save-and-restore),
+through [`d/snapshot` and `d/restore`](/re-frame2-dataflow/values/#save-and-restore),
 which carry the stored facts and the definitions of the database's
 views.
 

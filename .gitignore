@@ -10,6 +10,11 @@
 /demo/public/js/
 /integration/.shadow-cljs/
 /integration/upstream/
+/docs/.astro/
+/docs/node_modules/
+/docs/public/assets/
+/docs/public/compare/
+/docs/public/try/
 .DS_Store
 *.log
 *.local.edn

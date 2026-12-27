@@ -1,6 +1,9 @@
-# How a view is maintained: signed changes through the query's steps
+---
+title: "How a view is maintained: signed changes through the query's steps"
+description: How a transaction’s signed changes pass through the steps of a query and become the change to its result.
+---
 
-A [materialised view](views.md) is not recomputed when the database
+A [materialised view](/re-frame2-dataflow/views/) is not recomputed when the database
 changes. Its query is compiled into a pipeline of **steps**, one for
 each clause of `:where`. A transaction enters the pipeline as
 **signed changes**: each fact it removed, with a weight of `-1`, and
@@ -19,12 +22,12 @@ database.
 
 `d/materialise` compiles each clause of the query into one step, in
 the order the clauses are written. `d/q` compiles a query in the same
-way, then [evaluates it once](execution.md) and keeps nothing. A view
+way, then [evaluates it once](/re-frame2-dataflow/execution/) and keeps nothing. A view
 keeps its steps and their working state in the database value.
 
 A step has up to two inputs.
 
-* The **left input** is the [bindings](eav.md#patterns) produced by
+* The **left input** is the [bindings](/re-frame2-dataflow/eav/#patterns) produced by
   the step before it. The first step receives a single starting
   binding, which holds the view's inputs and is otherwise empty.
 * The **right input** is the rows of the step's **source**: the EV
@@ -83,7 +86,7 @@ three employees used across this guide.
 ```
 
 One kind of view does not run this pipeline. A view in the
-[value-count form](aggregates.md#value-counts) is built and updated
+[value-count form](/re-frame2-dataflow/aggregates/#value-counts) is built and updated
 from one count for each value, so it keeps no index of its left input
 and reports `:left-keys` as 0.
 
@@ -102,7 +105,7 @@ the changed facts of its source as changes to its right input. It
 receives the changes that left the step before it as changes to its
 left input, where the rows are bindings. The changes that leave the
 projection are result rows with a weight of `+1` or `-1`. The
-[transaction report](values.md#transaction-report) that `d/with`
+[transaction report](/re-frame2-dataflow/values/#transaction-report) that `d/with`
 returns shows the first under `:changes` and the last under
 `:view-changes`.
 
@@ -165,9 +168,9 @@ With `?pay` dropped, the output of step 3 is `?e = 102` with `-1` and
 
 Step 4 receives nothing and looks up no name. `:view-changes` is
 empty, and the view's result is
-[the same object](views.md#result-identity) as before.
+[the same object](/re-frame2-dataflow/views/#result-identity) as before.
 
-![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](differential-dataflow.svg)
+![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](../../assets/differential-dataflow.svg)
 
 Cancellation depends on what the query returns. A variable named in
 `:find` is needed to the end, so it is never dropped. The view below
@@ -255,7 +258,7 @@ database after the transaction.
 (:view-changes moved) ;; => {:seniors {[102 "Bob"] -1}}
 ```
 
-<details markdown="1">
+<details>
 <summary>When both inputs of a step change in one transaction</summary>
 
 The transaction below moves Bob to Sales and gives him his second
@@ -312,16 +315,16 @@ holds the engineers who passed the test.
 ```
 
 A step does not keep its source. It reads the source from the database
-value by the [access path](execution.md#access-paths) chosen when the
+value by the [access path](/re-frame2-dataflow/execution/#access-paths) chosen when the
 query was compiled, for example by entity ID in the EV table, through
-a [reverse index](indexes.md#reverse-index) or through an arrangement.
+a [reverse index](/re-frame2-dataflow/indexes/#reverse-index) or through an arrangement.
 
 These indexes are part of what a view costs in memory, with its
 arrangements, its support counts and its result. Their size follows
 the number of bindings that reach each step, not the size of the
 result, so a clause that rejects many rows is cheaper early in
 `:where` than late. The order of the steps is the
-[order of the clauses](execution.md#clause-order).
+[order of the clauses](/re-frame2-dataflow/execution/#clause-order).
 
 All of this state is immutable and belongs to the database value, as
 the view's result does. A transaction builds new state for the steps
@@ -332,7 +335,7 @@ databases made from the same parent each carry their own.
 
 A pattern step that must find rows by something other than entity ID,
 where no reverse index exists, reads an
-[arrangement](execution.md#arrangements). A view builds its
+[arrangement](/re-frame2-dataflow/execution/#arrangements). A view builds its
 arrangements when it is registered, stores them in the database value
 and updates each one in every transaction that changes its source.
 
@@ -411,11 +414,11 @@ of `[:engineering]` from 2 to 1, and the second lowers it from 1 to 0.
 An aggregate is computed from the same counts. The projection keeps
 them for the rows that feed each group and updates a group from the
 rows that entered or left it, as
-[Aggregates](aggregates.md#maintained-aggregates) describes.
+[Aggregates](/re-frame2-dataflow/aggregates/#maintained-aggregates) describes.
 
 ## Negation compares existence before and after { #negation }
 
-A [negated pattern](queries.md#negation), `(not […])`, keeps a binding
+A [negated pattern](/re-frame2-dataflow/queries/#negation), `(not […])`, keeps a binding
 when no fact matches the pattern. **Its step compares whether a match
 exists before the transaction with whether one exists after it.** The
 step can't use the join rule, because the answer depends on whether
@@ -469,7 +472,7 @@ his row enters the view.
 ## Views that read other views { #views-on-views }
 
 A step that reads another view through a
-[view clause](views.md#composing-views) receives that view's changed
+[view clause](/re-frame2-dataflow/views/#composing-views) receives that view's changed
 rows on its right, as a pattern step receives changed facts.
 
 To **advance** a view is to run its pipeline for one transaction.
@@ -497,10 +500,10 @@ second raise `:seniors` cancels the change and reports nothing, so
 ;; => {:seniors {:stage-deltas [0 2 0 0] :output-count 0}}
 ```
 
-A [derived attribute](derive.md#derive) is advanced in the same
+A [derived attribute](/re-frame2-dataflow/derive/#derive) is advanced in the same
 way, and its changed rows are also written to its EV table.
 `d/closure` is advanced in the same order by
-[an algorithm of its own](recursion.md#how-closure-is-maintained).
+[an algorithm of its own](/re-frame2-dataflow/recursion/#how-closure-is-maintained).
 
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
@@ -584,7 +587,7 @@ the step is absent.
 | `:source` | The attribute or view a pattern reads. |
 | `:negative?` | Whether a pattern is negated. |
 | `:cols` | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. |
-| `:access` | The pattern's [access path](execution.md#access-paths), one of six keywords. |
+| `:access` | The pattern's [access path](/re-frame2-dataflow/execution/#access-paths), one of six keywords. |
 | `:expr` | The form of a predicate or expression. |
 | `:scan-filter` | The operator and constant of a predicate that the first step applied during its scan when the view was built. |
 | `:retain` | The variables the step's output keeps. Present when a variable bound so far is no longer needed. |
@@ -609,7 +612,7 @@ Dataflow takes two ideas from differential dataflow: changes that
 carry signed weights, and indexes that a join keeps between updates.
 It applies them to one batch of net changes between two database
 values, which for a view kept in the database is one transaction. A
-[live query](re-frame2.md#missed-edits) that missed a few transactions
+[live query](/re-frame2-dataflow/re-frame2/#missed-edits) that missed a few transactions
 receives their summed changes as one batch.
 
 The [original model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
@@ -621,7 +624,7 @@ this out.
   being applied. The before and after of the join rule are the two
   database values.
 * **No general recursion.** A view can't read itself. The one
-  recursive computation, the [transitive closure](recursion.md#closure)
+  recursive computation, the [transitive closure](/re-frame2-dataflow/recursion/#closure)
   of a reference attribute, is built in.
 * **No distributed progress tracking and no separate runtime.** The
   pipeline is written in ClojureScript, is held as immutable data and

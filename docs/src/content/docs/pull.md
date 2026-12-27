@@ -1,4 +1,7 @@
-# Pull: one entity's facts as a map
+---
+title: "Pull: one entity's facts as a map"
+description: How d/pull and d/pull-many return the facts about an entity as a map.
+---
 
 **Pull** takes an entity ID and returns that entity's facts as one
 map, with an entry for each attribute. `d/pull` does this for one ID
@@ -7,8 +10,8 @@ entities?” with a set of rows. Pull answers “what is known about this
 entity?” with a map.
 
 Pull finds an entity's attributes through the
-[entity directory](ea.md#entity-directory), so it reads only the
-[EV tables](storage.md#ev-table) that hold something for the ID.
+[entity directory](/re-frame2-dataflow/ea/#entity-directory), so it reads only the
+[EV tables](/re-frame2-dataflow/storage/#ev-table) that hold something for the ID.
 
 ## `d/pull` returns one entity as a map { #pull }
 
@@ -18,7 +21,7 @@ for each requested attribute that the entity has. When the database
 holds no fact about the ID, it returns `nil`.
 
 The examples use the three employees of the staff table. The
-[schema](values.md#schema) also declares `:skill`, which can hold many
+[schema](/re-frame2-dataflow/values/#schema) also declares `:skill`, which can hold many
 values, and `:manager`, whose value is another employee's ID. No
 employee has either of them yet. The last form below pulls Bob's name
 and salary.
@@ -40,7 +43,7 @@ and salary.
 ;; => {:db/id 102 :name "Bob" :salary 95000}
 ```
 
-The map gathers two of Bob's [facts](eav.md#eav), `[102 :name "Bob"]`
+The map gathers two of Bob's [facts](/re-frame2-dataflow/eav/#eav), `[102 :name "Bob"]`
 and `[102 :salary 95000]`. Their shared entity becomes the value of
 `:db/id`. Each attribute becomes a key, with the fact's value under
 it.
@@ -76,7 +79,7 @@ doesn't declare is an error, where an attribute that the entity lacks
 is only left out. Pull has no nested form, and a map such as
 `{:manager [:name]}` is rejected as an unknown attribute. The argument
 must be a vector, so a list or a set of attributes throws as well. So
-does an ID that is not a valid [entity ID](values.md#entity-ids).
+does an ID that is not a valid [entity ID](/re-frame2-dataflow/values/#entity-ids).
 
 The pull below asks for `:email`, which the schema doesn't declare.
 
@@ -93,7 +96,7 @@ decide its content.
 
 * **A missing attribute is omitted.** The map has no key for an
   attribute the entity lacks, and no `nil` stands in for it.
-  [An absent value](values.md#missing-values) is the absence of a
+  [An absent value](/re-frame2-dataflow/values/#missing-values) is the absence of a
   fact.
 * **A missing entity is `nil`.** An entity exists while at least one
   fact has it as its entity. Being the value of another entity's
@@ -117,7 +120,7 @@ entity has the ID `999`.
 Bob's map has no `:manager` key. A pull of `999` returns `nil`
 whatever it asks for.
 
-`:manager` is a [reference](eav.md#references). The database below
+`:manager` is a [reference](/re-frame2-dataflow/eav/#references). The database below
 adds two of them: Bob reports to Maya, and Nora reports to Bob.
 
 ```clojure
@@ -134,7 +137,7 @@ adds two of them: Bob reports to Maya, and Nora reports to Bob.
 The first pull returns `101`, Maya's ID, and nothing else about her.
 The second passes that ID to another pull to get her name.
 
-`:skill` is [many-valued](eav.md#many-values). The database below
+`:skill` is [many-valued](/re-frame2-dataflow/eav/#many-values). The database below
 gives Maya one skill and Bob two. Nora has none.
 
 ```clojure
@@ -188,7 +191,7 @@ example below, `:name` is declared and `:email` is not.
 ### The display order and the visible window are chosen before the pull { #display-order }
 
 `d/pull-many` keeps the caller's order because a query result has
-none. [`d/q` returns a set of rows](eav.md#in-clojurescript). The
+none. [`d/q` returns a set of rows](/re-frame2-dataflow/eav/#in-clojurescript). The
 order in which entities are displayed is the caller's choice, made by
 sorting the IDs taken from those rows. When only part of a long list
 is on screen, it is cheapest to cut the sorted IDs down to that window
@@ -215,6 +218,6 @@ walks each requested EV table once, in step with the IDs. A long
 request in any other order is sorted internally first, and each result
 is still written at the caller's position. A short request whose IDs
 are out of order or far apart is read with one lookup for each ID. In
-the [pull measurements](measurements.md#counts-and-page-reads),
+the [pull measurements](/re-frame2-dataflow/measurements/#counts-and-page-reads),
 pulling two attributes for 4,096 of 65,536 employees took 0.43 ms when
 the IDs were adjacent and 0.61 ms when they were scattered.

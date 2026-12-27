@@ -1,10 +1,13 @@
-# The entity directory: which attributes each entity has
+---
+title: 'The entity directory: which attributes each entity has'
+description: The index that maps each entity ID to the set of its attributes, and how a pull uses it.
+---
 
-The [EV tables](storage.md#ev-table) are reached by attribute, so an
+The [EV tables](/re-frame2-dataflow/storage/#ev-table) are reached by attribute, so an
 ID on its own doesn't say which tables hold a fact about that entity.
 The **entity directory** records it. It maps each entity ID to the set
 of attributes that entity has, and it holds no values.
-[`d/pull`](pull.md#pull) reads the entry for the ID, then fetches each
+[`d/pull`](/re-frame2-dataflow/pull/#pull) reads the entry for the ID, then fetches each
 value from that attribute's EV table.
 
 ## The entity directory maps an ID to its attributes { #entity-directory }
@@ -13,7 +16,7 @@ The entity directory has one entry for each entity that has at least
 one fact. The entry is the set of that entity's attributes. By analogy
 with EV, its shape is EA: an entity beside its attributes.
 
-The examples use three employees. The [schema](values.md#schema) also
+The examples use three employees. The [schema](/re-frame2-dataflow/values/#schema) also
 declares `:skill`, which can hold many values, and `:manager`, whose
 value is another employee's ID. In `db` nobody has either. In `staff`,
 Bob reports to Maya and Nora reports to Bob.
@@ -64,10 +67,10 @@ and to no others.
    entry. For a vector of attribute names it is each requested
    attribute that the entry contains.
 3. For each of those attributes it
-   [finds the ID in the EV table](storage.md#lookup-by-entity-id) and
+   [finds the ID in the EV table](/re-frame2-dataflow/storage/#lookup-by-entity-id) and
    puts the value, or the set of values, into the map.
 
-![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](entity-pull.svg)
+![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](../../assets/entity-pull.svg)
 
 The table below lists the tables that three pulls read in `db`, whose
 schema declares five attributes.
@@ -83,12 +86,12 @@ alone. A schema with hundreds of attributes would add nothing to its
 work. The second pull finds no `:manager` in Bob's entry, so it never
 searches that table.
 
-[`d/pull-many`](pull.md#pull-many) with a vector of attribute names
+[`d/pull-many`](/re-frame2-dataflow/pull/#pull-many) with a vector of attribute names
 uses the directory to tell which of the IDs exist, then reads each
 requested table for the whole batch. With `'[*]` it performs one pull
 for each ID.
 
-A [derived attribute](derive.md#derive) is entered in the directory
+A [derived attribute](/re-frame2-dataflow/derive/#derive) is entered in the directory
 like a stored one, so a pull with `'[*]` returns it as well.
 
 ### A query doesn't read the entries { #a-query-doesnt-read-the-entries }
@@ -122,7 +125,7 @@ also have a manager, so there are two.
 The counts say how many entities have each set of attributes, without
 any entry or any value being read. A count query that tests only
 whether attributes are present
-[is answered from them](execution.md#field-set-counts).
+[is answered from them](/re-frame2-dataflow/execution/#field-set-counts).
 
 For example, the query below counts the employees who have both a
 department and a manager.
@@ -178,7 +181,7 @@ the field set it had in `db`.
 In `promoted`, the field set with `:manager` has a count of 1. `staff`
 still reports 2, from its own counts.
 
-[`[:db/retractEntity e]`](values.md#retraction) removes every fact
+[`[:db/retractEntity e]`](/re-frame2-dataflow/values/#retraction) removes every fact
 about an entity, and with them its entry.
 
 ```clojure
@@ -190,7 +193,7 @@ about an entity, and with them its entry.
 
 `departed` has no entry for `103`. `staff` still has Nora's.
 
-<details id="how-the-directory-stores-fields" markdown="1">
+<details id="how-the-directory-stores-fields">
 <summary>How the directory is stored</summary>
 
 The directory has two forms. Both answer the same lookup, from an ID
@@ -202,7 +205,7 @@ set. The three employees on this page are held this way.
 The second form divides the entity IDs into **pages** of 512
 consecutive IDs: 1 to 512, 513 to 1,024, and so on. Page boundaries
 are fixed. They have nothing to do with where an EV table splits into
-[blocks](blocks.md#blocks). Each page takes one of four layouts,
+[blocks](/re-frame2-dataflow/blocks/#blocks). Each page takes one of four layouts,
 depending on how many entities it holds and how many field sets they
 use.
 
@@ -230,12 +233,12 @@ Code `0` marks an ID with no entity. The other codes index the page's
 own list, so a code has no meaning outside its page.
 
 The form is chosen when the database is first loaded. An
-[initial batch](values.md#load-an-initial-batch) of additions loaded
+[initial batch](/re-frame2-dataflow/values/#load-an-initial-batch) of additions loaded
 into an empty database builds pages when at least half of the occupied
 pages hold 32 or more entities. Otherwise it builds the persistent map.
 Later transactions edit whichever form the database has, so a database
 that starts small and grows one transaction at a time keeps the map.
-[Measured costs](measurements.md#directory-and-columns) gives the
+[Measured costs](/re-frame2-dataflow/measurements/#directory-and-columns) gives the
 memory retained for uniform, varied and sparse data.
 
 A transaction works out the final field set of each entity whose

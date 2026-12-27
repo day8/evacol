@@ -1,4 +1,7 @@
-# Materialised views: keeping a query result current
+---
+title: 'Materialised views: keeping a query result current'
+description: How d/materialise keeps a query result current through every transaction, and when that repays its cost.
+---
 
 A **materialised view** is a named query whose result the database
 keeps current. `d/materialise` registers the query and computes its
@@ -22,12 +25,12 @@ update that result. The database passed in is unchanged.
   `d/drop-view` and to other queries. It can't be `:db/id`, the name
   of an attribute or the name of a view the database already has. Any
   of those throws `Invalid or duplicate view name`.
-* **`query`** is a query vector, as [`d/q`](queries.md#query-shape)
+* **`query`** is a query vector, as [`d/q`](/re-frame2-dataflow/queries/#query-shape)
   takes it. A view and a fresh query share one compiler, so a view
   accepts the same clauses and has the same
-  [limits](queries.md#limits).
+  [limits](/re-frame2-dataflow/queries/#limits).
 * **`inputs`** are the values for the query's
-  [`:in` variables](queries.md#inputs), in order.
+  [`:in` variables](/re-frame2-dataflow/queries/#inputs), in order.
 
 The query below lists the engineers who earn at least $100,000. `d/q`
 answers it once. `d/materialise` registers it as the view `:seniors`.
@@ -68,9 +71,9 @@ the transaction throws and
 [no new database is produced](#views-can-reject-a-transaction).
 
 Two other functions register a view and do more with its result.
-[`d/derive`](derive.md#derive) writes a two-column result back
+[`d/derive`](/re-frame2-dataflow/derive/#derive) writes a two-column result back
 into the database as a read-only attribute.
-[`d/closure`](recursion.md#closure) maintains the transitive closure
+[`d/closure`](/re-frame2-dataflow/recursion/#closure) maintains the transitive closure
 of a reference attribute.
 
 ### A view's inputs are fixed { #a-views-inputs-are-fixed }
@@ -111,7 +114,7 @@ value and is fetched by name. A name the database doesn't have throws
 
 **A view belongs to one database value.** A transaction on a database
 that has views returns a new database with the updated results. The
-[earlier database](values.md#database-values) keeps the results it
+[earlier database](/re-frame2-dataflow/values/#database-values) keeps the results it
 had, in the same way that it keeps its facts.
 
 For example, `db0` has the view and `db`, the database that was passed
@@ -125,7 +128,7 @@ to `d/materialise`, does not.
 ;; => "Unknown view"
 ```
 
-[`d/explain`](differential.md#explain) takes the same two arguments
+[`d/explain`](/re-frame2-dataflow/differential/#explain) takes the same two arguments
 and describes how the view reads its sources.
 
 ## An unchanged result keeps its identity { #result-identity }
@@ -163,25 +166,25 @@ result changed once.**
 Each of the three databases returns its own result. `db1` and `db2`
 hold different salaries for Bob and share one result object, which
 still equals a fresh query on `db2`. The
-[browser playground](playground.md) applies the same two raises and
+[browser playground](/re-frame2-dataflow/playground/) applies the same two raises and
 reports the identity of the result after each.
 
 Identity gives a reader an inexpensive test. `identical?` compares two
 references whatever the size of the result, and a true answer means
 that nothing which depends on the result needs to be recomputed or
 redrawn. A view that reads `:seniors` has
-[nothing to process](differential.md#views-on-views) after the second
+[nothing to process](/re-frame2-dataflow/differential/#views-on-views) after the second
 raise.
 
 Identity is not kept when any row changes. If `:find` also returned
 `?pay`, the second raise would replace Bob's row and produce a new
-set. [Cancellation](differential.md#cancellation) shows that case.
+set. [Cancellation](/re-frame2-dataflow/differential/#cancellation) shows that case.
 
-<details markdown="1">
+<details>
 <summary>Which rows did a transaction add or remove?</summary>
 
 `d/with` applies a transaction as `d/db-with` does and returns a
-[report](values.md#transaction-report) in place of the bare database.
+[report](/re-frame2-dataflow/values/#transaction-report) in place of the bare database.
 The report's `:view-changes` maps each view that changed to its
 changed rows, with `1` for a row that entered the result and `-1` for
 a row that left. A view whose result kept its identity is absent.
@@ -209,7 +212,7 @@ view's name added under `:view`.
 
 For example, `:level` below is an `:any` attribute, so it accepts
 both a number and a string. The view's
-[predicate](queries.md#predicates) `[(>= ?level 3)]` needs a number
+[predicate](/re-frame2-dataflow/queries/#predicates) `[(>= ?level 3)]` needs a number
 on each side.
 
 ```clojure
@@ -239,7 +242,7 @@ on each side.
 The same edit succeeds on `levels`, which has no view, and fails on
 `graded`, whose view cannot compare `"principal"` with `3`.
 
-A [derived attribute](derive.md#spec) adds a check of the same kind.
+A [derived attribute](/re-frame2-dataflow/derive/#spec) adds a check of the same kind.
 The rows its view produces must fit the type and the cardinality the
 attribute declares.
 
@@ -261,7 +264,7 @@ that leaves the first view unchanged gives the dependent view nothing
 to do.
 
 For example, `:headcount` counts the rows of `:seniors` with the
-[aggregate](aggregates.md) `count`. Moving Bob to Sales removes his
+[aggregate](/re-frame2-dataflow/aggregates/) `count`. Moving Bob to Sales removes his
 row from `:seniors`, and the count follows.
 
 ```clojure
@@ -319,7 +322,7 @@ For example, `:seniors` can't be dropped from `counted` while
 ```
 
 `:definitions` is the list of registered views in the plain data that
-[`d/snapshot`](values.md#save-and-restore) returns. It is empty for
+[`d/snapshot`](/re-frame2-dataflow/values/#save-and-restore) returns. It is empty for
 `bare`. The facts remain, so a fresh query still finds both engineers,
 and `counted` still has both of its views.
 
@@ -330,9 +333,9 @@ database.
 
 A view made with `d/materialise` stays until something drops it. When
 a result is wanted only while a screen is open, a
-[live query](re-frame2.md#live-query) in re-frame2 ties the view to
+[live query](/re-frame2-dataflow/re-frame2/#live-query) in re-frame2 ties the view to
 its subscribers and releases it
-[when the last one leaves](re-frame2.md#lifetime).
+[when the last one leaves](/re-frame2-dataflow/re-frame2/#lifetime).
 
 ## Choosing between `d/q`, a view and a live query { #choosing }
 
@@ -362,7 +365,7 @@ out ahead when those savings add up to more than the cost of building
 it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
-[Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
+[Chromium run](/re-frame2-dataflow/datascript-benchmarks/#fresh-queries-and-transactions)
 of [Dataflow 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
@@ -380,7 +383,7 @@ rendering.
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated
-[29 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
+[29 edits and reads](/re-frame2-dataflow/datascript-benchmarks/#when-a-maintained-view-pays-off).
 
 These figures describe one query, one size of database and one kind
 of edit. DataScript was faster at individual inserts and removals.
@@ -393,10 +396,10 @@ browser's main thread. Three further things move the break-even point.
   cost more than the scan that finds them, so a total and a full list
   cost different amounts. The measurement should use the result the
   screen displays.
-* **A reverse index.** A [reverse index](indexes.md#when-to-add) can
+* **A reverse index.** A [reverse index](/re-frame2-dataflow/indexes/#when-to-add) can
   replace the scan in the fresh query with a lookup. Its cost is the
   time to build the index and to keep it current.
 * **Several readers.** Subscriptions can
-  [share part of their work](measurements.md#sharing-live-indexes),
+  [share part of their work](/re-frame2-dataflow/measurements/#sharing-live-indexes),
   and each feature adds to the
-  [size of the browser bundle](measurements.md#browser-bundle-size).
+  [size of the browser bundle](/re-frame2-dataflow/measurements/#browser-bundle-size).

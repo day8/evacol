@@ -1,10 +1,13 @@
-# The browser playground: what each panel shows
+---
+title: 'The browser playground: what each panel shows'
+description: What each panel of the hosted browser playground shows as edits are applied to a small database.
+---
 
 The playground is a web page that runs Dataflow in a browser tab. It
 holds six employees in one database with two
-[materialised views](views.md), applies a fixed set of edits to them,
+[materialised views](/re-frame2-dataflow/views/), applies a fixed set of edits to them,
 and shows what each edit did: the
-[signed changes](differential.md#signed-changes) to the facts, the
+[signed changes](/re-frame2-dataflow/differential/#signed-changes) to the facts, the
 change to the view, the number of changes that left each step of the
 view's query, and the history of database values.
 
@@ -69,7 +72,7 @@ that produced it.
 | **Reset** | Button | Returns to the original database and discards the history. |
 
 **Same result object** and **Verify result** test different things.
-The first compares two results by [identity](views.md#result-identity).
+The first compares two results by [identity](/re-frame2-dataflow/views/#result-identity).
 The second compares the view with a fresh query by value, which holds
 after every edit.
 
@@ -86,7 +89,7 @@ a row enters, nothing changes, a row leaves.
 | **To Sales** | DB 2 → DB 3 | 1 | 1 | 1 | 1 | Bob is removed. New result object. |
 
 The four numbers are the view's
-[`:stage-deltas`](differential.md#stage-deltas), one for the step of
+[`:stage-deltas`](/re-frame2-dataflow/differential/#stage-deltas), one for the step of
 each clause, and a zero among them does not mean that the step did no
 work.
 
@@ -99,17 +102,17 @@ of DB 0, and DB 1 to DB 3 remain as they were.
 
 The **String columns** section, below the history, displays one block
 of a string attribute as Dataflow stores it and runs a
-[prefix search](execution.md#dictionary-scans) against it. It reads
+[prefix search](/re-frame2-dataflow/execution/#dictionary-scans) against it. It reads
 the same selected database as the panels above.
 
 | Name on the page | What it shows or does |
 | --- | --- |
 | **Office**, **Name** | Choose the attribute whose block is displayed, `:office` or `:name`. |
 | **Starts with** | The prefix to search for. It begins as `S` for offices and `B` for names. The search is case-sensitive, and an empty prefix matches everyone. |
-| **Dictionary** or **Direct strings** | The kind of [string column](blocks.md#string-columns) the block uses: a dictionary for `:office`, which has three distinct strings in six rows, and direct strings for `:name`, which has six. |
+| **Dictionary** or **Direct strings** | The kind of [string column](/re-frame2-dataflow/blocks/#string-columns) the block uses: a dictionary for `:office`, which has three distinct strings in six rows, and direct strings for `:name`, which has six. |
 | **1 · Test each office once**, **1 · Test each name once** | The distinct strings held by the block, with those that begin with the prefix highlighted. An office shows its code and the number of people there, read from the `:office-counts` view. A name shows its position. |
 | **2 · Follow the matching codes**, **2 · Use matching positions** | One card for each row of the block, giving the employee's ID and name with the code or position stored for that row. The highlighted rows are the result of a fresh `d/q` for the prefix. |
-| The summary | The number of matching employees, and the column's size as [typed bytes](blocks.md#measuring) and string slots: 6 and 3 for `:office`, 0 and 6 for `:name`. |
+| The summary | The number of matching employees, and the column's size as [typed bytes](/re-frame2-dataflow/blocks/#measuring) and string slots: 6 and 3 for `:office`, 0 and 6 for `:name`. |
 | **Move Bob to Perth**, **Move Bob to Sydney** | Changes Bob's office in one transaction. Shown for **Office** only. |
 | **Undo** | The same action as **Undo** in **Database history**. Shown for **Office** only. |
 | **See the query and memory accounting** | The search query and the query of `:office-counts`. |
@@ -117,7 +120,7 @@ the same selected database as the panels above.
 **Move Bob to Perth** lowers the Sydney count from 3 to 2 and raises
 the Perth count from 2 to 3. The `:seniors` query reads no `:office`
 fact, so the edit does
-[not advance that view](differential.md#views-on-views), and
+[not advance that view](/re-frame2-dataflow/differential/#views-on-views), and
 **View query** shows no numbers for the resulting database.
 
 The display reads the block with `d/string-block`. The source is in
@@ -129,7 +132,7 @@ and
 
 The playground builds into one HTML file that contains the page, its
 stylesheet and its compiled script, which includes the database
-engine. After the [local setup](start.md#run-the-examples),
+engine. After the [local setup](/re-frame2-dataflow/start/#run-the-examples),
 `npm run build` writes the file to `out/re-frame2-dataflow.html`, and
 it opens directly from disk.
 

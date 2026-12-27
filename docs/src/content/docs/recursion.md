@@ -1,9 +1,12 @@
-# Transitive closure: every entity reachable through a reference attribute
+---
+title: 'Transitive closure: every entity reachable through a reference attribute'
+description: How d/closure derives every entity reachable through a reference attribute and keeps the result current.
+---
 
 **Transitive closure** is the one recursive query that Dataflow
-maintains. A query can follow a [reference](eav.md#references) a fixed
+maintains. A query can follow a [reference](/re-frame2-dataflow/eav/#references) a fixed
 number of links, with one pattern for each link. It has
-[no recursive rules](queries.md#limits), so it can't follow one to an
+[no recursive rules](/re-frame2-dataflow/queries/#limits), so it can't follow one to an
 unknown depth. `d/closure` covers that case for a single reference
 attribute. It derives a second attribute that holds, for each entity,
 every entity reachable through one or more of those references.
@@ -11,7 +14,7 @@ every entity reachable through one or more of those references.
 ## `d/closure` keeps every reachable pair of one attribute { #closure }
 
 `(d/closure db name attr)` returns a new database with a
-[derived attribute](derive.md#derive) `name`. Each fact of `attr` is a
+[derived attribute](/re-frame2-dataflow/derive/#derive) `name`. Each fact of `attr` is a
 **link** from its entity to its value, and a **path** is a chain of
 one or more links. An entity `a` has the value `b` under `name` when a
 path leads from `a` to `b`.
@@ -75,7 +78,7 @@ The result is a derived attribute, and everything said of one applies
 to it. It is read-only. It is read by pull, by a pattern and as a
 view. Other views can be defined over it, and `d/drop-view` removes
 it. Because it is a reference, it has a
-[reverse index](indexes.md#reverse-index) automatically, so the same
+[reverse index](/re-frame2-dataflow/indexes/#reverse-index) automatically, so the same
 pairs answer the question from the other end.
 
 ```clojure
@@ -165,7 +168,7 @@ One transaction is handled in four parts.
    those changes.
 
 Where another view reports
-[`:stage-deltas`](differential.md#stage-deltas), the `:work` entry for
+[`:stage-deltas`](/re-frame2-dataflow/differential/#stage-deltas), the `:work` entry for
 a closure has two counts. `:roots-visited` is the number of entities
 examined and `:roots-recomputed` is the number that needed a fresh
 walk.
@@ -187,7 +190,7 @@ reached user 3.
 An added link can leave the closure as it was. A direct link from
 user 1 to user 4 adds a fact to `:follows` and no pair to
 `:reachable`, because user 1 already reached user 4. The view's result
-is then [the same object](views.md#result-identity) as before.
+is then [the same object](/re-frame2-dataflow/views/#result-identity) as before.
 
 ```clojure
 (def shortcut (d/with network [[:db/add 1 :follows 4]]))
@@ -268,6 +271,6 @@ A closure repays that cost when queries ask about reachability
 repeatedly and from many starting points. For an occasional question
 from one starting point, a walk over the links in application code may
 be the better fit.
-[Graph reachability](datascript-benchmarks.md#graph-reachability)
+[Graph reachability](/re-frame2-dataflow/datascript-benchmarks/#graph-reachability)
 times the closure against a recursive DataScript rule on trees and
 chains.

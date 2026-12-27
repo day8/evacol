@@ -1,10 +1,13 @@
 ---
-hide:
-  - toc
-  - path
+title: 'EAV and Datalog: facts as triples, queries as patterns'
+description: Facts as entity, attribute and value, and Datalog queries as patterns over them, with queries you can edit in the browser.
+tableOfContents: false
+head:
+  - tag: script
+    attrs:
+      src: /re-frame2-dataflow/assets/lesson.js
+      defer: true
 ---
-
-# EAV and Datalog: facts as triples, queries as patterns
 
 **EAV** stores information as individual **facts**. Each fact says one
 thing about one entity, in three parts: the entity, an attribute and a
@@ -43,7 +46,7 @@ attribute is the column heading and its value is the cell's content.
 The table below holds three employees. Selecting a name, department or
 salary shows the fact behind that cell.
 
-<div id="staff" markdown="1">
+<div id="staff">
 
 | ID | Name | Department | Salary |
 | ---: | --- | --- | ---: |
@@ -89,7 +92,7 @@ distinct row once.
 
 The query below asks for the salary of entity `102`.
 
-<div class="df-lab" id="pay" data-label="Find a salary" data-try="Try 103" data-from="102" data-to="103" markdown="1">
+<div class="df-lab" id="pay" data-label="Find a salary" data-try="Try 103" data-from="102" data-to="103">
 
 ```edn
 [:find ?pay
@@ -117,7 +120,7 @@ entities have a given value. The query below asks who works in
 Engineering. The variable is called `?e` for “entity”. Any name
 beginning with `?` would do, provided `:find` and `:where` agree.
 
-<div class="df-lab" id="engineers" data-label="Find employee IDs" data-try="Try :sales" data-from=":engineering" data-to=":sales" markdown="1">
+<div class="df-lab" id="engineers" data-label="Find employee IDs" data-try="Try :sales" data-from=":engineering" data-to=":sales">
 
 ```edn
 [:find ?e
@@ -147,7 +150,7 @@ The query below puts a name beside each engineer's ID. Both patterns
 use `?e`, so the department fact and the name fact must belong to the
 same entity.
 
-<div class="df-lab" id="names" data-label="Join IDs to names" data-try="Try ?other" data-from="?e :name" data-to="?other :name" markdown="1">
+<div class="df-lab" id="names" data-label="Join IDs to names" data-try="Try ?other" data-from="?e :name" data-to="?other :name">
 
 ```edn
 [:find ?e ?name
@@ -186,7 +189,7 @@ The query below finds the engineers who earn at least $100,000. It
 matches each engineer's salary, tests the amount and then looks up
 the name.
 
-<div class="df-lab" id="live-query" data-label="Find qualifying engineers" data-try="Try 95000" data-from="100000" data-to="95000" markdown="1">
+<div class="df-lab" id="live-query" data-label="Find qualifying engineers" data-try="Try 95000" data-from="100000" data-to="95000">
 
 ```edn
 [:find ?e ?name
@@ -212,7 +215,7 @@ at that threshold, he drops out again.
 
 A table cell holds one value. In EAV each value is its own fact, so an
 entity can have several facts for the same attribute. The
-[schema](values.md#schema) declares which attributes allow that.
+[schema](/re-frame2-dataflow/values/#schema) declares which attributes allow that.
 `:salary` holds one value for each entity, and a new salary replaces
 the old one. `:skill` is declared to hold many.
 
@@ -233,7 +236,7 @@ SQL. They don't mention her.
 Because a result is a set, returning fewer columns can return fewer
 rows. The query below returns three rows, one for each fact.
 
-<div class="df-lab" id="skills" data-extra="skills" data-label="List skills" data-try="Skills only" data-from="?e ?skill" data-to="?skill" markdown="1">
+<div class="df-lab" id="skills" data-extra="skills" data-label="List skills" data-try="Skills only" data-from="?e ?skill" data-to="?skill">
 
 ```edn
 [:find ?e ?skill
@@ -273,7 +276,7 @@ The query below returns each employee's name with their manager's
 name. The second pattern binds `?boss` to the manager's ID, and the
 third uses `?boss` as its entity.
 
-<div class="df-lab" id="managers" data-extra="managers" data-label="Look up a manager" markdown="1">
+<div class="df-lab" id="managers" data-extra="managers" data-label="Look up a manager">
 
 ```edn
 [:find ?employee ?manager
@@ -295,7 +298,7 @@ the employee and every row would pair a name with itself.
 The editors above take a query vector. In ClojureScript the same
 vector is quoted, so that it is passed as data, and given to `d/q`
 with a database. `d/q` returns the set of rows.
-[Database values](values.md) describes the schema and the transactions
+[Database values](/re-frame2-dataflow/values/) describes the schema and the transactions
 used here to build the database.
 
 ```clojure
@@ -353,5 +356,3 @@ time. `d/db-with` returns a new database and leaves `db` as it was.
 
 (d/q '[:find ?skill :where [?e :skill ?skill]] db) ;; => #{}
 ```
-
-<script defer src="assets/lesson.js"></script>

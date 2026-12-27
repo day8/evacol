@@ -1,4 +1,7 @@
-# How a query runs: lookups, scans, ID intersection and counts
+---
+title: 'How a query runs: lookups, scans, ID intersection and counts'
+description: How d/q compiles a query into steps, chooses an access path for each, and runs them over whole columns where it can.
+---
 
 `d/q` evaluates a query in two parts. It first compiles each clause
 of `:where` into a **step**, in the order the clauses are written, and
@@ -14,7 +17,7 @@ row, or by an aggregate folded from one column. Those strategies may read the co
 written one, which never changes the result.
 
 The examples use three employees. The schema also declares `:manager`,
-a [reference](eav.md#references) to another employee, which holds no
+a [reference](/re-frame2-dataflow/eav/#references) to another employee, which holds no
 facts at first.
 
 ```clojure
@@ -34,8 +37,8 @@ facts at first.
 
 Compiling a query turns each clause of `:where` into one step and
 keeps the steps in the order of the clauses. A
-[materialised view](views.md) compiles its query once, with the same
-compiler, and keeps [the same steps](differential.md#steps).
+[materialised view](/re-frame2-dataflow/views/) compiles its query once, with the same
+compiler, and keeps [the same steps](/re-frame2-dataflow/differential/#steps).
 
 `d/q` remembers the steps of each query vector it has compiled, one
 set of steps for each vector. It reuses them when the next call passes
@@ -49,7 +52,7 @@ reusing them never changes a result.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
-[`:in` inputs](queries.md#inputs) if the query has any. A pattern step
+[`:in` inputs](/re-frame2-dataflow/queries/#inputs) if the query has any. A pattern step
 extends each binding with every row that matches it, and drops a
 binding that matches none. A negated pattern keeps a binding only when
 no row matches. A predicate keeps a binding when its test holds, and
@@ -63,7 +66,7 @@ how many bindings reach each step, so a clause that few entities
 satisfy belongs before a clause that many satisfy. And a predicate
 placed directly after the pattern that binds its variable can be
 applied [during a scan](#vectorised-scans), before any binding is
-built. [Clause order](queries.md#clause-order) lists what must be
+built. [Clause order](/re-frame2-dataflow/queries/#clause-order) lists what must be
 bound before each kind of clause.
 
 For example, the query below has four clauses and compiles to four
@@ -95,15 +98,15 @@ clause. A wildcard `_` and a variable appearing for the first time are
 unknown.
 
 A pattern names its attribute, which selects one
-[EV table](storage.md#ev-table). That leaves two positions, the entity
+[EV table](/re-frame2-dataflow/storage/#ev-table). That leaves two positions, the entity
 and the value, and six access paths.
 
 | Access path | Chosen when | How the step finds rows |
 | --- | --- | --- |
 | `:scan` | Neither position is known. | Reads the EV table from end to end. |
-| `:entity` | The entity is known and the value is not. | [Finds the ID](storage.md#lookup-by-entity-id) in the EV table and reads the values stored for it. |
+| `:entity` | The entity is known and the value is not. | [Finds the ID](/re-frame2-dataflow/storage/#lookup-by-entity-id) in the EV table and reads the values stored for it. |
 | `:exact` | Both positions are known. | Finds the ID and checks that it has that value. |
-| `:reverse` | The value is known, the entity is not, and the attribute has a [reverse index](indexes.md#reverse-index). | Looks the value up in the reverse index. |
+| `:reverse` | The value is known, the entity is not, and the attribute has a [reverse index](/re-frame2-dataflow/indexes/#reverse-index). | Looks the value up in the reverse index. |
 | `:literal` | The value is a constant, the entity is not known, the attribute has no reverse index, and no earlier clause has bound a variable. | Scans the V column once for the value. |
 | `:arranged` | The value is known, the entity is not, the attribute has no reverse index, and the value is an `:in` input or an earlier clause has bound a variable. | Looks the value up in an [arrangement](#arrangements). |
 
@@ -113,15 +116,15 @@ so a constant is found by one scan. Once a variable is bound, the step
 can run once for each of many bindings, and an index pays for itself.
 A value that arrives as an `:in` input is looked up in an arrangement
 even in the first clause, so that queries which differ only in that
-input can [share the arrangement](re-frame2.md#shared-arrangements).
+input can [share the arrangement](/re-frame2-dataflow/re-frame2/#shared-arrangements).
 
-A [view clause](queries.md#view-clauses), `[(:view :name) …]`, reads
+A [view clause](/re-frame2-dataflow/queries/#view-clauses), `[(:view :name) …]`, reads
 the rows of a view. It is `:scan` when none of its columns is known
 and `:exact` when all are. With some columns known, a clause on a view
 made by `d/materialise` is always `:arranged`, because such a view has
 no entity order and no reverse index. A clause that names a
-[derived attribute](derive.md#derive) or a
-[closure](recursion.md#closure) is planned exactly like a pattern on
+[derived attribute](/re-frame2-dataflow/derive/#derive) or a
+[closure](/re-frame2-dataflow/recursion/#closure) is planned exactly like a pattern on
 that attribute, because it has an EV table. A closure is a reference
 and so has a reverse index as well. With its first column known the
 clause is `:entity`, and with its second it is `:reverse`.
@@ -129,7 +132,7 @@ clause is `:entity`, and with its second it is `:reverse`.
 A predicate or an arithmetic expression reads no table and has no
 access path. A negated pattern gets one by the same rules.
 
-[`d/explain`](differential.md#explain) reports the access path of each
+[`d/explain`](/re-frame2-dataflow/differential/#explain) reports the access path of each
 step of a view, under `:access`. A fresh query compiles to the same
 steps, so the function below materialises a query in a database value
 that is thrown away and returns its access paths. A step without one
@@ -168,7 +171,7 @@ are known. In the fourth, the department arrives as an input and
 A view uses a step's access path when it is built, and afterwards only
 for the changed bindings that reach that step. Changes to the step's
 own source go through the
-[index of its left input](differential.md#what-a-step-retains). A
+[index of its left input](/re-frame2-dataflow/differential/#what-a-step-retains). A
 fresh query uses the access path wherever it runs step by step. It
 often answers the leading clauses by one of the
 [column-at-a-time strategies](#strategies) instead.
@@ -195,11 +198,11 @@ query.
 * **A materialised view** has its arrangements built by
   `d/materialise` and stored in the database value. Each transaction
   that changes the source applies the same
-  [signed changes](differential.md#signed-changes) to the arrangement.
+  [signed changes](/re-frame2-dataflow/differential/#signed-changes) to the arrangement.
   Views that look up the same source by the same columns share one,
   and `d/drop-view` removes it when no remaining view uses it.
 * **Live queries** share arrangements
-  [between subscriptions](re-frame2.md#shared-arrangements), outside
+  [between subscriptions](/re-frame2-dataflow/re-frame2/#shared-arrangements), outside
   the database value. The last subscription to close releases them.
 
 For example, the query below finds everyone in Bob's department. The
@@ -241,13 +244,13 @@ names the pattern's variable first and compares it with a constant or
 an input, using an operator that the column can scan for. `=` and
 `not=` are scanned on every type. `<`, `<=`, `>` and `>=` against a
 number are scanned on `:int`, `:long`, `:double` and `:ref`. The
-[text predicates](queries.md#text-predicates) against a string are
+[text predicates](/re-frame2-dataflow/queries/#text-predicates) against a string are
 scanned on `:string`.
 
 A pattern is not a membership test when it is negated, when it reads a
 view made by `d/materialise`, when its entity variable is an `:in`
 input, or when its value variable is needed later by `:find`, by
-[`:with`](aggregates.md#with) or by another clause.
+[`:with`](/re-frame2-dataflow/aggregates/#with) or by another clause.
 
 `d/q` collects membership tests from the first clause onward and stops
 at the first clause that is not one. What happens next depends on the
@@ -259,7 +262,7 @@ clauses that remain and on `:find`.
 | Every clause is a membership test. `:find` holds only `(count ?e)` or `(count-distinct ?e)`. | A [count shortcut](#count-shortcuts) or a [fused count](#fused-counts) where one applies. Otherwise the length of the intersected array of IDs. |
 | One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](#counts-for-each-value), fused with the test where it can be. |
 | The membership tests are followed by one pattern that reaches the tested entity through a single-valued reference. `:find` only counts the referring entity. | [Set sizes in the reference's reverse index](#counts-through-a-reference). |
-| `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](#late-materialisation). |
+| `:find` has no [aggregate](/re-frame2-dataflow/aggregates/). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](#late-materialisation). |
 | `:find` holds only aggregates of one value. The membership tests, if any, are followed by the one pattern that binds that value from a numeric column. | A [column aggregate](#column-aggregates). |
 | Anything else. | ID intersection over the leading membership tests. Each surviving ID starts one binding, and the remaining steps run step by step. With no leading membership test, the whole query runs step by step. |
 
@@ -272,10 +275,10 @@ tests and a different `:find` can therefore do different work.
 ## A vectorised scan applies one test to a whole block { #vectorised-scans }
 
 A **vectorised scan** reads one V column
-[block](blocks.md#blocks) by block and applies one test to every value
+[block](/re-frame2-dataflow/blocks/#blocks) by block and applies one test to every value
 in the block. Its result is the positions that pass. The E and V
 columns of a block are
-[paired by position](storage.md#paired-columns), so each position
+[paired by position](/re-frame2-dataflow/storage/#paired-columns), so each position
 gives an entity ID without a search. The scan builds nothing for a
 value that fails and reads no other attribute.
 
@@ -286,7 +289,7 @@ A `:scan` step later in `:where` reads every row.
 
 For example, the query below is one scan of the three salaries. The
 test passes at positions 0 and 2, where the E column holds `101` and
-`103`. [EV per A](storage.md#one-type-per-column) shows the same scan
+`103`. [EV per A](/re-frame2-dataflow/storage/#one-type-per-column) shows the same scan
 position by position.
 
 ```clojure
@@ -297,7 +300,7 @@ position by position.
 The loop that applies the test depends on the type of the column. An
 `:int` column is an `Int32Array`, and its values are compared with the
 number one at a time in JavaScript. With
-[WebAssembly SIMD](simd.md) enabled they are compared four at a time.
+[WebAssembly SIMD](/re-frame2-dataflow/simd/) enabled they are compared four at a time.
 `:long`, `:double` and `:ref` columns are scanned by a JavaScript loop
 over their typed arrays. A column with a dictionary is scanned
 [through the dictionary](#dictionary-scans).
@@ -313,7 +316,7 @@ but every salary is read into a binding before it is tested.
 On a dictionary-encoded column the scan applies its test to the
 dictionary, not to the rows. A block of a `:keyword` or `:any` column,
 or of a `:string` column with repeats, stores each distinct value once
-and a small integer [code](blocks.md#v-encoding) for each row. The
+and a small integer [code](/re-frame2-dataflow/blocks/#v-encoding) for each row. The
 scan evaluates the test once for each distinct value and then finds
 the rows by comparing codes. A code has meaning only inside its own
 block, so the value is looked up again in the dictionary of every
@@ -339,7 +342,7 @@ positions 0 and 1.
 ```
 
 A block of a `:string` column whose strings are all distinct
-[stores no codes](blocks.md#string-columns). The position of a string
+[stores no codes](/re-frame2-dataflow/blocks/#string-columns). The position of a string
 is its code. An exact match finds the string in the block and reads
 the ID at that position. A text predicate has to test every string.
 The three names in `staff` are distinct, so the query below tests all
@@ -350,7 +353,7 @@ three.
 ;; => #{[101]}
 ```
 
-<details id="searching-by-prefix" markdown="1">
+<details id="searching-by-prefix">
 <summary>How does a prefix search use the dictionary?</summary>
 
 A search for names starting with `"Mc"` over a block of five rows
@@ -372,7 +375,7 @@ A scan that returns only IDs allocates the mask once and reuses it for
 every block. A block whose dictionary is larger than the block size
 gets a mask of its own. The scan writes the matching IDs straight into
 the result array. The
-[string search measurements](measurements.md#string-searches) compare
+[string search measurements](/re-frame2-dataflow/measurements/#string-searches) compare
 repeated team strings with distinct profile paths.
 
 </details>
@@ -408,7 +411,7 @@ missing from either.
 * The tests run in the order written. Once the intersection is empty,
   the remaining columns are not scanned.
 * An entity with several matching values of a
-  [many-valued attribute](eav.md#many-values) contributes its ID once.
+  [many-valued attribute](/re-frame2-dataflow/eav/#many-values) contributes its ID once.
 * An exact value on an attribute with a reverse index is not scanned.
   Its IDs are taken from the index and sorted. When that one test is
   the whole query, the set in the index is already the answer and
@@ -526,7 +529,7 @@ tests falls back to ID intersection. The count for each value falls
 back to reading the grouping column for each ID that passed the test.
 
 In the database below, Bob's salary has been retracted.
-[`d/datoms`](storage.md#datoms) lists the two salaries that remain.
+[`d/datoms`](/re-frame2-dataflow/storage/#datoms) lists the two salaries that remain.
 Nora's salary is now at position 1 of `:salary` and her department is
 still at position 2 of `:dept`, so the first query takes the fallback.
 
@@ -543,7 +546,7 @@ A **count shortcut** answers a count without testing a value or
 listing an ID. Most of them read a number that the database already
 keeps for another purpose. There are five, and each fits one shape of
 query. A count is never zero. When nothing matches, each of these
-queries returns [the empty set](aggregates.md#empty-input).
+queries returns [the empty set](/re-frame2-dataflow/aggregates/#empty-input).
 
 ### Row counts { #row-counts }
 
@@ -561,7 +564,7 @@ the field sets instead.
 ### Field-set counts { #field-set-counts }
 
 Entities with the same attributes share one
-[field set](ea.md#field-sets), and the database keeps the number of
+[field set](/re-frame2-dataflow/ea/#field-sets), and the database keeps the number of
 entities in each. The count of entities that have every one of several
 attributes is the sum over the field sets that contain them all. No EV
 table is read.
@@ -588,7 +591,7 @@ never the answer.
 ### The size of a set in a reverse index { #index-set-sizes }
 
 A lookup in a reverse index
-[returns a set](indexes.md#what-a-lookup-returns), and the size of the
+[returns a set](/re-frame2-dataflow/indexes/#what-a-lookup-returns), and the size of the
 set is the count. The shortcut applies when one exact value of an
 indexed attribute is the only test.
 
@@ -626,7 +629,7 @@ second reads two set sizes from the reverse index on `:manager`.
 Counting rows is the same as counting entities here because each
 `[entity value]` pair is stored once, also for a many-valued
 attribute. A view of this shape
-[keeps one count for each value](aggregates.md#value-counts).
+[keeps one count for each value](/re-frame2-dataflow/aggregates/#value-counts).
 
 **Limits.** With membership tests added, the query has to find the
 entities that pass first, in a fused count when it can be. A join, a
@@ -657,7 +660,7 @@ Engineering.
 The membership test selects the engineers, `[101 102]`. The reverse
 index on `:manager` holds `101 → #{102}` and `102 → #{103}`, and the
 answer is the sum of the two sizes. The
-[count measurements](measurements.md#counts-and-page-reads) time a
+[count measurements](/re-frame2-dataflow/measurements/#counts-and-page-reads) time a
 query of this shape that adds 16 set sizes.
 
 **Limits.** With a many-valued reference the sets can overlap, so the
@@ -670,7 +673,7 @@ besides the count.
 
 A query that aggregates one value and has no grouping variable is
 answered by one pass over that value's column. No binding is built.
-The pass keeps a row count, an [exact total](aggregates.md#numeric-behaviour),
+The pass keeps a row count, an [exact total](/re-frame2-dataflow/aggregates/#numeric-behaviour),
 a minimum and a maximum, and the single result row is made from them
 at the end.
 
@@ -682,7 +685,7 @@ The pass is used when all of these hold.
   attribute, and no other clause uses it. That pattern is the last
   clause, and any clause before it is a membership test on the same
   entity.
-* The [counting basis](aggregates.md#basis) holds both the entity and
+* The [counting basis](/re-frame2-dataflow/aggregates/#basis) holds both the entity and
   the value, as it does with `:with ?e`. Each stored
   `[entity value]` pair is then one row of the basis. `min` and `max`
   are folded without the entity in the basis as well, because a
@@ -747,12 +750,12 @@ engineers and looks each of them up in the reverse index on
 A join through a value that has no reverse index, as in the
 `colleagues` query, costs each fresh query a scan of the column or an
 [arrangement](#arrangements) of all of it. A
-[reverse index](indexes.md#when-to-add) on the joined attribute avoids
-that, and so does a [view](views.md#when-a-view-pays-off).
+[reverse index](/re-frame2-dataflow/indexes/#when-to-add) on the joined attribute avoids
+that, and so does a [view](/re-frame2-dataflow/views/#when-a-view-pays-off).
 
 Run step by step, a query can also produce many intermediate bindings
 before it returns a small result, because each step extends every
 binding it is given and no step looks ahead. A pattern with no known
 position is the worst case. It is a `:scan` step that pairs every
 binding with every row of its table. The comparison with DataScript
-[times nine joins between people](datascript-benchmarks.md#joins-between-entities).
+[times nine joins between people](/re-frame2-dataflow/datascript-benchmarks/#joins-between-entities).

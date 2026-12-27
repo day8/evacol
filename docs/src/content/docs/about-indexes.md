@@ -1,10 +1,8 @@
 ---
-hide:
-  - toc
-  - path
+title: 'Indexes: several sorted copies, or one table per attribute'
+description: What an index does for an EAV database, why most keep several sorted copies of every fact, and how one table per attribute compares.
+tableOfContents: false
 ---
-
-# Indexes: several sorted copies, or one table per attribute
 
 An **index** is data ordered so that a lookup goes straight from what
 is known to what is wanted, without reading everything else.
@@ -76,7 +74,7 @@ For example, the six facts below are the names and salaries of three
 employees. Each choice shows them in one index order. **Bold** marks
 the parts that the lookup supplies.
 
-<div id="index-orders" markdown="1">
+<div id="index-orders">
 
 <fieldset>
   <legend>Sort the six facts as</legend>
@@ -85,7 +83,7 @@ the parts that the lookup supplies.
   <label><input type="radio" name="order" value="ave"> AVE, for who earns $95,000</label>
 </fieldset>
 
-<div class="df-eav" markdown="1">
+<div class="df-eav">
 
 **EAV** keeps each entity's facts together. Bob's facts are the run that begins at ID `102` and ends where the ID changes.
 
@@ -100,7 +98,7 @@ the parts that the lookup supplies.
 
 </div>
 
-<div class="df-aev" markdown="1">
+<div class="df-aev">
 
 **AEV** keeps each attribute's facts together, in entity order. The salaries are the run that begins at `:salary` and ends where the attribute changes.
 
@@ -115,7 +113,7 @@ the parts that the lookup supplies.
 
 </div>
 
-<div class="df-ave" markdown="1">
+<div class="df-ave">
 
 **AVE** orders each attribute's facts by value. A search for `:salary` and `95000` together arrives at ID `102`.
 
@@ -174,7 +172,7 @@ attributes and those explicitly indexed by value.
 [Datomic](https://docs.datomic.com/indexes/index-model.html) also keeps
 VAET for references. Datalog itself doesn't prescribe a set of indexes.
 
-<details id="what-does-the-t-in-eavt-mean" markdown="1">
+<details id="what-does-the-t-in-eavt-mean">
 <summary>What does the T in EAVT mean?</summary>
 
 `T` identifies the transaction that asserted a fact. If Bob's name and
@@ -184,7 +182,7 @@ one. That shows which current facts came from the same update.
 DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
 
 Dataflow stores the current facts in each database value. The EV tables
-carry no transaction IDs. The [report](values.md#transaction-report)
+carry no transaction IDs. The [report](/re-frame2-dataflow/values/#transaction-report)
 from `d/with` lists what a transaction changed, and keeping the
 earlier database value is how an edit is undone.
 
@@ -211,11 +209,11 @@ designs side by side.
 | Entity alone | Read a run of EAV | Read the entity directory, then each EV table it names |
 
 A query can also build an index of its own, an
-[arrangement](execution.md#arrangements), when a join needs one.
+[arrangement](/re-frame2-dataflow/execution/#arrangements), when a join needs one.
 
 ### An EV table gives the access of AEV { #ev-per-a }
 
-Each attribute (A) selects an [EV table](storage.md#ev-table): two
+Each attribute (A) selects an [EV table](/re-frame2-dataflow/storage/#ev-table): two
 columns of equal length, entity IDs (E) and values (V), ordered by ID.
 The same position in both columns describes one fact. Choosing the
 table by attribute and reading it in ID order is what AEV offers.
@@ -225,7 +223,7 @@ To go from a value to an entity, Dataflow scans the V column and reads
 the ID at each matching position. A scan looks at every value of the
 attribute, so its cost grows with the table, where the cost of a
 sorted search hardly grows at all. Dataflow accepts that because
-[a scan of a typed column is cheap](execution.md#vectorised-scans).
+[a scan of a typed column is cheap](/re-frame2-dataflow/execution/#vectorised-scans).
 
 For example, the `:salary` table of the six facts holds the IDs
 `101 102 103` beside the salaries `120000 95000 105000`. Bob's salary
@@ -237,9 +235,9 @@ position.
 
 The EV tables are reached by attribute. Given only an entity ID, they
 can't say which tables hold something for it without asking each one.
-The [entity directory](ea.md#entity-directory) maps every ID to the
+The [entity directory](/re-frame2-dataflow/ea/#entity-directory) maps every ID to the
 set of attributes that entity has, and holds no values.
-[`d/pull`](pull.md#pull) reads that entry, then fetches each value
+[`d/pull`](/re-frame2-dataflow/pull/#pull) reads that entry, then fetches each value
 from its EV table.
 
 For example, the entry for `102` in the six facts is
@@ -248,7 +246,7 @@ tables and no others.
 
 ### A reverse index gives the exact-match half of AVE { #reverse-index }
 
-A [reverse index](indexes.md#reverse-index) belongs to one attribute.
+A [reverse index](/re-frame2-dataflow/indexes/#reverse-index) belongs to one attribute.
 It maps each distinct value to the set of entity IDs that have it, so
 an exact match needs no scan. It is a map, not a sorted list, so a
 range such as `>= 100000` still scans the column. References and

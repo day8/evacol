@@ -1,4 +1,7 @@
-# Install Dataflow and run the examples
+---
+title: Install Dataflow and run the examples
+description: How to check out the repository, run the documentation examples, start a REPL and add Dataflow to a project.
+---
 
 Dataflow is a ClojureScript library. It needs nothing at runtime
 except ClojureScript, and it works with or without re-frame2. A
@@ -8,7 +11,7 @@ library's `src` directory on its classpath.
 The same checkout checks this documentation. One command runs the
 code examples on the checked pages and compares each result shown
 with the value the library returns. The interactive examples on
-[EAV and Datalog](eav.md) and the [browser playground](playground.md)
+[EAV and Datalog](/re-frame2-dataflow/eav/) and the [browser playground](/re-frame2-dataflow/playground/)
 run in a browser and need no installation.
 
 **This library is a prototype.** The API is experimental.
@@ -35,7 +38,7 @@ npm run tutorial
 The command runs the `clojure` code blocks of each page in its list
 of checked pages and compares every result shown there with the value
 the library returns.
-[Documentation examples](testing.md#documentation-examples) describes
+[Documentation examples](/re-frame2-dataflow/testing/#documentation-examples) describes
 how. A passing run prints each result beside its page and line
 number, and ends with a line that begins `PASS` and gives the number
 of examples and the number of pages. The first result that differs
@@ -121,5 +124,5 @@ A standalone shadow-cljs project adds `"../re-frame2-dataflow/src"` to
 
 Application code requires `re-frame2.dataflow`. Two more namespaces
 are optional. `re-frame2.dataflow.simd` turns on
-[WebAssembly SIMD](simd.md#enabling), and `re-frame2.dataflow.live`
-connects queries to [re-frame2 subscriptions](re-frame2.md#adapter).
+[WebAssembly SIMD](/re-frame2-dataflow/simd/#enabling), and `re-frame2.dataflow.live`
+connects queries to [re-frame2 subscriptions](/re-frame2-dataflow/re-frame2/#adapter).

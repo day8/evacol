@@ -1,7 +1,10 @@
-# Derived attributes: a view stored as a read-only attribute
+---
+title: 'Derived attributes: a view stored as a read-only attribute'
+description: How d/derive stores the result of a two-column query as a read-only attribute that every transaction keeps current.
+---
 
 A **derived attribute** is a two-column
-[materialised view](views.md) that the database writes back as a
+[materialised view](/re-frame2-dataflow/views/) that the database writes back as a
 read-only attribute. Each row of the view is an entity ID and a value,
 and the database stores those rows as facts under the attribute's
 name. `d/derive` defines one from a query. From then on it is pulled
@@ -9,7 +12,7 @@ and matched like an attribute whose facts were transacted, and every
 transaction keeps it current.
 
 `d/closure` defines a derived attribute without a query. It holds the
-[transitive closure](recursion.md#closure) of a reference attribute.
+[transitive closure](/re-frame2-dataflow/recursion/#closure) of a reference attribute.
 
 ## `d/derive` defines an attribute from a two-column query { #derive }
 
@@ -17,14 +20,14 @@ transaction keeps it current.
 which `name` is both a view and an attribute.
 
 * `name` is a keyword that obeys the
-  [rules for a view name](views.md#materialise). It can't be `:db/id`,
+  [rules for a view name](/re-frame2-dataflow/views/#materialise). It can't be `:db/id`,
   an existing attribute or an existing view.
-* `spec` is a [schema](values.md#schema) entry, such as
+* `spec` is a [schema](/re-frame2-dataflow/values/#schema) entry, such as
   `{:type :double}`. It declares the type of the derived values and
   takes the same options as the entry for a stored attribute.
 * `query` has exactly two `:find` terms. The first column of every row
   is an entity ID and the second is that entity's value.
-* `inputs` are the query's [scalar inputs](queries.md#inputs), fixed
+* `inputs` are the query's [scalar inputs](/re-frame2-dataflow/queries/#inputs), fixed
   when the attribute is defined.
 
 For example, the query below divides each annual salary by twelve, and
@@ -52,7 +55,7 @@ For example, the query below divides each annual salary by twelve, and
 ;; => {:db/id 101 :name "Maya" :monthly 10000}
 ```
 
-[`d/pull`](pull.md#pull) returns the derived value beside the stored
+[`d/pull`](/re-frame2-dataflow/pull/#pull) returns the derived value beside the stored
 name. No transaction ever mentioned `:monthly`. `paid` is a new
 database, and `db` still has three attributes.
 
@@ -65,7 +68,7 @@ A derived attribute is read by pull, by a pattern and as a view.
 * A pattern names it in the attribute position, in a fresh query or in
   the definition of another view.
 * `d/view` returns all its rows as a set, because it is also a view. A
-  [view clause](queries.md#view-clauses) reads those rows in a query.
+  [view clause](/re-frame2-dataflow/queries/#view-clauses) reads those rows in a query.
 
 ```clojure
 (d/pull paid '[*] 103)
@@ -82,7 +85,7 @@ A derived attribute is read by pull, by a pattern and as a view.
 ;; => #{[101 10000] [102 7916.666666666667] [103 8750]}
 ```
 
-The rows are held in an [EV table](storage.md#ev-table) of their own,
+The rows are held in an [EV table](/re-frame2-dataflow/storage/#ev-table) of their own,
 so a pull or a pattern reads `:monthly` the way it reads `:salary`.
 The division is not repeated on each read. It ran once for every
 employee when the attribute was defined, and it runs again only for an
@@ -93,7 +96,7 @@ employee whose salary changes.
 A derived attribute changes only when the facts its query reads
 change. A transaction that edits a source attribute updates the
 derived attribute in the same transaction. The
-[report](values.md#transaction-report) from `d/with` lists the derived
+[report](/re-frame2-dataflow/values/#transaction-report) from `d/with` lists the derived
 rows in `:changes`, beside the stored facts that caused them, and
 again in `:view-changes`.
 
@@ -110,7 +113,7 @@ fact.
 (d/pull paid [:monthly] 102) ;; => {:db/id 102 :monthly 7916.666666666667}
 ```
 
-Each entry is a [signed change](differential.md#signed-changes). `-1`
+Each entry is a [signed change](/re-frame2-dataflow/differential/#signed-changes). `-1`
 removes a row and `1` adds one. `paid` keeps the earlier figure.
 
 The attribute is read-only. An edit that names it, in any form,
@@ -128,7 +131,7 @@ The spec is a statement about the query's result, and the database
 holds the query to it. Each row is checked when the attribute is
 defined and whenever a later transaction adds one.
 
-* The first column must be an [entity ID](values.md#entity-ids).
+* The first column must be an [entity ID](/re-frame2-dataflow/values/#entity-ids).
 * The second column must be a value of the declared `:type`.
 * An entity can have only one value, unless the spec says
   `:many? true`.
@@ -136,7 +139,7 @@ defined and whenever a later transaction adds one.
 
 If a row fails at definition, `d/derive` throws. If a row fails later,
 the transaction that produced it is
-[rejected](views.md#views-can-reject-a-transaction). `d/db-with` or
+[rejected](/re-frame2-dataflow/views/#views-can-reject-a-transaction). `d/db-with` or
 `d/with` throws and no new database is returned.
 
 For example, monthly pay can't be declared as `:int`, because Bob's
@@ -190,7 +193,7 @@ entity's value is a set.
 
 A derived attribute's query can take scalar inputs, which follow the
 query in the call and are
-[fixed at definition](views.md#a-views-inputs-are-fixed), as for any
+[fixed at definition](/re-frame2-dataflow/views/#a-views-inputs-are-fixed), as for any
 view. For example, the divisor `4` below defines a quarterly figure
 beside the monthly one.
 
@@ -209,7 +212,7 @@ beside the monthly one.
 
 ## `d/drop-view` removes the attribute and its table { #dropping }
 
-[`d/drop-view`](views.md#drop-view) removes a derived attribute
+[`d/drop-view`](/re-frame2-dataflow/views/#drop-view) removes a derived attribute
 completely: the view, the schema entry and the EV table. As with any
 view, a view that reads it must be dropped first. The database passed
 in keeps the attribute.
@@ -224,6 +227,6 @@ in keeps the attribute.
 
 A derived attribute costs what a view costs, plus a second copy of its
 rows. The database holds them once as the view's result and once in
-the EV table. [`d/snapshot`](values.md#save-and-restore) saves the
+the EV table. [`d/snapshot`](/re-frame2-dataflow/values/#save-and-restore) saves the
 definition without the derived facts, and `d/restore` computes them
 again.

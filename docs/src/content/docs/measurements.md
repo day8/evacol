@@ -1,8 +1,11 @@
-# Measured costs: queries, loading, edits, memory and bundle size { #measurements-and-bundle-size }
+---
+title: 'Measured costs: queries, loading, edits, memory and bundle size'
+description: Measured times for queries, loading and edits, with memory use and browser bundle size.
+---
 
 A fresh count over 65,536 employees with a salary predicate took
 0.045 ms. Loading 12,288 facts about 4,096 people in one transaction
-took 3.2 ms. With one [materialised view](views.md) active, 128 edits
+took 3.2 ms. With one [materialised view](/re-frame2-dataflow/views/) active, 128 edits
 in one transaction took between 0.5 ms and 1.0 ms. A database of
 81,920 facts about 32,768 entities retained about 0.62 MiB. In a small
 re-frame2 app, the database and a fresh query added 21,761 bytes
@@ -30,7 +33,7 @@ scheduling, compilation and garbage collection.
 ## Counts and page reads { #counts-and-page-reads }
 
 A fresh count over 65,536 employees with a salary predicate took
-0.045 ms in JavaScript and 0.021 ms with [SIMD](simd.md) enabled. Two
+0.045 ms in JavaScript and 0.021 ms with [SIMD](/re-frame2-dataflow/simd/) enabled. Two
 counts that use a count shortcut took 0.0033 ms and 0.0062 ms. A pull
 of 40 records took 0.0052 ms for adjacent IDs and 0.0184 ms for
 scattered ones.
@@ -47,7 +50,7 @@ team strings and 64 departments. Each employee has one department
 reference. The benchmark fixtures have their own attribute names: the
 team is a string under `:team` and the salary is `:pay`, where the
 other pages use a keyword under `:dept` and call the salary `:salary`.
-`d/q` [compiles each query once](execution.md#clause-order) and
+`d/q` [compiles each query once](/re-frame2-dataflow/execution/#clause-order) and
 reuses the steps for the other calls of a sample, so a timing covers
 running the steps and constructing the result. The salary predicate
 tests for at least 110,000. Every run checks the returned counts or
@@ -55,8 +58,8 @@ records.
 
 Counting employees with both a team and a salary took **0.0033 ms**.
 Counting employees in one region took **0.0062 ms**. Each uses a
-[count shortcut](execution.md#count-shortcuts): the first reads how
-many entities have each [field set](ea.md#field-sets), and the second,
+[count shortcut](/re-frame2-dataflow/execution/#count-shortcuts): the first reads how
+many entities have each [field set](/re-frame2-dataflow/ea/#field-sets), and the second,
 written with the department pattern first, adds the sizes of 16
 disjoint reverse-index entries.
 
@@ -67,7 +70,7 @@ disjoint reverse-index entries.
 
 The pull timings are for `d/pull-many` and include creating the vector
 of maps. The caller has already selected the IDs.
-[Pull many](pull.md#pull-many) describes how a scattered request is read.
+[Pull many](/re-frame2-dataflow/pull/#pull-many) describes how a scattered request is read.
 
 Each run takes the median of five fresh page medians in Chromium, with
 four warmups and 15 samples per page.
@@ -94,7 +97,7 @@ staging, packing the columns and publishing the database. Input
 parsing, constructing the transaction and declaring the schema happen
 outside the timer. No reverse index, view or live query needs
 maintenance here. Appending to populated tables is a different
-workload. [Loading an initial batch](values.md#load-an-initial-batch)
+workload. [Loading an initial batch](/re-frame2-dataflow/values/#load-an-initial-batch)
 describes the path this benchmark takes.
 
 **Chromium sampling.** The browser benchmark uses four warmups and 15 timed
@@ -125,8 +128,8 @@ team strings and 16,384 distinct profile paths. Neither string
 attribute has a declared reverse index.
 
 A team prefix is tested against the 16 strings in each block's
-[dictionary](blocks.md#string-columns), and the scan
-[skips the codes](execution.md#dictionary-scans) when none of them
+[dictionary](/re-frame2-dataflow/blocks/#string-columns), and the scan
+[skips the codes](/re-frame2-dataflow/execution/#dictionary-scans) when none of them
 matches, while a profile prefix is tested against every path, even when
 it returns only one ID. An exact match is the cheaper query when the
 full path is known.
@@ -145,12 +148,12 @@ the 16 counts took 0.097 ms.
 
 Each of 32 blocks contains all 16 strings. The grouped view counts 16,384
 byte codes and combines 512 block totals by string. It keeps 16 counts of
-1,024 each. This [value-count form](aggregates.md#value-counts) of a
+1,024 each. This [value-count form](/re-frame2-dataflow/aggregates/#value-counts) of a
 view applies because each entity and team pair is unique. A join can
 produce several matches per person, so a query with one may need to
 track distinct contributions.
 
-The [grouped counts with a predicate](datascript-benchmarks.md#why-a-filter-changes-the-result)
+The [grouped counts with a predicate](/re-frame2-dataflow/datascript-benchmarks/#why-a-filter-changes-the-result)
 in the DataScript comparison show what changes when the count covers
 only employees earning at least $100,000 in each department. The two
 benchmarks use different datasets and sampling methods.
@@ -196,7 +199,7 @@ of field sets and the spacing of the entity IDs vary.
 | Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.62 MiB | 47.1 ms | 1.5 ms | 522 KiB |
 
 In a filled page with four field sets, the
-[entity directory](ea.md#how-the-directory-stores-fields) uses one byte
+[entity directory](/re-frame2-dataflow/ea/#how-the-directory-stores-fields) uses one byte
 per ID for the codes. Pages, their dictionaries of field sets, the
 columns themselves and the rest of the database add to that.
 
@@ -246,7 +249,7 @@ the same input. Build order alternates across passes.
 ## Memory for undo { #memory-for-undo }
 
 Keeping every database of an edit history retains
-[the block that each edit copied](blocks.md#updating), not a copy of
+[the block that each edit copied](/re-frame2-dataflow/blocks/#updating), not a copy of
 the column for each edit. With the parent and all 128 results kept, the
 salary column retained 327,680 typed bytes, against 65,536 for one
 database.
@@ -258,7 +261,7 @@ database.
 | Salary | 65,536 | 131,072 | 327,680 | 0 |
 
 The browser benchmark counts shared typed arrays once with
-`d/retained-info`. [Measuring a table](blocks.md#measuring) gives the
+`d/retained-info`. [Measuring a table](/re-frame2-dataflow/blocks/#measuring) gives the
 scope of each counter. Each row covers only the edited attribute. The
 three histories keep one database, the parent and its batch result, or
 the parent and all 128 individual results.
@@ -279,9 +282,9 @@ measures the whole application.
 On 16,384 people, an edit followed by a read of a materialised view
 took 0.020 ms, and the same edit followed by a fresh query took
 0.842 ms. These figures come from the Node benchmark, and the
-[Chromium run of the same comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
+[Chromium run of the same comparison](/re-frame2-dataflow/datascript-benchmarks/#when-a-maintained-view-pays-off)
 reports different numbers.
-[When a view repays its cost](views.md#when-a-view-pays-off) gives the
+[When a view repays its cost](/re-frame2-dataflow/views/#when-a-view-pays-off) gives the
 rule for choosing between a view and a fresh query.
 
 | Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
@@ -306,7 +309,7 @@ dataset. The tables show the median of five runs.
 
 The table leaves out the cost of building and retaining the view. One
 edit can change thousands of result rows in a join. A graph can have
-[quadratically many reachable pairs](recursion.md#cost). A screen that
+[quadratically many reachable pairs](/re-frame2-dataflow/recursion/#cost). A screen that
 is reopened pays to rebuild its view. A realistic test uses the
 application's own distribution of edits and reads.
 
@@ -316,7 +319,7 @@ A scan that returns IDs gains little from SIMD. On 16,384 people,
 finding the IDs with a salary of at least 140,000 took 0.551 ms in
 scalar JavaScript and 0.516 ms with WebAssembly SIMD. Both times
 include constructing the result set.
-[What vectorisation buys](simd.md#what-does-vectorisation-buy-us) sets
+[What vectorisation buys](/re-frame2-dataflow/simd/#what-does-vectorisation-buy-us) sets
 this beside the larger gain for a count.
 
 | Scan | 4,096 median | 16,384 median | 16,384 p95 |
@@ -328,7 +331,7 @@ The Node benchmark runs this query separately from the view comparison
 above. It scans a signed 32-bit column. Each row has four warmups and
 31 samples.
 
-[SIMD is opt-in](simd.md#enabling). The benchmark checks that both
+[SIMD is opt-in](/re-frame2-dataflow/simd/#enabling). The benchmark checks that both
 scans return the same IDs. The SIMD row appears only when the module
 loads. Apart from this row and the SIMD column under
 [Counts and page reads](#counts-and-page-reads), every timing on this
@@ -337,7 +340,7 @@ page uses the default scalar setting.
 ## Arrangements shared between live queries { #sharing-live-indexes }
 
 Live queries that differ only in an argument
-[share one arrangement](re-frame2.md#shared-arrangements), so the first
+[share one arrangement](/re-frame2-dataflow/re-frame2/#shared-arrangements), so the first
 subscription pays to build it and the others do not. Without a reverse
 index, opening one subscription took 5.95 ms and opening eight took
 15.68 ms. With a declared reverse index, opening one took 1.40 ms.
@@ -354,10 +357,10 @@ loads 4,096 people across eight teams. Each subscription asks for the
 IDs of people on a different team. A transaction moves 128 people, then
 the application reads every active subscription.
 `npm run bench:subscriptions` runs it, given the
-[re-frame2 integration setup](testing.md#re-frame2-integration).
+[re-frame2 integration setup](/re-frame2-dataflow/testing/#re-frame2-integration).
 
 In the rows labelled “None (arrangement)”, the team attribute has no
-reverse index, and the [arrangement](execution.md#arrangements) that
+reverse index, and the [arrangement](/re-frame2-dataflow/execution/#arrangements) that
 the first reader builds contains 4,096 row memberships. The eight live
 queries keep eight separate results. Closing the last subscription
 releases the arrangement. A declared reverse index suits an application
@@ -402,7 +405,7 @@ in each build offline in Chromium before printing the sizes.
 ## The commands that run the benchmarks { #run-the-benchmarks }
 
 Every benchmark on this page runs from the repository root, with Node
-and a JDK installed as described in [setup](start.md#run-the-examples).
+and a JDK installed as described in [setup](/re-frame2-dataflow/start/#run-the-examples).
 
 ```sh
 npm ci
@@ -422,7 +425,7 @@ runs it with 4,096 people. The last command runs it with 16,384.
 `npm run bench:datascript` runs the DataScript comparison. It checks
 the complete answers from both ClojureScript libraries in Chromium and
 saves the individual samples.
-[One workload or a saved build](datascript-benchmarks.md#compare-two-builds)
+[One workload or a saved build](/re-frame2-dataflow/datascript-benchmarks/#compare-two-builds)
 narrows it to a specific change. `npm run bench:indexes` compares the
 same queries with and without a reverse index, with a separate page for
 each setting. The subscription and size benchmarks also need the

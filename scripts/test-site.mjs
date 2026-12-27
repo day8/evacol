@@ -6,7 +6,7 @@ import {chromium} from 'playwright'
 
 const root = new URL('../out/site/', import.meta.url)
 const base = new URL('https://day8.github.io/re-frame2-dataflow/')
-const docs = await readdir(new URL('../docs/', import.meta.url))
+const docs = await readdir(new URL('../docs/src/content/docs/', import.meta.url))
 
 async function checkLesson(page) {
   const facts = page.locator('#staff .df-fact code')
@@ -164,8 +164,12 @@ try {
   for (const {name, url} of pages) {
     await page.goto(url.href)
     await checkIcon()
-    await page.locator('article h1').first().waitFor()
-    await page.locator('article img').evaluateAll(images => Promise.all(images.map(img => img.decode())))
+    await page.locator('main h1').first().waitFor()
+    // Images load lazily. Ask for those below the fold as well.
+    await page.locator('main img').evaluateAll(images => Promise.all(images.map(img => {
+      img.loading = 'eager'
+      return img.decode()
+    })))
     ids.set(url.pathname, new Set(await page.locator('[id]').evaluateAll(els => els.map(e => e.id))))
     const hrefs = await page.locator('a[href]').evaluateAll(els => els.map(e => e.href))
     for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
@@ -205,14 +209,14 @@ try {
   }
 
   await page.goto(base.href)
-  const sidebar = await page.locator('.md-nav--primary a[href]').evaluateAll(
+  const sidebar = await page.locator('nav.sidebar a[href]').evaluateAll(
     els => els.map(a => a.href))
   for (const {name, url} of pages) {
     assert.ok(sidebar.includes(url.href), name + ' is missing from the sidebar')
   }
-  await page.locator('.md-search__button').click()
-  await page.locator('input[name=search]').fill('SIMD')
-  await page.getByRole('option').filter({hasText: /SIMD/i}).first().waitFor()
+  await page.locator('site-search button[data-open-modal]').click()
+  await page.locator('#starlight__search input').fill('SIMD')
+  await page.locator('#starlight__search .pagefind-ui__result').filter({hasText: /SIMD/i}).first().waitFor()
   assert.deepEqual([...new Set(errors)], [])
   console.log('Checked', ids.size, 'pages,', links.length, 'internal links and site search')
 } finally {

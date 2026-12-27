@@ -1,4 +1,7 @@
-# API reference: every public function
+---
+title: 'API reference: every public function'
+description: Every public function of the three Dataflow namespaces, with its arguments, return value and errors.
+---
 
 The library has three public namespaces.
 
@@ -67,7 +70,7 @@ or is `:db/id`, when `:type` is missing or unknown, when an option has
 another name, when a flag is not a boolean, or when `:block-size` is
 not a positive integer.
 
-Explained in [Database values](values.md#schema).
+Explained in [Database values](/re-frame2-dataflow/values/#schema).
 
 ### `(d/db-with db tx)` { #db-with }
 
@@ -89,10 +92,10 @@ straight into blocks.
 An entity ID is an integer from 1 to 4,294,967,295. Edits apply in
 order and the transaction is atomic: if any edit is invalid, or a
 unique value would be held twice, or
-[a view rejects the result](views.md#views-can-reject-a-transaction),
+[a view rejects the result](/re-frame2-dataflow/views/#views-can-reject-a-transaction),
 the call throws and no database is produced.
 
-Explained in [Database values](values.md#transactions).
+Explained in [Database values](/re-frame2-dataflow/values/#transactions).
 
 ### `(d/with db tx)` { #with }
 
@@ -106,9 +109,9 @@ Applies the transaction and returns a report.
 | `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
 | `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
 
-Explained in [Database values](values.md#transaction-report). The
+Explained in [Database values](/re-frame2-dataflow/values/#transaction-report). The
 counts are explained in
-[How a view is maintained](differential.md#stage-deltas).
+[How a view is maintained](/re-frame2-dataflow/differential/#stage-deltas).
 
 ## Reading facts { #reading }
 
@@ -123,7 +126,7 @@ no facts gives `nil`.
 Throws when `attrs` is not a vector, when it names an attribute that is
 not in the schema, or when `id` is not a valid entity ID.
 
-Explained in [Pull](pull.md#pull).
+Explained in [Pull](/re-frame2-dataflow/pull/#pull).
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 
@@ -132,7 +135,7 @@ order given. A repeated ID gives a repeated map, and an entity with no
 facts gives `nil` at its position. Throws as `d/pull` does, and checks
 `attrs` even when `ids` is empty.
 
-Explained in [Pull](pull.md#pull-many).
+Explained in [Pull](/re-frame2-dataflow/pull/#pull-many).
 
 ### `(d/datoms db attr)` { #datoms }
 
@@ -142,7 +145,7 @@ result can be reduced or turned into a sequence. Wrap it in `vec` or
 `set` to hold on to it. Throws for an attribute that is not in the
 schema.
 
-Explained in [EV per A](storage.md#datoms).
+Explained in [EV per A](/re-frame2-dataflow/storage/#datoms).
 
 ### `(d/q query db & inputs)` { #q }
 
@@ -152,13 +155,13 @@ one value for each variable that follows `$` in `:in`, in order.
 
 No result is kept between calls. Only the compiled steps of a query
 vector are remembered, as
-[How a query runs](execution.md#clause-order) describes. Throws when
+[How a query runs](/re-frame2-dataflow/execution/#clause-order) describes. Throws when
 the query has a section or a clause form that
-[the language omits](queries.md#limits).
+[the language omits](/re-frame2-dataflow/queries/#limits).
 
-The language is defined in [Datalog queries](queries.md#query-shape)
-and [Aggregates](aggregates.md#basis). The evaluation is described in
-[How a query runs](execution.md#access-paths).
+The language is defined in [Datalog queries](/re-frame2-dataflow/queries/#query-shape)
+and [Aggregates](/re-frame2-dataflow/aggregates/#basis). The evaluation is described in
+[How a query runs](/re-frame2-dataflow/execution/#access-paths).
 
 ## Views { #views }
 
@@ -173,7 +176,7 @@ name of an attribute or a view, and the call throws otherwise. `inputs`
 is as for `d/q`. The query may read a view registered earlier with a
 clause of the form `[(:view :other) ?x …]`.
 
-Explained in [Materialised views](views.md#materialise).
+Explained in [Materialised views](/re-frame2-dataflow/views/#materialise).
 
 ### `(d/view db name)` { #view }
 
@@ -181,7 +184,7 @@ Returns the current result of the view `name` as a set of rows. When a
 transaction leaves the result unchanged, the new database returns the
 identical object. Throws for a name that is not a view.
 
-Explained in [Materialised views](views.md#reading-a-view).
+Explained in [Materialised views](/re-frame2-dataflow/views/#reading-a-view).
 
 ### `(d/derive db name spec query & inputs)` { #derive }
 
@@ -196,7 +199,7 @@ transaction cannot edit it. A transaction that would give the attribute
 a value of the wrong type, or two values where `spec` allows one,
 throws.
 
-Explained in [Derived attributes](derive.md#derive).
+Explained in [Derived attributes](/re-frame2-dataflow/derive/#derive).
 
 ### `(d/closure db name attr)` { #closure }
 
@@ -206,7 +209,7 @@ times. `attr` must have the type `:ref`, and the call throws otherwise.
 The result is a view and also a read-only, many-valued reference
 attribute.
 
-Explained in [Transitive closure](recursion.md#closure).
+Explained in [Transitive closure](/re-frame2-dataflow/recursion/#closure).
 
 ### `(d/drop-view db name)` { #drop-view }
 
@@ -215,7 +218,7 @@ a closure it also removes the attribute. Throws when `name` is not a
 view. Throws when another view reads it, and names the dependents in
 the error data. Remove those first.
 
-Explained in [Materialised views](views.md#drop-view).
+Explained in [Materialised views](/re-frame2-dataflow/views/#drop-view).
 
 ### `(d/explain db name)` { #explain }
 
@@ -230,7 +233,7 @@ view.
 | `:value-counts` | Present when the view is kept as a count per value. Holds the `:attribute` and the number of `:groups`. |
 | `:closure` | Present for a closure. Holds the source attribute. |
 
-Explained in [How a view is maintained](differential.md#explain).
+Explained in [How a view is maintained](/re-frame2-dataflow/differential/#explain).
 
 ## Saving and restoring { #saving }
 
@@ -257,7 +260,7 @@ every fact again, then registers each definition in order, which
 recomputes each view. Throws when the format is not recognised or the
 data is malformed.
 
-Both are explained in [Database values](values.md#save-and-restore).
+Both are explained in [Database values](/re-frame2-dataflow/values/#save-and-restore).
 
 ## Inspecting storage { #inspecting-storage }
 
@@ -287,8 +290,8 @@ value for `attr`. Throws when `attr` is not a `:string` attribute or
 `e` is not a valid entity ID.
 
 The two measuring functions are explained in
-[Blocks](blocks.md#measuring), and `d/string-block` under
-[string columns](blocks.md#string-columns) on the same page.
+[Blocks](/re-frame2-dataflow/blocks/#measuring), and `d/string-block` under
+[string columns](/re-frame2-dataflow/blocks/#string-columns) on the same page.
 
 ## `re-frame2.dataflow.live` { #live }
 
@@ -321,7 +324,7 @@ and `:last-work` after an advance only. Returns `nil` before the first
 evaluation and after disposal. No facts, arguments or result rows are included.
 
 All three are explained in
-[Live queries in re-frame2](re-frame2.md#live-query).
+[Live queries in re-frame2](/re-frame2-dataflow/re-frame2/#live-query).
 
 ## `re-frame2.dataflow.simd` { #simd }
 
@@ -365,4 +368,4 @@ scans run the same loops through two internal functions,
 `simd/counter` and `simd/selector`, which resolve the comparison once
 for a whole column. An application has no need to call any of them.
 
-Explained in [WebAssembly SIMD](simd.md#enabling).
+Explained in [WebAssembly SIMD](/re-frame2-dataflow/simd/#enabling).
