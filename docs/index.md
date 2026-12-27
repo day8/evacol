@@ -98,9 +98,8 @@ change.
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol
-wouldn't exist.
-
-By way of reciprocity, I hope that one day some of the techniques here
-make their way into a faster DataScript.
+wouldn't exist. By way of reciprocity, I hope that one day some of the
+techniques here will be good enough to make their way into a faster
+DataScript.
 
 </div>
