@@ -23,7 +23,47 @@ comparing dictionary codes without unpacking the strings. And, with WebAssembly
 [SIMD](https://www.cs.columbia.edu/~kar/pubsk/simd.pdf#page=3) enabled, it can
 compare four integer values at once.
 
-## 1985 — One table per attribute
+## Where the idea came from
+
+I was developing a high-performance analytical database in C (to
+compete with the likes of DuckDB, ClickHouse and kdb+) when I found I
+needed a database of the codebase itself. It had to record which
+functions called which, and overlay measurements from benchmarks onto
+that call graph: where memory was being allocated, how many bytes were
+being moved around, where cache misses were occurring, how many
+instructions were being executed per row, where parallelism was being
+lost and which code paths each benchmark exercised. I wanted to ask
+fairly sophisticated questions about the relationship between the
+structure of the code and its runtime behaviour.
+
+The natural way for me to represent that sort of information is EAV,
+with Datalog as the query language. But I was sitting there with this
+sizzlingly fast columnar database, which got me wondering. How would
+you implement EAV efficiently on top of a columnar database,
+particularly when V is heterogeneous?
+
+Then it occurred to me that with an “EV per A” index, V suddenly
+becomes homogeneous (assuming a schema), and each EV table can be
+represented as two parallel vectors of numbers (with strings
+dictionary-encoded, and so on).
+
+That let me bring to bear a whole bunch of techniques from the world
+of high-performance analytical databases: compact representations,
+cache-friendly memory layouts, vectorised processing, SIMD and
+operating directly on compressed data.
+
+Next I got to wondering how much of that would translate to a browser,
+given modern JavaScript engines, typed arrays and WebAssembly SIMD.
+
+Eventually, I built this library, aimed at re-frame2 (my other love).
+I pitted it against the wonderful DataScript (which is a work of art)
+and found it to be
+[much faster at queries](datascript-benchmarks.md), in fewer lines of
+code. As a proof of concept, I think it is a win.
+
+## Prior art
+
+### 1985 — One table per attribute
 
 George P. Copeland and Setrag N. Khoshafian,
 [A Decomposition Storage Model](https://cs-people.bu.edu/mathan/reading-groups/papers-classics/dsm.pdf),
@@ -37,7 +77,7 @@ They kept two copies of each attribute table, one ordered by ID and one
 by value. In Dataflow I keep the pairs in ID order and make a reverse
 index optional.
 
-## 2007 — The same trick with triples
+### 2007 — The same trick with triples
 
 Daniel J. Abadi, Adam Marcus, Samuel R. Madden and Kate Hollenbach,
 [Scalable Semantic Web Data Management Using Vertical Partitioning](https://www.vldb.org/conf/2007/papers/research/p411-abadi.pdf#page=4),
@@ -51,7 +91,7 @@ There it is. EV per A.
 If Bob lists two skills, his ID appears twice in the skills table. If
 Nora lists none, she takes up no space in that table.
 
-## 2008 — Even the paired vectors
+### 2008 — Even the paired vectors
 
 Peter A. Boncz, Martin L. Kersten and Stefan Manegold,
 [Breaking the Memory Wall in MonetDB](https://cse.buffalo.edu/~okennedy/courses/papers/monetdb.pdf#page=3),
