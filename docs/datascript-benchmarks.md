@@ -1,12 +1,13 @@
 # Dataflow and DataScript timed on the same workloads { #dataflow-vs-datascript }
 
-**Dataflow was faster on the fresh queries, grouped counts and bulk
-loads in this run. DataScript handled individual inserts and removals
-faster.** Counting the salaries above $50,000 among 20,000 people took
-0.225 ms in Dataflow and 25.5 ms in DataScript. Loading 16,384
-employees in a single transaction took 64.7 ms in Dataflow and
-414.4 ms in DataScript. Adding 1,024 people with one transaction per
-person took 71.4 ms in Dataflow and 43.4 ms in DataScript. The biggest
+**Dataflow was faster on nearly every fresh query, on grouped counts
+and on bulk loads in this run. DataScript was faster at individual
+inserts and removals, and at one join that pairs people by a shared
+value.** Counting the salaries above $50,000 among 20,000 people took
+0.01953 ms in Dataflow and 15.1 ms in DataScript. Loading 16,384
+employees in a single transaction took 16 ms in Dataflow and 180.1 ms
+in DataScript. Adding 1,024 people with one transaction per person
+took 26 ms in Dataflow and 18.9 ms in DataScript. The biggest
 differences came from how much of the answer the caller needed and
 whether it could reuse work from a previous query.
 
@@ -15,13 +16,13 @@ ClojureScript build in headless Chromium.
 
 <!-- results:run -->
 
-2026-12-26 · [Dataflow 76173dd](https://github.com/day8/re-frame2-dataflow/tree/76173dd2d70601ac9172b94ae934329b7df27eae) · DataScript 1.8.1 · Chromium 147.0.7727.15
+2026-12-27 · [Dataflow 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178) · DataScript 1.8.1 · Chromium 147.0.7727.15
 
 <!-- /results:run -->
 
 <!-- results:overview -->
 
-Of 84 paired cases, Dataflow had the lower median in **71**, DataScript in **12**, and 1 tied. Another 16 measured Dataflow alone.
+Of 102 paired cases, Dataflow had the lower median in **87**, DataScript in **15**, and 0 tied. Another 16 measured Dataflow alone.
 
 <!-- /results:overview -->
 
@@ -58,10 +59,10 @@ count.
 
 | Operation | Results | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Count salaries above $50,000 | 1 | 0.225 ms | 25.5 ms | Dataflow 113× |
-| Return IDs with salaries above $50,000 | 9,994 | 4.7 ms | 19.9 ms | Dataflow 4.23× |
-| Return IDs and salaries above $50,000 | 9,994 | 9.3 ms | 21.3 ms | Dataflow 2.29× |
-| Return IDs and salaries using a supplied threshold | 9,994 | 8.8 ms | 18.7 ms | Dataflow 2.12× |
+| Count salaries above $50,000 | 1 | 0.01953 ms | 15.1 ms | Dataflow 773× |
+| Return IDs with salaries above $50,000 | 9,994 | 2.2 ms | 10.9 ms | Dataflow 4.95× |
+| Return IDs and salaries above $50,000 | 9,994 | 3.1 ms | 11.2 ms | Dataflow 3.61× |
+| Return IDs and salaries using a supplied threshold | 9,994 | 2.9 ms | 11.6 ms | Dataflow 4× |
 
 <!-- /results:salary -->
 
@@ -81,13 +82,13 @@ people. Each row below is a fresh query on the 20,000-person database.
 
 | Operation | Results | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Find IDs for people named Ivan | 2,500 | 1.7 ms | 5.8 ms | Dataflow 3.41× |
-| Return IDs and ages for people named Ivan | 2,500 | 3.2 ms | 13.9 ms | Dataflow 4.34× |
-| Return IDs and ages for men named Ivan | 1,249 | 2.3 ms | 20 ms | Dataflow 8.7× |
-| Return IDs, surnames and ages for men named Ivan | 1,249 | 2.8 ms | 27.3 ms | Dataflow 9.75× |
-| Return the same answer with both filters first | 1,249 | 2.8 ms | 24.6 ms | Dataflow 8.79× |
-| Find aliases by name and age, no hits | 0 | 0.25 ms | 3.525 ms | Dataflow 14.1× |
-| Find aliases by name and age, with hits | 102 | 1.9 ms | 35.2 ms | Dataflow 18.5× |
+| Find IDs for people named Ivan | 2,500 | 0.55 ms | 2 ms | Dataflow 3.64× |
+| Return IDs and ages for people named Ivan | 2,500 | 0.9 ms | 5.8 ms | Dataflow 6.44× |
+| Return IDs and ages for men named Ivan | 1,249 | 0.575 ms | 5.3 ms | Dataflow 9.22× |
+| Return IDs, surnames and ages for men named Ivan | 1,249 | 0.7 ms | 8.7 ms | Dataflow 12.4× |
+| Return the same answer with both filters first | 1,249 | 0.725 ms | 7.9 ms | Dataflow 10.9× |
+| Find aliases by name and age, no hits | 0 | 0.01563 ms | 0.85 ms | Dataflow 54.4× |
+| Find aliases by name and age, with hits | 102 | 0.3125 ms | 11.3 ms | Dataflow 36.2× |
 
 <!-- /results:people -->
 
@@ -136,7 +137,66 @@ its own index on a reference.
 
 <!-- results:joins -->
 
+| Operation | Results | Dataflow | DataScript | Lower time |
+| --- | ---: | ---: | ---: | ---: |
+| Find the people an Ivan follows | 2,502 | 2.5 ms | 4.4 ms | Dataflow 1.76× |
+| Return those people with their ages | 2,502 | 3.2 ms | 9.5 ms | Dataflow 2.97× |
+| Find the people who follow an Ivan | 2,499 | 2.2 ms | 5.9 ms | Dataflow 2.68× |
+| Find the people two follows away from an Ivan | 2,502 | 3.5 ms | 6.5 ms | Dataflow 1.86× |
+| Find the men an Ivan follows | 1,252 | 2.1 ms | 5.9 ms | Dataflow 2.81× |
+| Return the same answer starting from the men | 1,252 | 6.3 ms | 9.6 ms | Dataflow 1.52× |
+| Return every follow with the age of the person followed | 19,999 | 19.1 ms | 19.8 ms | Dataflow 1.04× |
+| Find everyone with the surname of person 1 | 645 | 0.4375 ms | 1.15 ms | Dataflow 2.63× |
+| Find pairs of Ivans who are the same age | 30,327 | 295.6 ms | 168.5 ms | DataScript 1.75× |
+
 <!-- /results:joins -->
+
+Dataflow had the lower median on every join through the reference
+that begins with the 2,500 people named Ivan. From an Ivan to the
+people that Ivan follows, `:follows` is read by entity ID. From an
+Ivan to that Ivan's followers the lookup is by value, through the
+reverse index that every reference has. The two directions cost about
+the same, 2.5 ms and 2.2 ms. A second step along the reference, or the
+age of the person reached, added a millisecond or less.
+
+The fifth and sixth rows return the same 1,252 pairs, the men an Ivan
+follows. Their clauses are the same and only the order differs.
+
+```clojure
+;; The fifth row begins with the Ivans.
+[:find ?e ?f
+ :where [?e :name "Ivan"] [?e :follows ?f] [?f :sex :male]]
+
+;; The sixth row begins with the men.
+[:find ?e ?f
+ :where [?f :sex :male] [?e :follows ?f] [?e :name "Ivan"]]
+```
+
+Dataflow runs the clauses
+[in the order written](execution.md#clause-order), and each step
+extends every binding that the step before it produced. About 10,000
+of the 20,000 people are men, so the second order carries four times
+as many bindings into the join as the first. It took 6.3 ms where the
+first took 2.1 ms. DataScript also took longer in the second order,
+9.6 ms against 5.9 ms.
+
+The seventh row has no clause that narrows it. It reads all 19,999
+follows and returns each with the age of the person followed. The two
+libraries were level on it, at 19.1 ms and 19.8 ms. On the
+2,000-person database DataScript had the lower median, by a tenth.
+
+The last two rows join on a value that is not a reference, and
+neither database indexes it. To find everyone with the surname of
+person 1, Dataflow has one surname to look for, and it
+[scans the surname column once](execution.md#arrangements). Pairing
+the Ivans of the same age costs far more. The join on age extends
+each of the 2,500 Ivans to all 200 people of that age, about 500,000
+candidate pairs. The test on the second name and the comparison of
+IDs then reduce them to 30,327. Dataflow builds an
+[arrangement](execution.md#arrangements) of the age column to find
+those people, and it still creates a binding for every candidate.
+DataScript had the lower median on this query at both sizes, by 1.75×
+at 20,000 people.
 
 [How a query runs](execution.md#joins) describes the access path that
 each direction of a join takes and what it costs.
@@ -152,10 +212,10 @@ Scattered IDs cost it more than consecutive ones at both sizes.
 
 | Operation | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Fetch 40 consecutive IDs | 0.03125 ms | 0.1125 ms | Dataflow 3.6× |
-| Fetch 40 scattered IDs | 0.06875 ms | 0.1125 ms | Dataflow 1.64× |
-| Fetch 1,024 consecutive IDs | 0.4 ms | 2.6 ms | Dataflow 6.5× |
-| Fetch 1,024 scattered IDs | 0.6 ms | 4.1 ms | Dataflow 6.83× |
+| Fetch 40 consecutive IDs | 7.813 µs | 59.37 µs | Dataflow 7.6× |
+| Fetch 40 scattered IDs | 35.94 µs | 64.06 µs | Dataflow 1.78× |
+| Fetch 1,024 consecutive IDs | 0.1063 ms | 1.6 ms | Dataflow 15.1× |
+| Fetch 1,024 scattered IDs | 0.1781 ms | 2.45 ms | Dataflow 13.8× |
 
 <!-- /results:pulls -->
 
@@ -166,20 +226,19 @@ IDs.
 
 On a second fixture of 16,384 employees, Dataflow had the lower median
 for the load, the pull, the single edit and each of the four rows that
-run a fresh query. The single-value edit was nearly equal in the two
-libraries.
+run a fresh query. The single-value edit was the closest of them.
 
 <!-- results:employees -->
 
 | Operation | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Load employees in a single transaction | 64.7 ms | 414.4 ms | Dataflow 6.4× |
-| Fetch one complete employee by ID | 2.051 µs | 3.906 µs | Dataflow 1.9× |
-| Change one value | 14.06 µs | 14.84 µs | Dataflow 1.06× |
-| Find all engineers by indexed department | 1.45 ms | 2.25 ms | Dataflow 1.55× |
-| Find employees earning at least $140,000 | 1.55 ms | 10.55 ms | Dataflow 6.81× |
-| Find engineers earning at least $100,000 | 1.9 ms | 9.4 ms | Dataflow 4.95× |
-| Give one raise, then find eligible engineers | 2.25 ms | 10.1 ms | Dataflow 4.49× |
+| Load employees in a single transaction | 16 ms | 180.1 ms | Dataflow 11.3× |
+| Fetch one complete employee by ID | 1.099 µs | 2.173 µs | Dataflow 1.98× |
+| Change one value | 6.055 µs | 7.813 µs | Dataflow 1.29× |
+| Find all engineers by indexed department | 0.7938 ms | 1.163 ms | Dataflow 1.46× |
+| Find employees earning at least $140,000 | 0.6688 ms | 5.175 ms | Dataflow 7.74× |
+| Find engineers earning at least $100,000 | 0.7625 ms | 4.1 ms | Dataflow 5.38× |
+| Give one raise, then find eligible engineers | 0.7562 ms | 4.2 ms | Dataflow 5.55× |
 
 <!-- /results:employees -->
 
@@ -269,10 +328,10 @@ numbers.
 
 | Operation | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Count employees in two indexed departments | 0.04375 ms | 34.8 ms | Dataflow 795× |
-| Count people earning at least $100,000 by department | 0.35 ms | 47.9 ms | Dataflow 137× |
-| Count employees in 16 teams without an index | 0.2375 ms | 48.3 ms | Dataflow 203× |
-| Count employees in 1,024 teams without an index | 6.033 ms | 58.4 ms | Dataflow 9.68× |
+| Count employees in two indexed departments | 0.0008423 ms | 19.1 ms | Dataflow 22700× |
+| Count people earning at least $100,000 by department | 0.07969 ms | 19.8 ms | Dataflow 248× |
+| Count employees in 16 teams without an index | 0.06719 ms | 18.6 ms | Dataflow 277× |
+| Count employees in 1,024 teams without an index | 2.367 ms | 20.9 ms | Dataflow 8.83× |
 
 <!-- /results:groups -->
 
@@ -292,13 +351,13 @@ transaction.
 
 | Operation | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Add people, one transaction per fact | 88.1 ms | 51.9 ms | DataScript 1.7× |
-| Add people, one transaction per person | 71.4 ms | 43.4 ms | DataScript 1.65× |
-| Add people, 64 per transaction | 52.9 ms | 37.3 ms | DataScript 1.42× |
-| Add people in one transaction | 6.9 ms | 38.6 ms | Dataflow 5.59× |
-| Remove odd IDs individually in order | 76.6 ms | 24.4 ms | DataScript 3.14× |
-| Remove odd IDs individually in scattered order | 58.3 ms | 18.7 ms | DataScript 3.12× |
-| Remove odd IDs in one transaction | 15.3 ms | 15.7 ms | Dataflow 1.03× |
+| Add people, one transaction per fact | 39.4 ms | 28.1 ms | DataScript 1.4× |
+| Add people, one transaction per person | 26 ms | 18.9 ms | DataScript 1.38× |
+| Add people, 64 per transaction | 14.6 ms | 14.5 ms | DataScript 1.01× |
+| Add people in one transaction | 1.5 ms | 15.7 ms | Dataflow 10.5× |
+| Remove odd IDs individually in order | 33.9 ms | 12.6 ms | DataScript 2.69× |
+| Remove odd IDs individually in scattered order | 35.5 ms | 13 ms | DataScript 2.73× |
+| Remove odd IDs in one transaction | 9.9 ms | 10.9 ms | Dataflow 1.1× |
 
 <!-- /results:writes -->
 
@@ -320,15 +379,16 @@ whole transaction.
 
 ### The effect of a smaller block { #does-a-smaller-block-help }
 
-With 64 rows per block in place of the default 512, Dataflow's times
-for one transaction per person fell in both cases measured.
+With 64 rows per block in place of the default 512, removing people
+one at a time took about a third less time in Dataflow. Adding them
+one at a time took a little longer.
 
 <!-- results:blocks -->
 
 | One transaction per person | 512 rows per block | 64 rows per block |
 | --- | ---: | ---: |
-| Add people, one transaction per person | 71.4 ms | 47.2 ms |
-| Remove odd IDs individually in scattered order | 58.3 ms | 33.5 ms |
+| Add people, one transaction per person | 26 ms | 29.6 ms |
+| Remove odd IDs individually in scattered order | 35.5 ms | 22.4 ms |
 
 <!-- /results:blocks -->
 
@@ -342,9 +402,9 @@ measured.
 ## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
 At 16,384 employees, building a [materialised view](views.md) of the
-engineers' salary query above took 33.9 ms. One raise followed by a
-read of the view took 0.03281 ms, and one raise followed by a fresh
-query took 2.25 ms.
+engineers' salary query above took 21.2 ms. One raise followed by a
+read of the view took 0.01523 ms, and one raise followed by a fresh
+query took 0.7562 ms.
 [When a view repays its cost](views.md#when-a-view-pays-off) gives the
 general rule.
 
@@ -368,15 +428,15 @@ row is a one-time setup cost. Each of the other rows includes the edit.
 
 | Operation | 4,096 employees | 16,384 employees |
 | --- | ---: | ---: |
-| Create the eligible engineers view | 13.1 ms | 33.9 ms |
-| Give one raise and read the maintained result | 0.04219 ms | 0.03281 ms |
-| Give one raise, then find eligible engineers | 0.85 ms | 2.25 ms |
+| Create the eligible engineers view | 5 ms | 21.2 ms |
+| Give one raise and read the maintained result | 0.01367 ms | 0.01523 ms |
+| Give one raise, then find eligible engineers | 0.2625 ms | 0.7562 ms |
 
 <!-- /results:views -->
 
 <!-- results:payoff -->
 
-At 16,384 employees, the view costs 33.9 ms to build. Each edit and read costs 0.03281 ms versus 2.25 ms for a fresh Dataflow query. At that rate, **16 edits and reads** would recover the build cost.
+At 16,384 employees, the view costs 21.2 ms to build. Each edit and read costs 0.01523 ms versus 0.7562 ms for a fresh Dataflow query. At that rate, **29 edits and reads** would recover the build cost.
 
 <!-- /results:payoff -->
 
@@ -396,12 +456,12 @@ against that is the build of the view.
 
 | Operation | Dataflow | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Change one value | 17.97 µs | 23.44 µs | Dataflow 1.3× |
-| Edit and run the three-field query again | 2.3 ms | 23.3 ms | Dataflow 10.1× |
-| Build the three-field result as a view | 52 ms | — | — |
-| Apply one edit with that view active | 32.81 µs | — | — |
-| Read the existing view and its result count | 0.2502 µs | — | — |
-| Edit and read the maintained three-field result | 23.44 µs | — | — |
+| Change one value | 5.273 µs | 9.375 µs | Dataflow 1.78× |
+| Edit and run the three-field query again | 0.725 ms | 8.6 ms | Dataflow 11.9× |
+| Build the three-field result as a view | 22.3 ms | — | — |
+| Apply one edit with that view active | 12.89 µs | — | — |
+| Read the existing view and its result count | 0.1251 µs | — | — |
+| Edit and read the maintained three-field result | 12.11 µs | — | — |
 
 <!-- /results:peopleViews -->
 
@@ -432,13 +492,13 @@ DataScript.**
 
 | Shape | Pairs | Build | Pairs after cut | Cut and answer |
 | --- | ---: | ---: | ---: | ---: |
-| Tree of depth 3, 3 children | 102 | 0.9 ms / 2.4 ms | 89 | 0.25 ms / 2 ms |
-| Tree of depth 5, 3 children | 1,641 | 9 ms / 9.6 ms | 1,520 | 1.287 ms / 8.9 ms |
-| Tree of depth 7, 3 children | 21,324 | 174.1 ms / 141.6 ms | 20,231 | 14.75 ms / 130.5 ms |
-| Tree of depth 4, 6 children | 5,910 | 50.7 ms / 37.4 ms | 5,651 | 6.513 ms / 35.4 ms |
-| 3 chains of 10 edges | 165 | 1.3 ms / 7.4 ms | 155 | 0.275 ms / 7.8 ms |
-| 3 chains of 30 edges | 1,395 | 11.1 ms / 53.3 ms | 1,365 | 0.625 ms / 48.9 ms |
-| 5 chains of 30 edges | 2,325 | 16.8 ms / 56.8 ms | 2,295 | 0.5625 ms / 51.9 ms |
+| Tree of depth 3, 3 children | 102 | 0.475 ms / 1.238 ms | 89 | 0.1281 ms / 1.2 ms |
+| Tree of depth 5, 3 children | 1,641 | 5.4 ms / 6.2 ms | 1,520 | 0.7 ms / 5.1 ms |
+| Tree of depth 7, 3 children | 21,324 | 71.5 ms / 63.3 ms | 20,231 | 6.8 ms / 60 ms |
+| Tree of depth 4, 6 children | 5,910 | 15.8 ms / 14.9 ms | 5,651 | 2.453 ms / 13 ms |
+| 3 chains of 10 edges | 165 | 0.3875 ms / 2.425 ms | 155 | 0.05313 ms / 2.1 ms |
+| 3 chains of 30 edges | 1,395 | 4.162 ms / 18.02 ms | 1,365 | 0.1687 ms / 18.1 ms |
+| 5 chains of 30 edges | 2,325 | 6.675 ms / 22.36 ms | 2,295 | 0.125 ms / 21 ms |
 
 <!-- /results:graphs -->
 
