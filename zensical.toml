@@ -17,16 +17,18 @@ nav = [
     { "Datalog queries" = "queries.md" },
     { "Aggregates" = "aggregates.md" },
   ] },
-  { "Storage and query execution" = [
+  { "Storage" = [
     { "Indexes in an EAV database" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
     { "Blocks" = "blocks.md" },
     { "The entity directory" = "ea.md" },
     { "Reverse indexes" = "indexes.md" },
-    { "How a query runs" = "execution.md" },
-    { "WebAssembly SIMD" = "simd.md" },
     { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
     { "How novel is EV per A?" = "novel.md" },
+  ] },
+  { "Query execution" = [
+    { "How a query runs" = "execution.md" },
+    { "WebAssembly SIMD" = "simd.md" },
   ] },
   { "Views" = [
     { "Materialised views" = "views.md" },
