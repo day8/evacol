@@ -41,13 +41,14 @@ helpers:
   attributes. A Datalog query never reads it; `d/pull` does, to put an
   entity back together.
 * **[Reverse indexes](https://day8.github.io/re-frame2-dataflow/indexes/)**
-  are `VE per A`. They go from an exact value to its entities.
-  References and unique attributes get one automatically, and for any
-  other attribute you probably won't need one.
+  are optional `VE per A` indexes. They go from an exact value (V) to
+  its entities (E). References and unique attributes get one
+  automatically. Any other attribute gets one only if you declare it,
+  and you probably won't need to.
 
-Three structures are listed, but EV per A does nearly all the work.
-The entity directory matters only when a whole entity is read or
-removed, and declaring a reverse index yourself is unusual.
+Three structures are listed, but `EV per A` does nearly all the work.
+`EA` matters only when a whole entity is read (`d/pull`) or removed,
+and declaring a reverse index yourself is unusual.
 
 ## Scope and limits
 
