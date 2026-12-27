@@ -80,5 +80,6 @@
           (clj->js (case suite
                      "employees" (run n pass)
                      "people" (workloads/people n pass)
+                     "joins" (workloads/joins n pass)
                      "writes" (workloads/writes n pass)
                      "graphs" (workloads/graphs pass))))))

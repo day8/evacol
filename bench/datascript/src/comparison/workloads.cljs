@@ -66,6 +66,39 @@
                                         (str "pull-" size (if (= 1 stride) "-ordered" "-scattered"))
                                         (mapv #(inc (mod (* stride %) n)) (range size))))))}))
 
+(defn joins [n pass]
+  (let [rows (mapv #(f/follower n %) (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/follow-schema) rows)
+        ref (ds/db-with (ds/empty-db f/follow-reference) rows)
+        ;; A view may not take an attribute's name, and one case is :follows.
+        queries (mapv (fn [[k q]]
+                        (let [probe (d/materialise db :probe q)]
+                          (verify/relation [k :initial] (ds/q q ref) (d/view probe :probe))
+                          ;; Keep each sample well above the browser's timer step.
+                          (assoc (query-pair pass (name k)
+                                             (case k
+                                               :same-age 1
+                                               :same-surname (if (< n 10000) [64 32] [8 2])
+                                               (if (< n 10000) 8 1))
+                                             q db ref)
+                                 :access (mapv #(name (:access % (:kind %)))
+                                               (:steps (d/explain probe :probe))))))
+                      f/joins)
+        result (into {} (map (juxt :op :rows)) queries)
+        ivans (filter #(= "Ivan" (:name %)) rows)
+        pairs #(quot (* % (dec %)) 2)]
+    ;; Person 1 is an Ivan and the only person nobody follows.
+    (check :edges (dec n) (result "all-follows"))
+    (check :followers (dec (count ivans)) (result "followers"))
+    (check :ages (result "follows") (result "follows-age"))
+    (check :two-steps true (pos? (result "two-steps")))
+    (check :same-surname (count (filter #(= (:last-name (first rows)) (:last-name %)) rows))
+           (result "same-surname"))
+    (check :same-age (reduce + (map pairs (vals (frequencies (map :age ivans)))))
+           (result "same-age"))
+    (check :clause-order (d/q f/both-ends db) (d/q f/both-ends-reversed db))
+    {:n n :pass pass :operations queries}))
+
 (defn- fact-check [label expected db ref]
   (let [ours (for [a (keys f/schema) [e v] (d/datoms db a)] [e a v])
         theirs (map (juxt :e :a :v) (ds/datoms ref :eavt))]

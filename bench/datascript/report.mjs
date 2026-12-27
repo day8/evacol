@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], writes: [128, 1024], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], writes: [128, 1024], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -48,6 +48,17 @@ const labels = {
     'pull-40-scattered': 'Fetch 40 scattered IDs',
     'pull-1024-ordered': 'Fetch 1,024 consecutive IDs',
     'pull-1024-scattered': 'Fetch 1,024 scattered IDs'
+  },
+  'joins': {
+    'follows': 'Find the people an Ivan follows',
+    'follows-age': 'Return those people with their ages',
+    'followers': 'Find the people who follow an Ivan',
+    'two-steps': 'Find the people two follows away from an Ivan',
+    'both-ends': 'Find the men an Ivan follows',
+    'both-ends-reversed': 'Return the same answer starting from the men',
+    'all-follows': 'Return every follow with the age of the person followed',
+    'same-surname': 'Find everyone with the surname of person 1',
+    'same-age': 'Find pairs of Ivans who are the same age'
   },
   'writes': {
     'add-fact': 'Add people, one transaction per fact',
@@ -148,6 +159,7 @@ function sections(rows, info) {
     run: `${info.date} · [Dataflow ${info.commit.slice(0,7)}](https://github.com/day8/re-frame2-dataflow/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
     overview: `Of ${paired} paired cases, Dataflow had the lower median in **${group('df')}**, DataScript in **${group('ds')}**, and ${group('tie')} tied. Another ${group('single')} measured Dataflow alone.`,
     people: comparison('people', ['q1', 'q2', 'q3', 'q4', 'q4-early', 'q5-miss', 'q5-hit'], true),
+    joins: comparison('joins', Object.keys(labels.joins), true),
     salary: comparison('people', ['salary-count', 'salary-ids', 'qpred1', 'qpred2'], true),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

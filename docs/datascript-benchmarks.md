@@ -115,14 +115,31 @@ aliases, so the alias queries take a
 The two alias cases differ only in the name supplied. The case with
 hits matters because a miss can avoid constructing the result entirely.
 
-### Joins between entities were not timed { #what-about-joins }
+### Joins from one person to another { #joins-between-entities }
 
 Every query above stays on one entity. It selects people and returns
-attributes of the same people. The tables do not time a join that goes
-from one entity to another, such as finding the employees who report to
-a given set of managers, and the timings above do not predict what such
-a join costs. [How a query runs](execution.md#joins) describes the
-access path that each direction of a join takes and what it costs.
+attributes of the same people. A join between entities starts from one
+set of people and arrives at another, either by following a reference
+or by matching a value that both hold, and the timings above do not
+predict what it costs.
+
+DataScript's own benchmark has no join of this kind outside its
+[recursive rule](#graph-reachability). The first seven queries below
+are the first two steps of that rule, written as ordinary joins. The
+[fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
+gives the 20,000 people the `:follows` reference of DataScript's
+benchmark, arranged as the tree that benchmark builds. Each person
+follows three others, and everyone but the first has exactly one
+follower. The last two queries join on a value that is not a
+reference. Neither schema declares an index, and each library keeps
+its own index on a reference.
+
+<!-- results:joins -->
+
+<!-- /results:joins -->
+
+[How a query runs](execution.md#joins) describes the access path that
+each direction of a join takes and what it costs.
 
 ### Fetching a page of records { #fetching-a-page-of-records }
 
@@ -443,10 +460,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all four suites in one optimised
+`npm run bench:datascript` runs all five suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
-shorter run of one suite. The other suites are `employees`, `writes`
-and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+shorter run of one suite. The other suites are `employees`, `joins`,
+`writes` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 

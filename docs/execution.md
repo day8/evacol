@@ -755,4 +755,4 @@ before it returns a small result, because each step extends every
 binding it is given and no step looks ahead. A pattern with no known
 position is the worst case. It is a `:scan` step that pairs every
 binding with every row of its table. The comparison with DataScript
-[does not time a general join](datascript-benchmarks.md#what-about-joins).
+[times nine joins between people](datascript-benchmarks.md#joins-between-entities).
