@@ -115,7 +115,7 @@
   background: var(--df-active);
   font-weight: bold;
 }
-#staff [aria-pressed="true"] {
+#staff button[aria-pressed="true"] {
   color: var(--md-default-bg-color);
   background: var(--df-accent);
   font-weight: bold;
