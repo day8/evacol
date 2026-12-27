@@ -28,7 +28,7 @@ Datalog views.
   subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
   ClojureScript. Adding Dataflow to our sample application costs just
-  20.9 KiB of gzipped JavaScript, or 24.3 KiB with live queries.
+  21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
 
 ## Columnar EAV?
 

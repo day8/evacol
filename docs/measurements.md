@@ -5,7 +5,7 @@ A fresh count over 65,536 employees with a salary predicate took
 took 13.6 ms. With one [materialised view](views.md) active, 128 edits
 in one transaction took between 1.3 ms and 2.4 ms. A database of
 81,920 facts about 32,768 entities retained about 0.64 MiB. In a small
-re-frame2 app, the database and a fresh query added 21,439 bytes
+re-frame2 app, the database and a fresh query added 21,761 bytes
 gzipped.
 
 These figures come from Dataflow's own benchmarks, which measure the
@@ -367,14 +367,14 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size { #browser-bundle-size }
 
 In this [small re-frame2 app](https://github.com/day8/re-frame2-dataflow/tree/main/integration/src/size), the database
-and a fresh query add **21,439 bytes gzipped** to a plain app using maps.
-The database with a live query adds **24,921 bytes gzipped**.
+and a fresh query add **21,761 bytes gzipped** to a plain app using maps.
+The database with a live query adds **25,204 bytes gzipped**.
 
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 488,284 | 141,269 | 117,071 |
-| App with database and live query | 498,263 | 144,751 | 120,014 |
+| App with database and fresh query | 489,376 | 141,591 | 117,302 |
+| App with database and live query | 499,354 | 145,034 | 120,181 |
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -383,10 +383,10 @@ and HTML. The compiler removes unused code, so the cost in your app
 depends on the features it already uses and the entry points you call.
 
 The standalone playground includes the runtime and demo UI.
-It ships 249,405 bytes of JavaScript, 62,064 bytes
-with gzip 9 and 52,409 bytes with Brotli 11. The offline HTML totals
-269,975 bytes before compression. The measurements use Node 26.13.0,
-Dataflow `b9b46f8` and the pinned re-frame2 revision in the integration setup.
+It ships 250,515 bytes of JavaScript, 62,404 bytes
+with gzip 9 and 52,721 bytes with Brotli 11. The offline HTML totals
+271,085 bytes before compression. The measurements use Node 26.13.0,
+Dataflow `9478f6a` and the pinned re-frame2 revision in the integration setup.
 
 `npm run size` produces these figures. It needs the same integration
 setup as the subscription benchmark, and `npx playwright install chromium`.
