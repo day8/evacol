@@ -156,7 +156,7 @@ function sections(rows, info) {
     ? `At that rate, **${Math.ceil(build / (fresh - live))} edits and reads** would recover the build cost.`
     : 'At these timings, repeated edits and reads would never recover the build cost.'
   return {
-    run: `${info.date} · [EvaCol ${info.commit.slice(0,7)}](https://github.com/day8/re-frame2-dataflow/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
+    run: `${info.date} · [EvaCol ${info.commit.slice(0,7)}](https://github.com/day8/evacol/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
     overview: `Of ${paired} paired cases, EvaCol had the lower median in **${group('ec')}**, DataScript in **${group('ds')}**, and ${group('tie')} tied. Another ${group('single')} measured EvaCol alone.`,
     people: comparison('people', ['q1', 'q2', 'q3', 'q4', 'q4-early', 'q5-miss', 'q5-hit'], true),
     joins: comparison('joins', Object.keys(labels.joins), true),

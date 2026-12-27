@@ -16,7 +16,7 @@ ClojureScript build in headless Chromium.
 
 <!-- results:run -->
 
-2026-12-27 · [EvaCol 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178) · DataScript 1.8.1 · Chromium 147.0.7727.15
+2026-12-27 · [EvaCol 97b9d79](https://github.com/day8/evacol/tree/97b9d79d5fa669755fc33d60c644adce0d6be178) · DataScript 1.8.1 · Chromium 147.0.7727.15
 
 <!-- /results:run -->
 
@@ -31,14 +31,14 @@ equal weight, including related queries at different sizes. A small
 timing difference can reflect noise. The rows that resemble an
 application's own work are the ones that bear on it.
 
-[Explore all results](https://day8.github.io/re-frame2-dataflow/compare/) ·
-[Download the interactive comparison](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/comparison.html) ·
-[Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv)
+[Explore all results](https://day8.github.io/evacol/compare/) ·
+[Download the interactive comparison](https://github.com/day8/evacol/raw/refs/heads/main/bench/datascript/comparison.html) ·
+[Download the page medians (CSV)](https://github.com/day8/evacol/raw/refs/heads/main/bench/datascript/results.csv)
 
 The explorer holds every case of the run. It filters by workload and
 size, searches by operation and can show only the cases where DataScript
 was quicker. The download is the same
-[HTML file](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/comparison.html),
+[HTML file](https://github.com/day8/evacol/blob/main/bench/datascript/comparison.html),
 for use offline. It includes all sizes, block-size controls and the
 measurements unique to EvaCol.
 
@@ -92,7 +92,7 @@ people. Each row below is a fresh query on the 20,000-person database.
 
 <!-- /results:people -->
 
-The [people fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
+The [people fixture](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/fixtures.cljs)
 gives each person a name, surname, age, sex, salary and zero or more
 aliases.
 
@@ -112,7 +112,7 @@ EvaCol can check the two constant-valued patterns
 [before it reads surnames and ages](execution.md#late-materialisation),
 because each person has at most one of each. A person may have several
 aliases, so the alias queries take a
-[different path](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#returning-several-fields).
+[different path](https://github.com/day8/evacol/blob/main/DESIGN.md#returning-several-fields).
 The two alias cases differ only in the name supplied. The case with
 hits matters because a miss can avoid constructing the result entirely.
 
@@ -127,7 +127,7 @@ predict what it costs.
 DataScript's own benchmark has no join of this kind outside its
 [recursive rule](#graph-reachability). The first seven queries below
 are the first two steps of that rule, written as ordinary joins. The
-[fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
+[fixture](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/fixtures.cljs)
 gives the 20,000 people the `:follows` reference of DataScript's
 benchmark, arranged as the tree that benchmark builds. Each person
 follows three others, and everyone but the first has exactly one
@@ -257,9 +257,9 @@ names: `:dept` holds a string and the salary is `:pay`, where the
 other pages use a keyword for `:dept` and call the salary `:salary`.
 The code below shows the fixture, the query and the edit that the
 benchmark runs for the last row, for both libraries. The
-[benchmark build](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/shadow-cljs.edn)
+[benchmark build](https://github.com/day8/evacol/blob/main/bench/datascript/shadow-cljs.edn)
 supplies the two ClojureScript namespaces. The
-[harness](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/browser.cljs)
+[harness](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/browser.cljs)
 uses the same inputs.
 
 ```clojure
@@ -300,7 +300,7 @@ one of the [count shortcuts](execution.md#count-shortcuts). A predicate
 on another attribute removes the shortcut, because the reverse index on
 department says nothing about salary. The query then has to test
 salaries and
-[count the matching department codes](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#counting-a-selection-by-department).
+[count the matching department codes](https://github.com/day8/evacol/blob/main/DESIGN.md#counting-a-selection-by-department).
 EvaCol had the lower median in both cases, by a wider margin without
 the predicate.
 
@@ -361,7 +361,7 @@ transaction.
 
 <!-- /results:writes -->
 
-The [write fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
+The [write fixture](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
 adds five facts per person, in a fixed order. Each of the first four rows
 builds the same database of 1,024 people. Each of the last three starts
 with that database and removes every odd ID. Times cover **all transactions
@@ -527,7 +527,7 @@ shorter run of one suite. The other suites are `employees`, `joins`,
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
-The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/run.mjs) saves samples and work counters
+The [runner](https://github.com/day8/evacol/blob/main/bench/datascript/run.mjs) saves samples and work counters
 as JSON under `out/datascript/`. It writes page medians to `all.csv` or
 the selected suite's CSV. Repeat runs replace those local outputs.
 
@@ -553,8 +553,8 @@ result needs repeating.
 
 `npm run bench:datascript -- --record` records a new comparison. It
 requires committed library and benchmark sources. It runs every suite
-and updates the [CSV](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.csv),
-[run details](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.json), tables and interactive
+and updates the [CSV](https://github.com/day8/evacol/blob/main/bench/datascript/results.csv),
+[run details](https://github.com/day8/evacol/blob/main/bench/datascript/results.json), tables and interactive
 file together. The command makes local edits and leaves publication to
 the maintainer, who reviews the interpretation of the results before
 committing.
@@ -578,13 +578,13 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 * Both libraries run in the same optimised ClojureScript build. Optional
   WebAssembly SIMD was off. The [Node benchmark](measurements.md#when-to-materialise)
   uses DataScript's JavaScript API separately.
-* The [timing loop](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/timing.cljs)
+* The [timing loop](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/timing.cljs)
   alternates which library runs first. Short calls run in batches. Each
   size uses three fresh pages. Each page uses five warmups and 21 samples,
   or two warmups and seven samples for employee loads, writes,
   three-attribute view builds and graphs. The tables use the median of
   the three page medians. Ratios use those times before display rounding.
-* The [workloads](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
+* The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls and block-size controls are specific to this comparison.

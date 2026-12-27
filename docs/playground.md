@@ -9,7 +9,7 @@ change to the view, the number of changes that left each step of the
 view's query, and the history of database values.
 
 It is hosted at
-[day8.github.io/re-frame2-dataflow/try/](https://day8.github.io/re-frame2-dataflow/try/)
+[day8.github.io/evacol/try/](https://day8.github.io/evacol/try/)
 and needs nothing installed. The database lives in the tab, so
 reloading the page starts again from the original six employees. The
 page can also be [built as a single file](#run-the-playground-offline)
@@ -121,9 +121,9 @@ fact, so the edit does
 **View query** shows no numbers for the resulting database.
 
 The display reads the block with `d/string-block`. The source is in
-[`core.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/core.cljs)
+[`core.cljs`](https://github.com/day8/evacol/blob/main/demo/src/playground/core.cljs)
 and
-[`columns.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/columns.cljs).
+[`columns.cljs`](https://github.com/day8/evacol/blob/main/demo/src/playground/columns.cljs).
 
 ## Running the playground offline { #run-the-playground-offline }
 

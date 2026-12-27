@@ -2,7 +2,7 @@
 
 EvaCol is checked in five ways. The `clojure` code blocks on the
 pages listed in
-[scripts/tutorial.mjs](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/tutorial.mjs)
+[scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
 are run, and each printed result is compared with the real one. The
 examples on `datascript-benchmarks.md`, `re-frame2.md` and `start.md`
 are not run by that script. The storage and query engine are compared
@@ -102,31 +102,31 @@ Node. `npm run test:release` runs the same assertions on the advanced
 ClojureScript build.
 
 * **Storage.** The
-  [storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/storage_test.cljs)
+  [storage tests](https://github.com/day8/evacol/blob/main/test/evacol/storage_test.cljs)
   check typed round trips, dictionary widths, runs of consecutive
   entity IDs, numeric comparisons, block sharing across branches and
   retained parents. A deterministic test compares transactions with a
   plain set of pairs, both with and without a
   [reverse index](indexes.md#reverse-index).
 * **SIMD.** The
-  [SIMD tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/simd_test.cljs)
+  [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
   predicates. They cover subarrays, signed limits, tails, chunk
   boundaries and retained results. Under Node the WebAssembly module
   is required to load, so a fallback to the scalar path cannot
   silently replace the SIMD checks.
 * **Generated histories.** The
-  [property tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/properties_test.cljs)
+  [property tests](https://github.com/day8/evacol/blob/main/test/evacol/properties_test.cljs)
   maintain an independent model of ordinary entity maps. Each branch
   checks the facts, the results, the signed changes, the retained
   parent database and the reuse of an unchanged result's identity.
 * **Transitive closure.** The
-  [closure tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/closure_test.cljs)
+  [closure tests](https://github.com/day8/evacol/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that
   loses its only link from outside and pairs that are reachable by
   more than one path.
 * **Aggregates.** The
-  [aggregation tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/project_test.cljs)
+  [aggregation tests](https://github.com/day8/evacol/blob/main/test/evacol/project_test.cljs)
   compare incremental and full group results across every transition
   of a small set.
 * **Fresh queries and views.** A fresh query and a
@@ -183,7 +183,7 @@ npm run test:datascript
 ```
 
 The
-[reference test](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/datascript_test.cljs)
+[reference test](https://github.com/day8/evacol/blob/main/test/evacol/datascript_test.cljs)
 is part of `npm test`. It uses DataScript 1.8.1 from npm, translating
 keyword attributes to the JavaScript API's strings. For each of 65
 database states it compares six results from DataScript with both a
@@ -195,7 +195,7 @@ selected pulls, references, missing IDs and undeclared attributes.
 
 `npm run test:datascript` checks the native ClojureScript APIs in
 Chromium. The
-[browser suite](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/verify.cljs)
+[browser suite](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/verify.cljs)
 compares both libraries with explicit answers for 12 small cases. It
 also exercises a regression adapted from DataScript issue 373, which
 checks EvaCol's original 4,096 indexed values after changes on two
@@ -238,7 +238,7 @@ has no local compiler. The command uses the root installation and
 writes to `integration/.shadow-cljs`.
 
 The integration project has its own database of two employees. The
-[pay example](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/smoke.cljs)
+[pay example](https://github.com/day8/evacol/blob/main/integration/src/example/smoke.cljs)
 moves Maya over the threshold, raises her salary again without
 changing membership, repeats a no-op, undoes an edit and branches.
 Invalid pay in the second row of a batch leaves both the current
@@ -246,7 +246,7 @@ database and the one kept for undo intact. A further 24 edits check
 the count and the membership together.
 
 The
-[lifecycle checks](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs)
+[lifecycle checks](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)
 verify sharing, disposal, one-shot reads, watches, argument and frame
 isolation, skipped edits, dependent subscriptions and frame
 destruction. They also check that a subsequent transaction finds no
@@ -317,7 +317,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-[The browser check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/browser.mjs)
+[The browser check](https://github.com/day8/evacol/blob/main/scripts/browser.mjs)
 exercises edits, cancellation, branches, undo and reset at two
 viewport widths using the actual release bundle. At the narrow width
 it loads the single-file offline playground and fails if that file
@@ -337,7 +337,7 @@ npx playwright install chromium
 npm run test:site
 ```
 
-[The site check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/test-site.mjs)
+[The site check](https://github.com/day8/evacol/blob/main/scripts/test-site.mjs)
 serves the files in `out/site` under the path the site is published
 at, without contacting the live site. It loads every page with its
 icon and images, and requires every internal link to reach an existing
@@ -366,7 +366,7 @@ module. Normal development and tests only need the checked-in
 ClojureScript.
 
 The committed module is generated from
-[select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c)
+[select.c](https://github.com/day8/evacol/blob/main/wasm/select.c)
 and embedded as base64 text in
 `src/evacol/simd_bytes.cljs`. CI runs
 `node wasm/build.mjs --check` with Clang and LLD 23 on Linux to verify

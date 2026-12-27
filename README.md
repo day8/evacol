@@ -1,6 +1,6 @@
 # EvaCol
 
-[![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
+[![Tests](https://github.com/day8/evacol/actions/workflows/test.yml/badge.svg)](https://github.com/day8/evacol/actions/workflows/test.yml)
 
 **EvaCol** is a ClojureScript library that provides an immutable,
 in-memory entity–attribute–value (EAV) database with incrementally maintained
@@ -12,11 +12,11 @@ Datalog views.
 ## What's interesting?
 
 * **Very fast queries and bulk loads.** Both come from a
-  [~~novel~~](https://day8.github.io/re-frame2-dataflow/novel/)
+  [~~novel~~](https://day8.github.io/evacol/novel/)
   columnar index structure.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
-  [materialised views](https://day8.github.io/re-frame2-dataflow/views/)
+  [materialised views](https://day8.github.io/evacol/views/)
   update as the underlying facts change. Multiple re-frame2
   subscriptions can share a view until the last subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
@@ -26,21 +26,21 @@ Datalog views.
 ## Columnar indexes?
 
 EvaCol implements a variation on the traditional
-[covering indexes](https://day8.github.io/re-frame2-dataflow/about-indexes/#covering-indexes)
+[covering indexes](https://day8.github.io/evacol/about-indexes/#covering-indexes)
 (EAV, AEV, AVE). Each of those is a sorted copy of every fact.
 EvaCol stores a fact once, in one workhorse index, and adds two
 helpers:
 
-* **[EV per A](https://day8.github.io/re-frame2-dataflow/storage/)**
+* **[EV per A](https://day8.github.io/evacol/storage/)**
   is the workhorse. Each attribute (A) has its own EV table of two
   columns, entity IDs and values. The table is stored as two parallel
   vectors, one per column, built on JavaScript typed arrays for
   vectorised scans, with WebAssembly SIMD as an option.
-* **[The entity directory](https://day8.github.io/re-frame2-dataflow/ea/)**
+* **[The entity directory](https://day8.github.io/evacol/ea/)**
   is an `EA` index. It maps each entity ID to the set of its
   attributes. A Datalog query never reads it; `d/pull` does, to put an
   entity back together.
-* **[Reverse indexes](https://day8.github.io/re-frame2-dataflow/indexes/)**
+* **[Reverse indexes](https://day8.github.io/evacol/indexes/)**
   are optional `VE per A` indexes. They go from an exact value (V) to
   its entities (E). References and unique attributes get one
   automatically. Any other attribute gets one only if you declare it,
@@ -64,11 +64,11 @@ else is left to the application. The limits are these.
 * **Memory only.** There is no server, no persistent log and no file
   on disk. A program that wants to keep a database stores the plain
   data returned by
-  [`d/snapshot`](https://day8.github.io/re-frame2-dataflow/values/#save-and-restore).
+  [`d/snapshot`](https://day8.github.io/evacol/values/#save-and-restore).
 * **Current facts only.** A database holds no history and no
   transaction IDs, and the library retains no earlier database on its
   own. Keeping an
-  [earlier database value](https://day8.github.io/re-frame2-dataflow/values/#database-values)
+  [earlier database value](https://day8.github.io/evacol/values/#database-values)
   is the application's decision.
 * **Synchronous, in one JavaScript realm.** A query or a transaction
   runs to completion in the page or worker that called it. No work
@@ -76,18 +76,18 @@ else is left to the application. The limits are these.
   can block a browser's main thread while it runs.
 * **Declared attributes and explicit IDs.** Every attribute is
   declared with a type in the
-  [schema](https://day8.github.io/re-frame2-dataflow/values/#schema),
+  [schema](https://day8.github.io/evacol/values/#schema),
   and the caller supplies every
-  [entity ID](https://day8.github.io/re-frame2-dataflow/values/#entity-ids).
+  [entity ID](https://day8.github.io/evacol/values/#entity-ids).
 * **A subset of Datalog.**
-  [What the query language omits](https://day8.github.io/re-frame2-dataflow/queries/#limits)
+  [What the query language omits](https://day8.github.io/evacol/queries/#limits)
   is listed with its grammar.
 
 Like [DataScript](https://github.com/tonsky/datascript), EvaCol
 treats the database as an immutable value. The test suite
-[cross-checks](https://day8.github.io/re-frame2-dataflow/testing/#datascript-cross-checks)
+[cross-checks](https://day8.github.io/evacol/testing/#datascript-cross-checks)
 a fixed set of query shapes against DataScript, and
-[Differences from DataScript](https://day8.github.io/re-frame2-dataflow/datascript/#not-supported)
+[Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
 ## re-frame2 is optional
@@ -96,7 +96,7 @@ lists what has no equivalent here.
 on its own.
 
 With the optional
-[adapter](https://day8.github.io/re-frame2-dataflow/re-frame2/#adapter),
+[adapter](https://day8.github.io/evacol/re-frame2/#adapter),
 a Datalog query becomes a re-frame2 subscription that stays current as
 the facts change.
 

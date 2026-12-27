@@ -12,9 +12,9 @@ These figures come from EvaCol's own benchmarks, which measure the
 library by itself.
 
 **Measurement conditions.** The timings use
-[b7ff9ff](https://github.com/day8/re-frame2-dataflow/tree/b7ff9ff).
+[b7ff9ff](https://github.com/day8/evacol/tree/b7ff9ff).
 The app and playground sizes use
-[9478f6a](https://github.com/day8/re-frame2-dataflow/tree/9478f6a),
+[9478f6a](https://github.com/day8/evacol/tree/9478f6a),
 which has the same library source. All runs used Windows on
 27 December 2026, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15 and
 Node 26.13.0. Each timing is the median of five runs of its benchmark,
@@ -42,7 +42,7 @@ scattered ones.
 | Salary test and membership in one team | 0.073 ms | 0.049 ms |
 | Matching employees in each team | 0.438 ms | 0.356 ms |
 
-The [consumer fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/perf.cljs) creates 65,536 employees, 16 distinct
+The [consumer fixture](https://github.com/day8/evacol/blob/main/bench/perf.cljs) creates 65,536 employees, 16 distinct
 team strings and 64 departments. Each employee has one department
 reference. The benchmark fixtures have their own attribute names: the
 team is a string under `:team` and the salary is `:pay`, where the
@@ -206,7 +206,7 @@ Adding 4,096 widely spaced IDs to the first case retained about 460 KiB
 more. The cost of sparse extensions differs from the cost of loading a
 sparse database from scratch.
 
-The [storage fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/compact.cljs) changes one attribute on each of
+The [storage fixture](https://github.com/day8/evacol/blob/main/bench/compact.cljs) changes one attribute on each of
 64 entities in 64 separate transactions. It keeps the parent and all 64
 children for the history measurement. Every initial pull is checked. The
 fixture checks the edited entities in the earlier and the new databases
@@ -214,8 +214,8 @@ and compares the final database with the result of one batch. It also
 measures that batch, changes to nearby IDs and a mix of additions and
 value replacements separately.
 
-`npm run bench:storage` runs these cases. The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/bench-storage.mjs)
-uses three fresh pages per case. The [recorded page results](https://github.com/day8/re-frame2-dataflow/blob/main/bench/directory-2026-12-27.csv)
+`npm run bench:storage` runs these cases. The [runner](https://github.com/day8/evacol/blob/main/scripts/bench-storage.mjs)
+uses three fresh pages per case. The [recorded page results](https://github.com/day8/evacol/blob/main/bench/directory-2026-12-27.csv)
 hold three runs of it, nine pages for each case and build, from
 headless Chromium 147.0.7727.15 on Windows, 27 December 2026.
 Each edit timing is the median of 11 samples after three warmups, then
@@ -349,7 +349,7 @@ index, opening one subscription took 5.95 ms and opening eight took
 | Declared with `:index? true` | 1 | 1.40 ms | 0.91 ms |
 | Declared with `:index? true` | 8 | 11.89 ms | 1.96 ms |
 
-The [benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/fanout.cljs)
+The [benchmark](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
 loads 4,096 people across eight teams. Each subscription asks for the
 IDs of people on a different team. A transaction moves 128 people, then
 the application reads every active subscription.
@@ -372,7 +372,7 @@ All teams still have 512 people, so the check verifies the actual IDs.
 
 ## Browser bundle size { #browser-bundle-size }
 
-In this [small re-frame2 app](https://github.com/day8/re-frame2-dataflow/tree/main/integration/src/size), the database
+In this [small re-frame2 app](https://github.com/day8/evacol/tree/main/integration/src/size), the database
 and a fresh query add **21,761 bytes gzipped** to a plain app using maps.
 The database with a live query adds **25,204 bytes gzipped**.
 
@@ -396,7 +396,7 @@ EvaCol `9478f6a` and the pinned re-frame2 revision in the integration setup.
 
 `npm run size` produces these figures. It needs the same integration
 setup as the subscription benchmark, and `npx playwright install chromium`.
-The [script](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/size.mjs) verifies the initial render and four edits
+The [script](https://github.com/day8/evacol/blob/main/scripts/size.mjs) verifies the initial render and four edits
 in each build offline in Chromium before printing the sizes.
 
 ## The commands that run the benchmarks { #run-the-benchmarks }
@@ -414,9 +414,9 @@ npm run bench
 node out/bench.js 16384
 ```
 
-`npm run bench:browser` builds and runs the [Chromium benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/bench/perf.cljs).
+`npm run bench:browser` builds and runs the [Chromium benchmark](https://github.com/day8/evacol/blob/main/bench/perf.cljs).
 The next command checks fresh counts and page reads in that build.
-`npm run bench` compiles the [Node benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/bench/bench.cljs) and
+`npm run bench` compiles the [Node benchmark](https://github.com/day8/evacol/blob/main/bench/bench.cljs) and
 runs it with 4,096 people. The last command runs it with 16,384.
 
 `npm run bench:datascript` runs the DataScript comparison. It checks

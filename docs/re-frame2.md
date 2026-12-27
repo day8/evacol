@@ -75,7 +75,7 @@ as many arguments as variables. A query with no `:in` takes a
 subscription vector that holds the ID alone.
 
 For example, the
-[integration project](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/team.cljs)
+[integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs)
 registers a subscription for the IDs of everyone who earns at least a
 given amount.
 
@@ -193,7 +193,7 @@ subscription vectors, both reads return `#{[102]}`. `:advances` is
 still 1, because the salary changed and the view had to process the
 change. The result is the same object, so a watch would receive
 nothing. The
-[lifecycle check](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs)
+[lifecycle check](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)
 puts a watch on a subscription and raises Maya's salary twice, to
 $100,000 and then to $110,000. The view advances twice and the watch
 is notified once, for the raise that changed the result.
@@ -208,7 +208,7 @@ between them. It is held outside the database value for as long as at
 least one live query reads it.
 
 For example, the integration project's
-[benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/fanout.cljs)
+[benchmark](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
 registers a subscription for the IDs of the people on one team.
 
 ```cljs

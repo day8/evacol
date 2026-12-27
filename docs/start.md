@@ -21,8 +21,8 @@ compiles ClojureScript. The first build downloads the compiler's
 dependencies.
 
 ```sh
-git clone https://github.com/day8/re-frame2-dataflow.git
-cd re-frame2-dataflow
+git clone https://github.com/day8/evacol.git
+cd evacol
 npm ci
 ```
 
@@ -113,10 +113,10 @@ A tools.deps project with the EvaCol checkout beside it adds a
 local dependency.
 
 ```edn
-{:deps {day8/evacol {:local/root "../re-frame2-dataflow"}}}
+{:deps {day8/evacol {:local/root "../evacol"}}}
 ```
 
-A standalone shadow-cljs project adds `"../re-frame2-dataflow/src"` to
+A standalone shadow-cljs project adds `"../evacol/src"` to
 `:source-paths` instead.
 
 Application code requires `evacol.core`. Two more namespaces
