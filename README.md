@@ -130,23 +130,31 @@ alongside this repository. Both commands read the core sources from
 
 ## Build Documentation
 
-[Zensical](https://zensical.org/docs/) builds the site from `docs/`.
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to run
-the pinned version of Zensical. After `npm ci`, run these commands from the
-repository root.
+[Starlight](https://starlight.astro.build/) builds the site from the
+Astro project in `docs/`. The pages are the Markdown files in
+`docs/src/content/docs/`. Files in `docs/public/` are published as they
+are. After `npm ci`, run these commands from the repository root.
 
 ```sh
 npm run site
 npx playwright install chromium
 npm run test:site
-python -m http.server 8000 --bind 127.0.0.1 --directory out/site
+npm run site:preview
 ```
 
-[Open the local site](http://127.0.0.1:8000/) to try the inline Datalog
-query, the standalone playground and the interactive benchmark comparison.
-After editing Markdown or the inline example, run `npm run site:docs`
-to reuse the existing playground.
-Add new pages to the navigation in `zensical.toml`.
+[Open the local site](http://localhost:4321/re-frame2-dataflow/) to try the
+inline Datalog query, the standalone playground and the interactive
+benchmark comparison. After editing Markdown or the inline example, run
+`npm run site:docs` to reuse the existing playground.
+
+Once the site has been built, `npm run site:dev` serves the pages at the
+same address and reloads them as you edit. Search, the playground and
+the benchmark comparison work only in the built site.
+
+A page starts with its `title` in front matter and has no `#` heading.
+A link to another page is `/re-frame2-dataflow/` followed by the page's
+name and a slash. Add new pages to the `sidebar` in
+`docs/astro.config.mjs`.
 
 The test workflow checks the site on pull
 requests. A successful build on `main` publishes the tested files to GitHub Pages.

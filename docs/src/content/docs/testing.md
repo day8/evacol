@@ -28,7 +28,7 @@ The browser checks also need Chromium, which
 | Query results against DataScript | `npm test`, `npm run test:datascript` | Chromium for the second |
 | re-frame2 integration | `npm run test:integration` | The re-frame2 core sources |
 | Playground | `npm run build`, then `npm run test:browser` | Chromium |
-| Built site | `npm run site`, then `npm run test:site` | Chromium and uv |
+| Built site | `npm run site`, then `npm run test:site` | Chromium |
 | Embedded WebAssembly | `node wasm/build.mjs --check` | Clang and LLD 23 |
 
 ## Documentation examples { #documentation-examples }
@@ -330,9 +330,10 @@ checks that the page does not scroll sideways. It also works the
 string-column explorer and the filters of the offline benchmark
 comparison page.
 
-The site check needs the built site, and building it needs
-[uv](https://docs.astral.sh/uv/getting-started/installation/) to run
-the pinned version of Zensical.
+The site check needs the built site. `npm run site` compiles the
+playground and the editable queries, then
+[Starlight](https://starlight.astro.build/) turns the Markdown pages
+in `docs/src/content/docs` into the site in `out/site`.
 
 ```sh
 npm run site
