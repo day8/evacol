@@ -1,6 +1,6 @@
 (ns size.live
   (:require [re-frame.substrate.plain-atom :as plain]
-            [re-frame2.dataflow.live :as live]
+            [evacol.live :as live]
             [size.app :as app]
             [size.db :as db]))
 

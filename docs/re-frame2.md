@@ -16,9 +16,9 @@ subscription's handler is a Datalog query over it. An event handler
 only stores the next database value. No handler or component works
 out which rows to add or remove.
 
-re-frame2 is optional. Everything in `re-frame2.dataflow` runs in
+re-frame2 is optional. Everything in `evacol.core` runs in
 plain ClojureScript, and the library does not depend on re-frame2.
-The namespace `re-frame2.dataflow.live` adds live queries through
+The namespace `evacol.live` adds live queries through
 three functions, `live/adapter`, `live/query` and `live/status`.
 [Choosing between `d/q`, a view and a live query](views.md#choosing)
 compares the three ways to get a result.
@@ -250,7 +250,7 @@ measures both choices.
 A live query advances from the database value it last read to the one
 it is given next. When one transaction separates the two, the view
 receives that transaction's changes whole. When several separate
-them, Dataflow adds their signed changes together and advances the
+them, EvaCol adds their signed changes together and advances the
 view once, up to a limit. Past the limit the view is rebuilt from the
 facts. The limit bounds an optimisation, not correctness. The result
 is right at any gap.

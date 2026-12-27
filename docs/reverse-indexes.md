@@ -110,7 +110,7 @@ returns one ID at the first three sizes and ten at one million.
 The range is `salary >= 140000`. At one million employees, 200,000
 qualify.
 
-Only equality uses the [reverse index](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs).
+Only equality uses the [reverse index](https://github.com/day8/re-frame2-dataflow/blob/main/src/evacol/storage.cljs).
 The map has no ordering by salary, and both settings run the same
 scan. The range columns still differ a little between fresh pages. At
 one million employees the count took 1 ms off and 0.85 ms on. In a

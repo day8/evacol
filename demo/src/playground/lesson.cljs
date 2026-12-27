@@ -3,8 +3,8 @@
   (:require [cljs.tools.reader.edn :as edn]
             [cljs.tools.reader.reader-types :as readers]
             [clojure.string :as str]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.query :as query]))
+            [evacol.core :as d]
+            [evacol.query :as query]))
 
 (def employees
   [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
@@ -53,7 +53,7 @@
                                         ["Value" (attr employee)]]]
                     (.append fact (element "div" (element "span" label)
                                            (element "code" (pr-str part))))))]
-    (set! (.-className fact) "df-fact")
+    (set! (.-className fact) "ec-fact")
     (.setAttribute fact "role" "status")
     (.append grid fact)
     (doseq [[i person] (map-indexed vector employees)
@@ -179,8 +179,8 @@
         fill! (fn [text] (set! (.-value editor) text) (render))
         buttons (element "div")
         bar (element "div" title buttons)]
-    (set! (.-className bar) "df-query-bar")
-    (set! (.-className answer) "df-answer")
+    (set! (.-className bar) "ec-query-bar")
+    (set! (.-className answer) "ec-answer")
     (.setAttribute answer "role" "status")
     (.setAttribute answer "aria-atomic" "true")
     (set! (.-id editor) (str (.-id lab) "-text"))
@@ -200,5 +200,5 @@
 
 (defn init []
   (staff! (.getElementById js/document "staff"))
-  (doseq [lab (array-seq (.querySelectorAll js/document ".df-lab"))]
+  (doseq [lab (array-seq (.querySelectorAll js/document ".ec-lab"))]
     (lab! lab)))

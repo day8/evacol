@@ -1,6 +1,6 @@
 # Transitive closure: every entity reachable through a reference attribute
 
-**Transitive closure** is the one recursive query that Dataflow
+**Transitive closure** is the one recursive query that EvaCol
 maintains. A query can follow a [reference](eav.md#references) a fixed
 number of links, with one pattern for each link. It has
 [no recursive rules](queries.md#limits), so it can't follow one to an
@@ -39,7 +39,7 @@ For example, four users follow one another as shown. An arrow means
 ```
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def network
   (-> (d/empty-db {:follows {:type :ref :many? true}})

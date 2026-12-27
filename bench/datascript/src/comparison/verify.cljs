@@ -4,7 +4,7 @@
   (:require [clojure.set :as set]
             [comparison.fixtures :as f]
             [datascript.core :as ds]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (defn check [label expected actual]
   (when-not (= expected actual)

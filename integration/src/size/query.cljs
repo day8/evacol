@@ -1,6 +1,6 @@
 (ns size.query
   (:require [re-frame.substrate.plain-atom :as plain]
-            [re-frame2.dataflow :as d]
+            [evacol.core :as d]
             [size.app :as app]
             [size.db :as db]))
 

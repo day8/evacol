@@ -3,7 +3,7 @@
    DataScript 1.8.1 bench/datascript/bench/{datascript,bench}.cljc.
    The data is deterministic and all IDs survive transaction boundaries."
   (:require [datascript.core :as ds]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (def schema {:name {:type :string} :last-name {:type :string}
              :age {:type :int} :sex {:type :keyword} :salary {:type :int}

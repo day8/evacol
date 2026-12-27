@@ -33,7 +33,7 @@ The query below lists the engineers who earn at least $100,000. `d/q`
 answers it once. `d/materialise` registers it as the view `:seniors`.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name   {:type :string}
@@ -363,7 +363,7 @@ it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
 [Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
-of [Dataflow 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
+of [EvaCol 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
 of the engineers earning at least $100,000. Each sample changed one
@@ -373,10 +373,10 @@ rendering.
 | Work on those employees | Median time |
 | --- | ---: |
 | Find eligible IDs once with DataScript | 4.1 ms |
-| Find eligible IDs once with Dataflow | 0.76 ms |
-| Build a Dataflow view once | 21.2 ms |
-| Give one raise and run the Dataflow query again | 0.76 ms |
-| Give one raise and read the updated Dataflow view | 0.015 ms |
+| Find eligible IDs once with EvaCol | 0.76 ms |
+| Build an EvaCol view once | 21.2 ms |
+| Give one raise and run the EvaCol query again | 0.76 ms |
+| Give one raise and read the updated EvaCol view | 0.015 ms |
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated

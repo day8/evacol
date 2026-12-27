@@ -89,7 +89,7 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
 // malformed numbers instead of silently comparing different sets of pages.
 export function summarise(csv) {
   const [header, ...lines] = csv.trimEnd().split(/\r?\n/)
-  assert.equal(header, 'suite,people,operation,tuples,facts,page,samples,dataflow_calls,datascript_calls,dataflow_ms,datascript_ms')
+  assert.equal(header, 'suite,people,operation,tuples,facts,page,samples,evacol_calls,datascript_calls,evacol_ms,datascript_ms')
   const cases = new Map()
   for (const [suite, sizes] of Object.entries(suites)) {
     for (const n of sizes) for (const op of Object.keys(labels[suite])) {
@@ -116,7 +116,7 @@ export function summarise(csv) {
     assert.equal(pages.size, 3, `Missing page for ${suite}/${n}/${op}`)
     const median = i => [...pages.values()].map(pair => pair[i]).sort((x, y) => x - y)[1]
     const a = median(0), b = median(1)
-    const win = b === null ? 'single' : a === b ? 'tie' : a < b ? 'df' : 'ds'
+    const win = b === null ? 'single' : a === b ? 'tie' : a < b ? 'ec' : 'ds'
     return {s: suite, n, op, label, a, b, count, win, ratio: b === null ? null : Math.max(a, b) / Math.min(a, b)}
   })
 }
@@ -129,7 +129,7 @@ function times({a, b}) {
 function faster({win, ratio}) {
   if (win === 'single') return '—'
   if (win === 'tie') return 'Equal'
-  return `${win === 'df' ? 'Dataflow' : 'DataScript'} ${Number(ratio.toPrecision(3))}×`
+  return `${win === 'ec' ? 'EvaCol' : 'DataScript'} ${Number(ratio.toPrecision(3))}×`
 }
 function table(headers, rows) {
   const line = cells => `| ${cells.join(' | ')} |`
@@ -142,7 +142,7 @@ function sections(rows, info) {
     return row
   }
   const comparison = (s, ops, count = false) => table(
-    ['Operation', ...(count ? ['Results'] : []), 'Dataflow', 'DataScript', 'Lower time'],
+    ['Operation', ...(count ? ['Results'] : []), 'EvaCol', 'DataScript', 'Lower time'],
     ops.map(op => {
       const r = get(s, op)
       return [r.label, ...(count ? [fmt(r.count)] : []), ...times(r), faster(r)]
@@ -156,8 +156,8 @@ function sections(rows, info) {
     ? `At that rate, **${Math.ceil(build / (fresh - live))} edits and reads** would recover the build cost.`
     : 'At these timings, repeated edits and reads would never recover the build cost.'
   return {
-    run: `${info.date} · [Dataflow ${info.commit.slice(0,7)}](https://github.com/day8/re-frame2-dataflow/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
-    overview: `Of ${paired} paired cases, Dataflow had the lower median in **${group('df')}**, DataScript in **${group('ds')}**, and ${group('tie')} tied. Another ${group('single')} measured Dataflow alone.`,
+    run: `${info.date} · [EvaCol ${info.commit.slice(0,7)}](https://github.com/day8/re-frame2-dataflow/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
+    overview: `Of ${paired} paired cases, EvaCol had the lower median in **${group('ec')}**, DataScript in **${group('ds')}**, and ${group('tie')} tied. Another ${group('single')} measured EvaCol alone.`,
     people: comparison('people', ['q1', 'q2', 'q3', 'q4', 'q4-early', 'q5-miss', 'q5-hit'], true),
     joins: comparison('joins', Object.keys(labels.joins), true),
     salary: comparison('people', ['salary-count', 'salary-ids', 'qpred1', 'qpred2'], true),
@@ -170,7 +170,7 @@ function sections(rows, info) {
     views: table(['Operation', '4,096 employees', '16,384 employees'],
       ['build-view', 'edit+view', 'edit+query'].map(op => [labels.employees[op],
         ...suites.employees.map(n => ms(get('employees', op, n).a))])),
-    payoff: `At 16,384 employees, the view costs ${ms(build)} to build. Each edit and read costs ${ms(live)} versus ${ms(fresh)} for a fresh Dataflow query. ${payoff}`,
+    payoff: `At 16,384 employees, the view costs ${ms(build)} to build. Each edit and read costs ${ms(live)} versus ${ms(fresh)} for a fresh EvaCol query. ${payoff}`,
     peopleViews: comparison('people', ['edit', 'q4-edit+fresh', 'q4-build', 'q4-edit+maintain', 'q4-read', 'q4-edit+view']),
     graphs: table(['Shape', 'Pairs', 'Build', 'Pairs after cut', 'Cut and answer'], shapes.map(shape => {
       const a = get('graphs', `${shape}-build`), b = get('graphs', `${shape}-cut+view`)

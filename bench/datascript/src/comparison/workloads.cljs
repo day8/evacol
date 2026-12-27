@@ -5,9 +5,9 @@
             [comparison.timing :refer [measure query-pair samples]]
             [comparison.verify :as verify :refer [check]]
             [datascript.core :as ds]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
-;; Calls per sample for [Dataflow DataScript] at 20,000 people. A sample
+;; Calls per sample for [EvaCol DataScript] at 20,000 people. A sample
 ;; should last a few milliseconds, well above the browser's 0.1 ms timer
 ;; step. The 2,000-person database gets eight times as many.
 (def ^:private batches
@@ -107,7 +107,7 @@
 (defn- fact-check [label expected db ref]
   (let [ours (for [a (keys f/schema) [e v] (d/datoms db a)] [e a v])
         theirs (map (juxt :e :a :v) (ds/datoms ref :eavt))]
-    (verify/relation [label :dataflow] ours expected)
+    (verify/relation [label :evacol] ours expected)
     (verify/relation [label :datascript] theirs expected)))
 
 (defn writes [n pass]
@@ -131,7 +131,7 @@
               (let [a #(reduce d/db-with left batches)
                     b #(reduce ds/db-with right batches)]
                 (fact-check label expected (a) (b))
-                ;; The smaller-block controls change Dataflow alone. Verify
+                ;; The smaller-block controls change EvaCol alone. Verify
                 ;; against the same reference but avoid retiming it.
                 (assoc (samples pass label calls (fn [_] (a))
                                 (when-not control? (fn [_] (b))) 2 7)

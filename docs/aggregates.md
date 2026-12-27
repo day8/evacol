@@ -16,7 +16,7 @@ employee who earns the same as Nora in the same department, and
 `:skill` is a [many-valued attribute](eav.md#many-values).
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name   {:type :string}

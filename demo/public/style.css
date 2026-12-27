@@ -217,7 +217,6 @@ a, summary { color: var(--blue); font-weight: 600; font-size: 14px; text-underli
   .actions { gap: 2px }
   .actions button { gap: 4px; font-size: 13px; padding-inline: 7px }
   .brand { font-size: 16px; gap: 7px }
-  .brand strong { display: block; line-height: 1 }
   .brand svg { width: 32px; height: 32px }
   .hero { margin: 23px 0 20px }
   h1 { font-size: clamp(35px, 9vw, 44px) }

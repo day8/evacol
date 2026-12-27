@@ -2,9 +2,9 @@
   "Verify live query ownership against the real re-frame2 cache and plain-atom adapter."
   (:require [example.team :as team]
             [re-frame.core :as rf]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.live :as live]
-            [re-frame2.dataflow.transition :as transition]))
+            [evacol.core :as d]
+            [evacol.live :as live]
+            [evacol.transition :as transition]))
 
 (defn check [ok message]
   (when-not ok

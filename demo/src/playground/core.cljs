@@ -1,7 +1,7 @@
 (ns playground.core
   (:require [clojure.string :as str]
             [playground.columns :as columns]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (def query
   '[:find ?e ?name

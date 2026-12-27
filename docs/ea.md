@@ -19,7 +19,7 @@ value is another employee's ID. In `db` nobody has either. In `staff`,
 Bob reports to Maya and Nora reports to Bob.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name    {:type :string}

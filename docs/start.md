@@ -1,6 +1,6 @@
-# Install Dataflow and run the examples
+# Install EvaCol and run the examples
 
-Dataflow is a ClojureScript library. It needs nothing at runtime
+EvaCol is a ClojureScript library. It needs nothing at runtime
 except ClojureScript, and it works with or without re-frame2. A
 project uses it from a checkout of the repository, by putting the
 library's `src` directory on its classpath.
@@ -67,7 +67,7 @@ A comment that begins `;; =>` gives the value of the form before it.
 The conventions below hold on every page.
 
 * **`d` is the library.** The first block of a page requires
-  `re-frame2.dataflow` under the alias `d`, so `d/q` is that
+  `evacol.core` under the alias `d`, so `d/q` is that
   namespace's function `q`.
 * **`;; =>` marks a result.** The comment sits on the same line as its
   form or on the line after it. A form without one is evaluated for
@@ -103,23 +103,23 @@ returns a map, which a REPL prints as
 `{:db/id 102, :salary 105000}`. The third returns a set of two rows,
 which a REPL can equally print as `#{[102] [101]}`.
 
-## Dataflow as a dependency of a project { #add-dataflow-to-a-project }
+## EvaCol as a dependency of a project { #add-evacol-to-a-project }
 
-A project takes Dataflow as source. The library's `deps.edn` declares
+A project takes EvaCol as source. The library's `deps.edn` declares
 one source directory, `src`, and no dependencies, so a project that
 already has ClojureScript needs nothing more.
 
-A tools.deps project with the Dataflow checkout beside it adds a
+A tools.deps project with the EvaCol checkout beside it adds a
 local dependency.
 
 ```edn
-{:deps {day8/re-frame2-dataflow {:local/root "../re-frame2-dataflow"}}}
+{:deps {day8/evacol {:local/root "../re-frame2-dataflow"}}}
 ```
 
 A standalone shadow-cljs project adds `"../re-frame2-dataflow/src"` to
 `:source-paths` instead.
 
-Application code requires `re-frame2.dataflow`. Two more namespaces
-are optional. `re-frame2.dataflow.simd` turns on
-[WebAssembly SIMD](simd.md#enabling), and `re-frame2.dataflow.live`
+Application code requires `evacol.core`. Two more namespaces
+are optional. `evacol.simd` turns on
+[WebAssembly SIMD](simd.md#enabling), and `evacol.live`
 connects queries to [re-frame2 subscriptions](re-frame2.md#adapter).

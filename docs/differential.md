@@ -59,7 +59,7 @@ out are the first result. The code below registers `:seniors` on the
 three employees used across this guide.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name   {:type :string}
@@ -605,7 +605,7 @@ keys. Step 3 is the predicate, and it keeps `?e` alone.
 
 ## How this differs from the original differential dataflow { #relation-to-differential-dataflow }
 
-Dataflow takes two ideas from differential dataflow: changes that
+EvaCol takes two ideas from differential dataflow: changes that
 carry signed weights, and indexes that a join keeps between updates.
 It applies them to one batch of net changes between two database
 values, which for a view kept in the database is one transaction. A
@@ -614,7 +614,7 @@ receives their summed changes as one batch.
 
 The [original model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
 also records when each change applies. That lets a computation tell an
-update to its input from a new iteration of a loop. Dataflow leaves
+update to its input from a new iteration of a loop. EvaCol leaves
 this out.
 
 * **No times.** Every change in the pipeline belongs to the one batch

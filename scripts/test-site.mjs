@@ -9,7 +9,7 @@ const base = new URL('https://day8.github.io/re-frame2-dataflow/')
 const docs = await readdir(new URL('../docs/', import.meta.url))
 
 async function checkLesson(page) {
-  const facts = page.locator('#staff .df-fact code')
+  const facts = page.locator('#staff .ec-fact code')
   assert.deepEqual(await facts.allTextContents(), ['102', ':salary', '95000'])
   await page.getByRole('button', {name: 'Department for employee 103, Sales'}).click()
   assert.deepEqual(await facts.allTextContents(), ['103', ':dept', ':sales'])
@@ -87,9 +87,9 @@ async function checkLesson(page) {
   const solution = '[:find ?employee ?manager :where [?e :name ?employee] ' +
                    '[?e :manager ?boss] [?boss :name ?manager]]'
   await manager.fill(solution.replace('?boss :name', '?e :name'))
-  assert.match(await lab('managers').locator('.df-answer').innerText(), /own name/)
+  assert.match(await lab('managers').locator('.ec-answer').innerText(), /own name/)
   await manager.fill(solution.replace('?employee ?manager', '?manager ?employee'))
-  assert.match(await lab('managers').locator('.df-answer').innerText(), /Swap/)
+  assert.match(await lab('managers').locator('.ec-answer').innerText(), /Swap/)
   await manager.fill(solution)
   assert.match(await result('managers'), /\["Bob" "Maya"\]/)
   assert.match(await result('managers'), /\["Nora" "Bob"\]/)

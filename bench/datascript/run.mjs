@@ -41,16 +41,16 @@ function summarise(runs) {
   return runs[0].operations.map(({ op, rows, facts }, i) => {
     const time = column => median(runs.map(run =>
       median(run.operations[i].ms.map(pair => pair[column]))))
-    const dataflow = time(0)
+    const evacol = time(0)
     const datascript = time(1)
-    if (!(dataflow > 0) || (datascript !== null && !(datascript > 0))) {
+    if (!(evacol > 0) || (datascript !== null && !(datascript > 0))) {
       throw Error('Timer resolution too low for ' + op + '. Increase the batch size.')
     }
-    return { op, rows, facts, dataflow, datascript, ratio: datascript === null ? null : datascript / dataflow }
+    return { op, rows, facts, evacol, datascript, ratio: datascript === null ? null : datascript / evacol }
   })
 }
 
-const csv = ['suite,people,operation,tuples,facts,page,samples,dataflow_calls,datascript_calls,dataflow_ms,datascript_ms']
+const csv = ['suite,people,operation,tuples,facts,page,samples,evacol_calls,datascript_calls,evacol_ms,datascript_ms']
 async function measure(browser, suite, n) {
   const runs = [], previous = []
   const label = n ? suite + '-' + n : suite
@@ -92,12 +92,12 @@ async function measure(browser, suite, n) {
     }
   }
   console.log(label, 'median ms per operation')
-  console.table(summary.map(({ op, rows, facts, dataflow, datascript, ratio }, i) => ({
+  console.table(summary.map(({ op, rows, facts, evacol, datascript, ratio }, i) => ({
     operation: op, 'tuples or facts': rows ?? facts ?? '—',
-    Dataflow: show(dataflow), DataScript: show(datascript), 'DS / DF': show(ratio),
-    ...(before && { 'prior DF': show(before[i].dataflow),
-      'DF change (ms)': show(dataflow - before[i].dataflow),
-      'DF change (%)': ((dataflow / before[i].dataflow - 1) * 100).toFixed(1) })
+    EvaCol: show(evacol), DataScript: show(datascript), 'DataScript / EvaCol': show(ratio),
+    ...(before && { 'prior EvaCol': show(before[i].evacol),
+      'EvaCol change (ms)': show(evacol - before[i].evacol),
+      'EvaCol change (%)': ((evacol / before[i].evacol - 1) * 100).toFixed(1) })
   })))
 }
 

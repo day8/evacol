@@ -1,6 +1,6 @@
 # The browser playground: what each panel shows
 
-The playground is a web page that runs Dataflow in a browser tab. It
+The playground is a web page that runs EvaCol in a browser tab. It
 holds six employees in one database with two
 [materialised views](views.md), applies a fixed set of edits to them,
 and shows what each edit did: the
@@ -98,7 +98,7 @@ of DB 0, and DB 1 to DB 3 remain as they were.
 ## The string-column explorer { #string-columns }
 
 The **String columns** section, below the history, displays one block
-of a string attribute as Dataflow stores it and runs a
+of a string attribute as EvaCol stores it and runs a
 [prefix search](execution.md#dictionary-scans) against it. It reads
 the same selected database as the panels above.
 
@@ -130,7 +130,7 @@ and
 The playground builds into one HTML file that contains the page, its
 stylesheet and its compiled script, which includes the database
 engine. After the [local setup](start.md#run-the-examples),
-`npm run build` writes the file to `out/re-frame2-dataflow.html`, and
+`npm run build` writes the file to `out/evacol.html`, and
 it opens directly from disk.
 
 For work on the playground itself, `npm run demo` starts a build that

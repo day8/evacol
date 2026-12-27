@@ -1,13 +1,13 @@
-# Dataflow and DataScript timed on the same workloads { #dataflow-vs-datascript }
+# EvaCol and DataScript timed on the same workloads { #evacol-vs-datascript }
 
-**Dataflow was faster on nearly every fresh query, on grouped counts
+**EvaCol was faster on nearly every fresh query, on grouped counts
 and on bulk loads in this run. DataScript was faster at individual
 inserts and removals, and at one join that pairs people by a shared
 value.** Counting the salaries above $50,000 among 20,000 people took
-0.01953 ms in Dataflow and 15.1 ms in DataScript. Loading 16,384
-employees in a single transaction took 16 ms in Dataflow and 180.1 ms
+0.01953 ms in EvaCol and 15.1 ms in DataScript. Loading 16,384
+employees in a single transaction took 16 ms in EvaCol and 180.1 ms
 in DataScript. Adding 1,024 people with one transaction per person
-took 26 ms in Dataflow and 18.9 ms in DataScript. The biggest
+took 26 ms in EvaCol and 18.9 ms in DataScript. The biggest
 differences came from how much of the answer the caller needed and
 whether it could reuse work from a previous query.
 
@@ -16,13 +16,13 @@ ClojureScript build in headless Chromium.
 
 <!-- results:run -->
 
-2026-12-27 · [Dataflow 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178) · DataScript 1.8.1 · Chromium 147.0.7727.15
+2026-12-27 · [EvaCol 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178) · DataScript 1.8.1 · Chromium 147.0.7727.15
 
 <!-- /results:run -->
 
 <!-- results:overview -->
 
-Of 102 paired cases, Dataflow had the lower median in **87**, DataScript in **15**, and 0 tied. Another 16 measured Dataflow alone.
+Of 102 paired cases, EvaCol had the lower median in **87**, DataScript in **15**, and 0 tied. Another 16 measured EvaCol alone.
 
 <!-- /results:overview -->
 
@@ -40,10 +40,10 @@ size, searches by operation and can show only the cases where DataScript
 was quicker. The download is the same
 [HTML file](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/comparison.html),
 for use offline. It includes all sizes, block-size controls and the
-measurements unique to Dataflow.
+measurements unique to EvaCol.
 
 **Reading the tables.** Lower time wins. A 2× ratio means the quicker
-operation took half as long. A dash means only Dataflow was measured.
+operation took half as long. A dash means only EvaCol was measured.
 One millisecond (ms) is 1,000 microseconds (µs).
 
 ## A wider answer costs more { #what-does-a-wider-answer-cost }
@@ -51,22 +51,22 @@ One millisecond (ms) is 1,000 microseconds (µs).
 The cost of a fresh query depends on how much of the answer the caller
 asks for. The four queries below select the same 9,994 people out of
 20,000, those with a salary above $50,000. The first returns a count,
-the second the IDs and the last two the IDs with the salaries. Dataflow
+the second the IDs and the last two the IDs with the salaries. EvaCol
 had the lower median for all four, and its lead was greatest for the
 count.
 
 <!-- results:salary -->
 
-| Operation | Results | Dataflow | DataScript | Lower time |
+| Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Count salaries above $50,000 | 1 | 0.01953 ms | 15.1 ms | Dataflow 773× |
-| Return IDs with salaries above $50,000 | 9,994 | 2.2 ms | 10.9 ms | Dataflow 4.95× |
-| Return IDs and salaries above $50,000 | 9,994 | 3.1 ms | 11.2 ms | Dataflow 3.61× |
-| Return IDs and salaries using a supplied threshold | 9,994 | 2.9 ms | 11.6 ms | Dataflow 4× |
+| Count salaries above $50,000 | 1 | 0.01953 ms | 15.1 ms | EvaCol 773× |
+| Return IDs with salaries above $50,000 | 9,994 | 2.2 ms | 10.9 ms | EvaCol 4.95× |
+| Return IDs and salaries above $50,000 | 9,994 | 3.1 ms | 11.2 ms | EvaCol 3.61× |
+| Return IDs and salaries using a supplied threshold | 9,994 | 2.9 ms | 11.6 ms | EvaCol 4× |
 
 <!-- /results:salary -->
 
-Neither library has a reverse index on these attributes. In Dataflow
+Neither library has a reverse index on these attributes. In EvaCol
 the count [finishes in the salary column](execution.md#vectorised-scans).
 Returning IDs requires building 9,994 result rows. Including salaries
 gives each row another column. The last row supplies the same threshold
@@ -74,21 +74,21 @@ through `:in`.
 
 ### Selecting and returning several attributes { #filtering-and-projecting-several-fields }
 
-Dataflow also had the lower median for every query that selects people
+EvaCol also had the lower median for every query that selects people
 by one or two attributes and returns further attributes of the same
 people. Each row below is a fresh query on the 20,000-person database.
 
 <!-- results:people -->
 
-| Operation | Results | Dataflow | DataScript | Lower time |
+| Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Find IDs for people named Ivan | 2,500 | 0.55 ms | 2 ms | Dataflow 3.64× |
-| Return IDs and ages for people named Ivan | 2,500 | 0.9 ms | 5.8 ms | Dataflow 6.44× |
-| Return IDs and ages for men named Ivan | 1,249 | 0.575 ms | 5.3 ms | Dataflow 9.22× |
-| Return IDs, surnames and ages for men named Ivan | 1,249 | 0.7 ms | 8.7 ms | Dataflow 12.4× |
-| Return the same answer with both filters first | 1,249 | 0.725 ms | 7.9 ms | Dataflow 10.9× |
-| Find aliases by name and age, no hits | 0 | 0.01563 ms | 0.85 ms | Dataflow 54.4× |
-| Find aliases by name and age, with hits | 102 | 0.3125 ms | 11.3 ms | Dataflow 36.2× |
+| Find IDs for people named Ivan | 2,500 | 0.55 ms | 2 ms | EvaCol 3.64× |
+| Return IDs and ages for people named Ivan | 2,500 | 0.9 ms | 5.8 ms | EvaCol 6.44× |
+| Return IDs and ages for men named Ivan | 1,249 | 0.575 ms | 5.3 ms | EvaCol 9.22× |
+| Return IDs, surnames and ages for men named Ivan | 1,249 | 0.7 ms | 8.7 ms | EvaCol 12.4× |
+| Return the same answer with both filters first | 1,249 | 0.725 ms | 7.9 ms | EvaCol 10.9× |
+| Find aliases by name and age, no hits | 0 | 0.01563 ms | 0.85 ms | EvaCol 54.4× |
+| Find aliases by name and age, with hits | 102 | 0.3125 ms | 11.3 ms | EvaCol 36.2× |
 
 <!-- /results:people -->
 
@@ -108,7 +108,7 @@ rows.
         [?e :last-name ?last] [?e :age ?age]]
 ```
 
-Dataflow can check the two constant-valued patterns
+EvaCol can check the two constant-valued patterns
 [before it reads surnames and ages](execution.md#late-materialisation),
 because each person has at most one of each. A person may have several
 aliases, so the alias queries take a
@@ -137,21 +137,21 @@ its own index on a reference.
 
 <!-- results:joins -->
 
-| Operation | Results | Dataflow | DataScript | Lower time |
+| Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Find the people an Ivan follows | 2,502 | 2.5 ms | 4.4 ms | Dataflow 1.76× |
-| Return those people with their ages | 2,502 | 3.2 ms | 9.5 ms | Dataflow 2.97× |
-| Find the people who follow an Ivan | 2,499 | 2.2 ms | 5.9 ms | Dataflow 2.68× |
-| Find the people two follows away from an Ivan | 2,502 | 3.5 ms | 6.5 ms | Dataflow 1.86× |
-| Find the men an Ivan follows | 1,252 | 2.1 ms | 5.9 ms | Dataflow 2.81× |
-| Return the same answer starting from the men | 1,252 | 6.3 ms | 9.6 ms | Dataflow 1.52× |
-| Return every follow with the age of the person followed | 19,999 | 19.1 ms | 19.8 ms | Dataflow 1.04× |
-| Find everyone with the surname of person 1 | 645 | 0.4375 ms | 1.15 ms | Dataflow 2.63× |
+| Find the people an Ivan follows | 2,502 | 2.5 ms | 4.4 ms | EvaCol 1.76× |
+| Return those people with their ages | 2,502 | 3.2 ms | 9.5 ms | EvaCol 2.97× |
+| Find the people who follow an Ivan | 2,499 | 2.2 ms | 5.9 ms | EvaCol 2.68× |
+| Find the people two follows away from an Ivan | 2,502 | 3.5 ms | 6.5 ms | EvaCol 1.86× |
+| Find the men an Ivan follows | 1,252 | 2.1 ms | 5.9 ms | EvaCol 2.81× |
+| Return the same answer starting from the men | 1,252 | 6.3 ms | 9.6 ms | EvaCol 1.52× |
+| Return every follow with the age of the person followed | 19,999 | 19.1 ms | 19.8 ms | EvaCol 1.04× |
+| Find everyone with the surname of person 1 | 645 | 0.4375 ms | 1.15 ms | EvaCol 2.63× |
 | Find pairs of Ivans who are the same age | 30,327 | 295.6 ms | 168.5 ms | DataScript 1.75× |
 
 <!-- /results:joins -->
 
-Dataflow had the lower median on every join through the reference
+EvaCol had the lower median on every join through the reference
 that begins with the 2,500 people named Ivan. From an Ivan to the
 people that Ivan follows, `:follows` is read by entity ID. From an
 Ivan to that Ivan's followers the lookup is by value, through the
@@ -172,7 +172,7 @@ follows. Their clauses are the same and only the order differs.
  :where [?f :sex :male] [?e :follows ?f] [?e :name "Ivan"]]
 ```
 
-Dataflow runs the clauses
+EvaCol runs the clauses
 [in the order written](execution.md#clause-order), and each step
 extends every binding that the step before it produced. About 10,000
 of the 20,000 people are men, so the second order carries four times
@@ -187,12 +187,12 @@ libraries were level on it, at 19.1 ms and 19.8 ms. On the
 
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
-person 1, Dataflow has one surname to look for, and it
+person 1, EvaCol has one surname to look for, and it
 [scans the surname column once](execution.md#arrangements). Pairing
 the Ivans of the same age costs far more. The join on age extends
 each of the 2,500 Ivans to all 200 people of that age, about 500,000
 candidate pairs. The test on the second name and the comparison of
-IDs then reduce them to 30,327. Dataflow builds an
+IDs then reduce them to 30,327. EvaCol builds an
 [arrangement](execution.md#arrangements) of the age column to find
 those people, and it still creates a binding for every candidate.
 DataScript had the lower median on this query at both sizes, by 1.75×
@@ -204,41 +204,41 @@ each direction of a join takes and what it costs.
 ### Fetching a page of records { #fetching-a-page-of-records }
 
 `pull-many` fetches names, ages and salaries for IDs the application
-already has, in the caller's order. Dataflow had the lower median for a
+already has, in the caller's order. EvaCol had the lower median for a
 40-row viewport and for a 1,024-row export from the same 20,000 people.
 Scattered IDs cost it more than consecutive ones at both sizes.
 
 <!-- results:pulls -->
 
-| Operation | Dataflow | DataScript | Lower time |
+| Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Fetch 40 consecutive IDs | 7.813 µs | 59.37 µs | Dataflow 7.6× |
-| Fetch 40 scattered IDs | 35.94 µs | 64.06 µs | Dataflow 1.78× |
-| Fetch 1,024 consecutive IDs | 0.1063 ms | 1.6 ms | Dataflow 15.1× |
-| Fetch 1,024 scattered IDs | 0.1781 ms | 2.45 ms | Dataflow 13.8× |
+| Fetch 40 consecutive IDs | 7.813 µs | 59.37 µs | EvaCol 7.6× |
+| Fetch 40 scattered IDs | 35.94 µs | 64.06 µs | EvaCol 1.78× |
+| Fetch 1,024 consecutive IDs | 0.1063 ms | 1.6 ms | EvaCol 15.1× |
+| Fetch 1,024 scattered IDs | 0.1781 ms | 2.45 ms | EvaCol 13.8× |
 
 <!-- /results:pulls -->
 
-[Pull many](pull.md#pull-many) describes how Dataflow reads a batch of
+[Pull many](pull.md#pull-many) describes how EvaCol reads a batch of
 IDs.
 
 ## Fresh queries and transactions { #fresh-queries-and-transactions }
 
-On a second fixture of 16,384 employees, Dataflow had the lower median
+On a second fixture of 16,384 employees, EvaCol had the lower median
 for the load, the pull, the single edit and each of the four rows that
 run a fresh query. The single-value edit was the closest of them.
 
 <!-- results:employees -->
 
-| Operation | Dataflow | DataScript | Lower time |
+| Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Load employees in a single transaction | 16 ms | 180.1 ms | Dataflow 11.3× |
-| Fetch one complete employee by ID | 1.099 µs | 2.173 µs | Dataflow 1.98× |
-| Change one value | 6.055 µs | 7.813 µs | Dataflow 1.29× |
-| Find all engineers by indexed department | 0.7938 ms | 1.163 ms | Dataflow 1.46× |
-| Find employees earning at least $140,000 | 0.6688 ms | 5.175 ms | Dataflow 7.74× |
-| Find engineers earning at least $100,000 | 0.7625 ms | 4.1 ms | Dataflow 5.38× |
-| Give one raise, then find eligible engineers | 0.7562 ms | 4.2 ms | Dataflow 5.55× |
+| Load employees in a single transaction | 16 ms | 180.1 ms | EvaCol 11.3× |
+| Fetch one complete employee by ID | 1.099 µs | 2.173 µs | EvaCol 1.98× |
+| Change one value | 6.055 µs | 7.813 µs | EvaCol 1.29× |
+| Find all engineers by indexed department | 0.7938 ms | 1.163 ms | EvaCol 1.46× |
+| Find employees earning at least $140,000 | 0.6688 ms | 5.175 ms | EvaCol 7.74× |
+| Find engineers earning at least $100,000 | 0.7625 ms | 4.1 ms | EvaCol 5.38× |
+| Give one raise, then find eligible engineers | 0.7562 ms | 4.2 ms | EvaCol 5.55× |
 
 <!-- /results:employees -->
 
@@ -251,7 +251,7 @@ to $110,000, so the list grows by one.
 ### The code behind the raise { #the-code-behind-the-raise }
 
 The fixture builds 16,384 employees, each with a department and a
-salary, and loads the same rows into a Dataflow database and a
+salary, and loads the same rows into an EvaCol database and a
 DataScript database. The benchmark fixture has its own attribute
 names: `:dept` holds a string and the salary is `:pay`, where the
 other pages use a keyword for `:dept` and call the salary `:salary`.
@@ -263,7 +263,7 @@ supplies the two ClojureScript namespaces. The
 uses the same inputs.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 (require '[datascript.core :as ds])
 
 (defn person [id]
@@ -294,14 +294,14 @@ timer. The harness compares the complete answers separately.
 
 ## Grouped counts, with and without a predicate { #why-a-filter-changes-the-result }
 
-A count grouped by an indexed attribute needs no scan in Dataflow. It
+A count grouped by an indexed attribute needs no scan in EvaCol. It
 reads the sizes of the sets in that attribute's reverse index, which is
 one of the [count shortcuts](execution.md#count-shortcuts). A predicate
 on another attribute removes the shortcut, because the reverse index on
 department says nothing about salary. The query then has to test
 salaries and
 [count the matching department codes](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#counting-a-selection-by-department).
-Dataflow had the lower median in both cases, by a wider margin without
+EvaCol had the lower median in both cases, by a wider margin without
 the predicate.
 
 The two queries below count the employees in each department, first all
@@ -326,12 +326,12 @@ numbers.
 
 <!-- results:groups -->
 
-| Operation | Dataflow | DataScript | Lower time |
+| Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Count employees in two indexed departments | 0.0008423 ms | 19.1 ms | Dataflow 22700× |
-| Count people earning at least $100,000 by department | 0.07969 ms | 19.8 ms | Dataflow 248× |
-| Count employees in 16 teams without an index | 0.06719 ms | 18.6 ms | Dataflow 277× |
-| Count employees in 1,024 teams without an index | 2.367 ms | 20.9 ms | Dataflow 8.83× |
+| Count employees in two indexed departments | 0.0008423 ms | 19.1 ms | EvaCol 22700× |
+| Count people earning at least $100,000 by department | 0.07969 ms | 19.8 ms | EvaCol 248× |
+| Count employees in 16 teams without an index | 0.06719 ms | 18.6 ms | EvaCol 277× |
+| Count employees in 1,024 teams without an index | 2.367 ms | 20.9 ms | EvaCol 8.83× |
 
 <!-- /results:groups -->
 
@@ -342,22 +342,22 @@ of building a result.
 
 ## The cost of transactions, singly and in batches { #how-much-does-each-transaction-cost }
 
-DataScript was faster at individual inserts and removals. Dataflow was
+DataScript was faster at individual inserts and removals. EvaCol was
 faster when the same people were added in one transaction, and the two
 libraries were nearly equal when the removals were made in one
 transaction.
 
 <!-- results:writes -->
 
-| Operation | Dataflow | DataScript | Lower time |
+| Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
 | Add people, one transaction per fact | 39.4 ms | 28.1 ms | DataScript 1.4× |
 | Add people, one transaction per person | 26 ms | 18.9 ms | DataScript 1.38× |
 | Add people, 64 per transaction | 14.6 ms | 14.5 ms | DataScript 1.01× |
-| Add people in one transaction | 1.5 ms | 15.7 ms | Dataflow 10.5× |
+| Add people in one transaction | 1.5 ms | 15.7 ms | EvaCol 10.5× |
 | Remove odd IDs individually in order | 33.9 ms | 12.6 ms | DataScript 2.69× |
 | Remove odd IDs individually in scattered order | 35.5 ms | 13 ms | DataScript 2.73× |
-| Remove odd IDs in one transaction | 9.9 ms | 10.9 ms | Dataflow 1.1× |
+| Remove odd IDs in one transaction | 9.9 ms | 10.9 ms | EvaCol 1.1× |
 
 <!-- /results:writes -->
 
@@ -367,7 +367,7 @@ builds the same database of 1,024 people. Each of the last three starts
 with that database and removes every odd ID. Times cover **all transactions
 in the row**. The interactive comparison also has the 128-person run.
 
-Dataflow had the shortest bulk load. Its
+EvaCol had the shortest bulk load. Its
 [initial loader](values.md#load-an-initial-batch) packs the columns
 directly from the staged additions. These timings cover a vector loaded
 before any query is active. With separate transactions, each new
@@ -380,7 +380,7 @@ whole transaction.
 ### The effect of a smaller block { #does-a-smaller-block-help }
 
 With 64 rows per block in place of the default 512, removing people
-one at a time took about a third less time in Dataflow. Adding them
+one at a time took about a third less time in EvaCol. Adding them
 one at a time took a little longer.
 
 <!-- results:blocks -->
@@ -392,7 +392,7 @@ one at a time took a little longer.
 
 <!-- /results:blocks -->
 
-These Dataflow controls change only the target
+These EvaCol controls change only the target
 [block size](blocks.md#block-size). The same 1,024 people are added, or
 half of them removed. A smaller block can reduce copying during an
 edit. It can also mean visiting more blocks during a scan, which this
@@ -421,7 +421,7 @@ information to update it when facts change.
    (ds/q eligible (ds/db-with ref-db edit)))       ;; => true
 ```
 
-The following table compares two **Dataflow** strategies. The first
+The following table compares two **EvaCol** strategies. The first
 row is a one-time setup cost. Each of the other rows includes the edit.
 
 <!-- results:views -->
@@ -436,7 +436,7 @@ row is a one-time setup cost. Each of the other rows includes the edit.
 
 <!-- results:payoff -->
 
-At 16,384 employees, the view costs 21.2 ms to build. Each edit and read costs 0.01523 ms versus 0.7562 ms for a fresh Dataflow query. At that rate, **29 edits and reads** would recover the build cost.
+At 16,384 employees, the view costs 21.2 ms to build. Each edit and read costs 0.01523 ms versus 0.7562 ms for a fresh EvaCol query. At that rate, **29 edits and reads** would recover the build cost.
 
 <!-- /results:payoff -->
 
@@ -454,10 +454,10 @@ against that is the build of the view.
 
 <!-- results:peopleViews -->
 
-| Operation | Dataflow | DataScript | Lower time |
+| Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Change one value | 5.273 µs | 9.375 µs | Dataflow 1.78× |
-| Edit and run the three-field query again | 0.725 ms | 8.6 ms | Dataflow 11.9× |
+| Change one value | 5.273 µs | 9.375 µs | EvaCol 1.78× |
+| Edit and run the three-field query again | 0.725 ms | 8.6 ms | EvaCol 11.9× |
 | Build the three-field result as a view | 22.3 ms | — | — |
 | Apply one edit with that view active | 12.89 µs | — | — |
 | Read the existing view and its result count | 0.1251 µs | — | — |
@@ -475,17 +475,17 @@ what paying for a view up front buys.
 
 ## Graph reachability { #graph-reachability }
 
-After one edge is cut, Dataflow updated its
+After one edge is cut, EvaCol updated its
 [transitive closure](recursion.md#closure) faster than DataScript
 evaluated a recursive rule again, on every shape measured. Building the
-closure from nothing was faster in Dataflow on the chains and the two
+closure from nothing was faster in EvaCol on the chains and the two
 smaller trees, and faster in DataScript on the two larger trees.
 
 Each case asks which pairs of vertices are connected by one or more
-edges. Dataflow builds a closure with `d/closure` and DataScript
-evaluates a recursive rule. In the last column Dataflow updates its
+edges. EvaCol builds a closure with `d/closure` and DataScript
+evaluates a recursive rule. In the last column EvaCol updates its
 existing closure after an edge is cut, while DataScript applies the
-same edit and reruns the rule. **Each time pair lists Dataflow /
+same edit and reruns the rule. **Each time pair lists EvaCol /
 DataScript.**
 
 <!-- results:graphs -->
@@ -531,9 +531,9 @@ The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascri
 as JSON under `out/datascript/`. It writes page medians to `all.csv` or
 the selected suite's CSV. Repeat runs replace those local outputs.
 
-### A comparison of two Dataflow builds { #compare-two-builds }
+### A comparison of two EvaCol builds { #compare-two-builds }
 
-The runner can time two builds of Dataflow against each other. The
+The runner can time two builds of EvaCol against each other. The
 first compiled script is saved under another name, with
 `Copy-Item out/datascript/main.js out/before.js` in PowerShell or
 `cp out/datascript/main.js out/before.js` in a POSIX shell. The harness,
@@ -544,7 +544,7 @@ changes, the saved script is passed as the baseline.
 npm run bench:datascript -- --suite people --baseline out/before.js
 ```
 
-The runner alternates builds on fresh pages. A positive Dataflow change
+The runner alternates builds on fresh pages. A positive EvaCol change
 in milliseconds means the new build took longer. The difference means
 something only when set against the spread of page medians, and a close
 result needs repeating.

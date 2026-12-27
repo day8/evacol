@@ -8,7 +8,7 @@ in one transaction took between 0.5 ms and 1.0 ms. A database of
 re-frame2 app, the database and a fresh query added 21,761 bytes
 gzipped.
 
-These figures come from Dataflow's own benchmarks, which measure the
+These figures come from EvaCol's own benchmarks, which measure the
 library by itself.
 
 **Measurement conditions.** The timings use
@@ -392,7 +392,7 @@ The standalone playground includes the runtime and demo UI.
 It ships 250,515 bytes of JavaScript, 62,404 bytes
 with gzip 9 and 52,721 bytes with Brotli 11. The offline HTML totals
 271,085 bytes before compression. The measurements use Node 26.13.0,
-Dataflow `9478f6a` and the pinned re-frame2 revision in the integration setup.
+EvaCol `9478f6a` and the pinned re-frame2 revision in the integration setup.
 
 `npm run size` produces these figures. It needs the same integration
 setup as the subscription benchmark, and `npx playwright install chromium`.

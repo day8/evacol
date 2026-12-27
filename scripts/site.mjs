@@ -8,7 +8,7 @@ const svg = await readFile(new URL('../docs/assets/ev.svg', import.meta.url), 'b
 const icon = `<link rel="icon" href="data:image/svg+xml;base64,${svg}">`
 
 for (const [path, source] of [
-  ['try', 'out/re-frame2-dataflow.html'],
+  ['try', 'out/evacol.html'],
   ['compare', 'bench/datascript/comparison.html'],
 ]) {
   const dir = new URL('../out/site/' + path + '/', import.meta.url)

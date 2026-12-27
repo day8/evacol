@@ -2,8 +2,8 @@
   "Activation and update cost for independent subscriptions on the same column."
   (:require [re-frame.core :as rf]
             [re-frame.substrate.plain-atom :as plain]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.live :as live]))
+            [evacol.core :as d]
+            [evacol.live :as live]))
 
 (def teams (mapv #(str "team-" %) (range 8)))
 (def people (mapv (fn [id] {:db/id id :team (teams (mod id 8))}) (range 1 4097)))

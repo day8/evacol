@@ -1,13 +1,13 @@
 # Differences from DataScript: what carries over and what changes
 
-Dataflow and [DataScript](https://github.com/tonsky/datascript) share
+EvaCol and [DataScript](https://github.com/tonsky/datascript) share
 seven function names, and each of the seven behaves differently in
-Dataflow. What carries over is the model. A database is an immutable
+EvaCol. What carries over is the model. A database is an immutable
 value, a transaction returns a new one, and a Datalog query returns a
 set of rows. The schema, the transaction forms and the shapes of
 several results do not carry over.
 
-Dataflow has no connection, no tempids, no lookup refs, no nested
+EvaCol has no connection, no tempids, no lookup refs, no nested
 pull, no rules and no transaction IDs or history. A program that
 builds database values and runs queries against them has to change
 its schema and its transactions. A program that passes a connection
@@ -24,11 +24,11 @@ different operation altogether.
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
 `data-readers` map leaves 42 documented ClojureScript functions. Seven
-of them have names in common with `re-frame2.dataflow`. The count
+of them have names in common with `evacol.core`. The count
 measures names alone. One of the names, `q`, covers a whole query
 language.
 
-| Call in Dataflow | How it differs from DataScript |
+| Call in EvaCol | How it differs from DataScript |
 | --- | --- |
 | `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. A transaction, a pull or a query that names an undeclared attribute throws. |
 | `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, all with explicit positive integer IDs. You allocate the IDs. There are no tempids, lookup refs, nested entity maps or identity upserts. |
@@ -43,7 +43,7 @@ this site and gives Bob a reference to his manager. The schema names
 all four attributes, and each entity map carries its own ID.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def team
   (-> (d/empty-db {:name    {:type :string}
@@ -67,9 +67,9 @@ all four attributes, and each entity map carries its own ID.
 A call that succeeds can still break the code that reads its result.
 DataScript's pull of `[:name]` yields `{:name "Maya"}`, without the
 `:db/id`. Its pull of a reference attribute can return a map
-containing an ID, where Dataflow returns the number `101`. In
+containing an ID, where EvaCol returns the number `101`. In
 DataScript 1.8.1 a `[*]` pull of an ID that has no facts returns a map
-holding that ID, where Dataflow returns `nil`. `d/datoms` returns the
+holding that ID, where EvaCol returns `nil`. `d/datoms` returns the
 pairs of one attribute, not datoms from a chosen index. `:changes`
 records Bob's raise as two signed changes under `:salary`: his old
 salary with a weight of `-1` and his new one with `+1`.
@@ -77,9 +77,9 @@ salary with a weight of `-1` and his new one with `+1`.
 ## Which queries port { #queries }
 
 A query ports unchanged when it uses only the part of Datalog that
-Dataflow implements: patterns whose attribute is a declared keyword,
+EvaCol implements: patterns whose attribute is a declared keyword,
 joined by shared variables, with scalar inputs, predicates and
-aggregates. Dataflow rejects a section or a clause form outside that
+aggregates. EvaCol rejects a section or a clause form outside that
 part with an error. It does not interpret a constant, so a lookup ref
 or a nested call written where a value belongs is accepted as plain
 data and is not resolved or evaluated.
@@ -103,8 +103,8 @@ and a numeric predicate, and its text is the same in both libraries.
 ```
 
 The query carries over. The database it runs against does not: `team`
-was built from Dataflow's schema and transactions, so the facts have
-to be loaded into a new Dataflow database first.
+was built from EvaCol's schema and transactions, so the facts have
+to be loaded into a new EvaCol database first.
 
 Queries fall into three groups.
 
@@ -121,13 +121,13 @@ Queries fall into three groups.
   reachability along a reference attribute,
   [`d/closure`](recursion.md#closure) maintains the transitive
   closure. It does not evaluate arbitrary recursive rules.
-* **Needs its numbers checked.** Dataflow accumulates finite
+* **Needs its numbers checked.** EvaCol accumulates finite
   floating-point sums and averages exactly and
   [rounds the result once](aggregates.md#numeric-behaviour). Ordered
   comparisons require numbers.
 
-An attribute that the schema does not declare is an error in a
-Dataflow query. DataScript 1.8.1 returns the empty set for the same
+An attribute that the schema does not declare is an error in an
+EvaCol query. DataScript 1.8.1 returns the empty set for the same
 query, so a misspelt attribute that went unnoticed there stops the
 query here.
 
@@ -150,7 +150,7 @@ define what its side accepts.
 
 ## No connection: the program holds the current database { #no-connection }
 
-Dataflow has no connection object. `d/db-with` and `d/with` take a
+EvaCol has no connection object. `d/db-with` and `d/with` take a
 database and return a new one. Nothing is mutated and nobody is
 notified, so the program decides where the current database is kept
 and who hears about a change. There is no `create-conn`, `transact!`
@@ -171,17 +171,17 @@ is made and reads `:changes` from the report.
 
 ## DataScript features with no equivalent { #not-supported }
 
-Some DataScript features have no counterpart in Dataflow, and code
+Some DataScript features have no counterpart in EvaCol, and code
 that depends on one of them needs a replacement written for the
 application. The connection, the transaction features and the query
 forms are covered above. The table lists the rest.
 
-| DataScript feature | What Dataflow has |
+| DataScript feature | What EvaCol has |
 | --- | --- |
 | Lazy `entity` navigation | Nothing lazy. `d/pull` returns a plain map in which a reference is an ID. Following it takes another pull or a join in a query. |
 | Nested pull patterns | A flat vector of attributes, or `'[*]`. |
 | A transaction ID on every datom | None. A fact is an entity, an attribute and a value, as [the T in EAVT](about-indexes.md#what-does-the-t-in-eavt-mean) explains. `d/with` reports what one transaction changed. Undo keeps the [earlier database](values.md#database-values). |
 | Filtered databases | No equivalent. |
-| Index ranges | Dataflow keeps no index sorted by value. A range is a predicate in a query. |
+| Index ranges | EvaCol keeps no index sorted by value. A range is a predicate in a query. |
 | Schema replacement | The declared attributes are fixed by `d/empty-db`. The only later addition is a read-only [derived attribute](derive.md#derive). |
-| DataScript serialisation | [`d/snapshot` and `d/restore`](values.md#save-and-restore), in Dataflow's own format. `d/restore` does not read a saved DataScript database. |
+| DataScript serialisation | [`d/snapshot` and `d/restore`](values.md#save-and-restore), in EvaCol's own format. `d/restore` does not read a saved DataScript database. |

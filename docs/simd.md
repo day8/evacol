@@ -2,7 +2,7 @@
 
 **SIMD** stands for “single instruction, multiple data”. One machine
 instruction applies the same operation to several values at once.
-Dataflow uses it for one job: comparing the values of an `:int` column
+EvaCol uses it for one job: comparing the values of an `:int` column
 with a number. A block keeps its integers side by side in an
 `Int32Array`, and one WebAssembly instruction compares four of them
 with the same threshold.
@@ -15,7 +15,7 @@ returns the same result either way. Only the time differs.
 ## Three functions switch SIMD on and off { #enabling }
 
 The switch is three functions in the namespace
-`re-frame2.dataflow.simd`.
+`evacol.simd`.
 
 | Function | What it does | Returns |
 | --- | --- | --- |
@@ -41,8 +41,8 @@ used across these pages and two more, so the SIMD loop handles one
 group of four values and one value left over.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
-(require '[re-frame2.dataflow.simd :as simd])
+(require '[evacol.core :as d])
+(require '[evacol.simd :as simd])
 
 (def salaries
   (d/db-with (d/empty-db {:salary {:type :int}})

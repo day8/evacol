@@ -1,6 +1,6 @@
-# How Dataflow is tested: checked examples, cross-checks and browser suites
+# How EvaCol is tested: checked examples, cross-checks and browser suites
 
-Dataflow is checked in five ways. The `clojure` code blocks on the
+EvaCol is checked in five ways. The `clojure` code blocks on the
 pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/tutorial.mjs)
 are run, and each printed result is compared with the real one. The
@@ -102,31 +102,31 @@ Node. `npm run test:release` runs the same assertions on the advanced
 ClojureScript build.
 
 * **Storage.** The
-  [storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/storage_test.cljs)
+  [storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/storage_test.cljs)
   check typed round trips, dictionary widths, runs of consecutive
   entity IDs, numeric comparisons, block sharing across branches and
   retained parents. A deterministic test compares transactions with a
   plain set of pairs, both with and without a
   [reverse index](indexes.md#reverse-index).
 * **SIMD.** The
-  [SIMD tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/simd_test.cljs)
+  [SIMD tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
   predicates. They cover subarrays, signed limits, tails, chunk
   boundaries and retained results. Under Node the WebAssembly module
   is required to load, so a fallback to the scalar path cannot
   silently replace the SIMD checks.
 * **Generated histories.** The
-  [property tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/properties_test.cljs)
+  [property tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/properties_test.cljs)
   maintain an independent model of ordinary entity maps. Each branch
   checks the facts, the results, the signed changes, the retained
   parent database and the reuse of an unchanged result's identity.
 * **Transitive closure.** The
-  [closure tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/closure_test.cljs)
+  [closure tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that
   loses its only link from outside and pairs that are reachable by
   more than one path.
 * **Aggregates.** The
-  [aggregation tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/project_test.cljs)
+  [aggregation tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/project_test.cljs)
   compare incremental and full group results across every transition
   of a small set.
 * **Fresh queries and views.** A fresh query and a
@@ -145,18 +145,18 @@ about a history that was not generated.
 The generated history can be lengthened without recompiling. The
 default is 48 transactions for each of three fixed seeds. After
 `npm run test:release`, the same compiled checks run with a longer
-history when `DATAFLOW_HISTORY_STEPS` is set, to an integer of at
+history when `EVACOL_HISTORY_STEPS` is set, to an integer of at
 least 48. The example below runs 1,024 transactions per seed. In a
 POSIX shell, run
 
 ```sh
-DATAFLOW_HISTORY_STEPS=1024 node out/tests.js
+EVACOL_HISTORY_STEPS=1024 node out/tests.js
 ```
 
 In PowerShell, run
 
 ```powershell
-$env:DATAFLOW_HISTORY_STEPS = '1024'
+$env:EVACOL_HISTORY_STEPS = '1024'
 node out/tests.js
 ```
 
@@ -174,7 +174,7 @@ Query results are compared with DataScript 1.8.1 in two suites. One
 runs in Node against DataScript's published JavaScript package. The
 other runs in Chromium against its native ClojureScript API. In both,
 the same edits are applied to the two libraries, and each query must
-return the same rows from DataScript, from a fresh Dataflow query and
+return the same rows from DataScript, from a fresh EvaCol query and
 from a materialised view.
 
 ```sh
@@ -183,7 +183,7 @@ npm run test:datascript
 ```
 
 The
-[reference test](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/datascript_test.cljs)
+[reference test](https://github.com/day8/re-frame2-dataflow/blob/main/test/evacol/datascript_test.cljs)
 is part of `npm test`. It uses DataScript 1.8.1 from npm, translating
 keyword attributes to the JavaScript API's strings. For each of 65
 database states it compares six results from DataScript with both a
@@ -198,14 +198,14 @@ Chromium. The
 [browser suite](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/verify.cljs)
 compares both libraries with explicit answers for 12 small cases. It
 also exercises a regression adapted from DataScript issue 373, which
-checks Dataflow's original 4,096 indexed values after changes on two
+checks EvaCol's original 4,096 indexed values after changes on two
 independent branches.
 
 A separate history in the browser suite runs 12 queries on an initial
 database and 48 transactions, branching from an earlier database every
 fifth transaction. Each transaction gets three answers. DataScript
-runs the query, Dataflow runs it on a database with no views, and
-Dataflow reads it from a materialised view. The suite checks the exact
+runs the query, EvaCol runs it on a database with no views, and
+EvaCol reads it from a materialised view. The suite checks the exact
 added and removed rows against the difference between the two
 DataScript answers, then rereads the parent and ultimately every saved
 database. The same command checks the
@@ -298,7 +298,7 @@ registrations and install the wrapped plain-atom adapter.
 (require '[example.team :as team])
 (require '[re-frame.core :as rf])
 (require '[re-frame.substrate.plain-atom :as plain])
-(require '[re-frame2.dataflow.live :as live])
+(require '[evacol.live :as live])
 (rf/init! (live/adapter plain/adapter))
 ```
 
@@ -368,7 +368,7 @@ ClojureScript.
 The committed module is generated from
 [select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c)
 and embedded as base64 text in
-`src/re_frame2/dataflow/simd_bytes.cljs`. CI runs
+`src/evacol/simd_bytes.cljs`. CI runs
 `node wasm/build.mjs --check` with Clang and LLD 23 on Linux to verify
 that the embedded bytes match the C source.
 

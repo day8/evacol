@@ -1,8 +1,8 @@
 (ns bench
   "Time opt-in local operations on identical inputs, with answer checks."
   (:require ["datascript" :as ref]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.simd :as simd]))
+            [evacol.core :as d]
+            [evacol.simd :as simd]))
 
 (def schema {:dept {:type :string :index? true} :pay {:type :int}})
 (def query '[:find ?e :where [?e :dept "Eng"] [?e :pay ?p] [(>= ?p 100000)]])
@@ -54,19 +54,19 @@
     (println "Node" (.-version js/process) "·" n "people ·" m "matches after edit")
     (println "Operation | samples | median ms | p95 ms")
     (println "---|---:|---:|---:")
-    (sample "Dataflow · edit base only" 151
+    (sample "EvaCol · edit base only" 151
             #(get-in (d/with initial edit) [:changes :pay [1 110000]]) 1)
-    (sample "Dataflow · edit + view read" 151
+    (sample "EvaCol · edit + view read" 151
             #(count (d/view (d/db-with base edit) :eligible)) m)
-    (sample "Dataflow · edit + fresh query" 31
+    (sample "EvaCol · edit + fresh query" 31
             #(count (d/q query (d/db-with initial edit))) m)
     (sample "DataScript JS · edit + fresh query" 31
             #(alength (reference-query! (ref/db_with reference ref-edit))) m)
-    (sample "Dataflow · integer filter, scalar" 31
+    (sample "EvaCol · integer filter, scalar" 31
             #(count (d/q numeric-query initial)) (count matches))
     (when (simd/enable!)
       (try
         (ensure! matches (d/q numeric-query initial))
-        (sample "Dataflow · integer filter, SIMD" 31
+        (sample "EvaCol · integer filter, SIMD" 31
                 #(count (d/q numeric-query initial)) (count matches))
         (finally (simd/disable!))))))

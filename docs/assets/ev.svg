@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#009c82">
-  <title>re-frame2-dataflow</title>
+  <title>EvaCol</title>
   <desc>A keyword colon followed by two parallel vectors for entity IDs and values.</desc>
   <style>
     @media (prefers-color-scheme: dark) {

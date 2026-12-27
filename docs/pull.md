@@ -24,7 +24,7 @@ employee has either of them yet. The last form below pulls Bob's name
 and salary.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name    {:type :string}

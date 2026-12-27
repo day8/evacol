@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From rows to vectors · re-frame2-dataflow</title>
+<title>From rows to vectors · EvaCol</title>
 <meta name="description" content="An animated explainer. Follow nine facts from a table of rows to EAV triples, one EV table per attribute, paired vectors and compressed columnar blocks.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23009c82'%3E%3Ccircle cx='2' cy='5' r='2'/%3E%3Ccircle cx='2' cy='11' r='2'/%3E%3Cpath d='M8 5H14M8 11H14' stroke='%23214ee3' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -149,7 +149,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 <header class="top">
   <a class="brand" href="https://day8.github.io/re-frame2-dataflow/">
     <svg viewBox="0 0 16 16" fill="#51e5c1" aria-hidden="true"><circle cx="2" cy="5" r="2"/><circle cx="2" cy="11" r="2"/><path d="M8 5H14M8 11H14" stroke="#e9f2ff" stroke-width="4" stroke-linecap="round"/></svg>
-    re-frame2-dataflow</a>
+    EvaCol</a>
   <h1>From rows to vectors</h1>
   <nav aria-label="Explainers">
     <a href="columnar-eav.html" aria-current="page">1 · Storage</a>
@@ -410,7 +410,7 @@ const frames = [
   {ch: 0, title: 'Start with a question',
     body: `<p>A staff directory lists <b>engineers earning at least $100,000</b>. Bob is an engineer on $95,000. Should his name appear?</p>
       <p>To decide, the database has to find Bob's department and his salary. How quickly it can do that depends on how the facts are laid out in memory.</p>
-      <p>We'll reshape the same nine values five times, ending with the layout re-frame2-dataflow uses. <b>Follow Bob's salary, ringed in green.</b></p>`,
+      <p>We'll reshape the same nine values five times, ending with the layout EvaCol uses. <b>Follow Bob's salary, ringed in green.</b></p>`,
     scene: () => ({nodes: [
       N('rule', 250, 52, 500, 76, '<small>The directory lists</small><b>engineers earning at least $100,000</b>', 'card stack'),
       ...table(),
