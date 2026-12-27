@@ -20,6 +20,10 @@
   .md-content article { max-width: 35rem; }
 }
 
+/* No footer. The generator notice and the previous and next links are switched off in
+   zensical.toml, and this hides the empty bar that is left. */
+.md-footer { display: none; }
+
 /* The same facts in three orders. Without :has() or in print, show all three. */
 #index-orders {
   border: 1px solid var(--md-default-fg-color--lightest);
