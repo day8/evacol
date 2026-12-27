@@ -216,5 +216,5 @@ request in any other order is sorted internally first, and each result
 is still written at the caller's position. A short request whose IDs
 are out of order or far apart is read with one lookup for each ID. In
 the [pull measurements](measurements.md#counts-and-page-reads),
-pulling two attributes for 4,096 of 65,536 employees took 2.1 ms when
-the IDs were adjacent and 4.1 ms when they were scattered.
+pulling two attributes for 4,096 of 65,536 employees took 0.43 ms when
+the IDs were adjacent and 0.61 ms when they were scattered.

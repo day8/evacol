@@ -129,15 +129,14 @@ measurements show the range.
 
 | Query | Returns | JavaScript | SIMD enabled |
 | --- | --- | ---: | ---: |
-| Salaries of at least 110,000 among 65,536 employees | One count | 0.55 ms | 0.225 ms |
-| Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.889 ms | 0.801 ms |
+| Salaries of at least 110,000 among 65,536 employees | One count | 0.045 ms | 0.021 ms |
+| Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.551 ms | 0.516 ms |
 
 The first row is a count,
 [measured in Chromium](measurements.md#counts-and-page-reads). For
 65,536 salaries, the 32-bit value arrays occupy **256 KiB**. The count
 reads those values and returns one number. It skips the E column and
-every other attribute, so the comparison is most of its work. The time
-includes compiling the query and building its result.
+every other attribute, so the comparison is most of its work.
 
 The second row returns IDs,
 [measured in Node](measurements.md#integer-scans). The comparison is
@@ -145,7 +144,7 @@ shortened here too, but the query also has to collect the matching IDs
 and build a row for each of them in the result set. That work is the
 same under both settings. The time includes copying the values into
 WebAssembly memory and constructing the result set. At 4,096 people
-the two medians were 0.308 ms and 0.286 ms.
+the two medians were 0.172 ms and 0.152 ms.
 
 Both rows are medians. They come from different runs, with different
 sizes, thresholds and JavaScript hosts, so each row compares only its
