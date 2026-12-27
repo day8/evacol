@@ -4,7 +4,7 @@ const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
 const pages = ['eav', 'values', 'pull', 'queries', 'aggregates', 'storage',
   'blocks', 'ea', 'indexes', 'execution', 'simd', 'views', 'differential',
-  'derive', 'recursion', 'datascript'].map(name => `docs/${name}.md`)
+  'derive', 'recursion', 'datascript'].map(name => `docs/src/content/docs/${name}.md`)
 const emit = (name, source) => writeFile(new URL(name + '.cljs', dir), source)
 
 // Each page is one REPL session. Let the ClojureScript reader handle whole

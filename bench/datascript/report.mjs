@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
-const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
+const markdown = '../../docs/src/content/docs/datascript-benchmarks.md', interactive = 'comparison.html'
 const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], writes: [128, 1024], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
