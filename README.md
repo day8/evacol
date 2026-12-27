@@ -38,11 +38,17 @@ Underneath, Dataflow keeps none of the usual
   workhorse. Each attribute has its own pair of columns, entity IDs and
   values, laid out for vectorised scans.
 * **[The entity directory](https://day8.github.io/re-frame2-dataflow/ea/)**
-  records which attributes each entity has, so that `d/pull` can put
-  an entity back together.
+  is an `EA` index. It maps each entity ID to the set of its
+  attributes. A Datalog query never reads it; `d/pull` does, to put an
+  entity back together.
 * **[Reverse indexes](https://day8.github.io/re-frame2-dataflow/indexes/)**
-  go from an exact value to its entities. They are optional, one
-  attribute at a time, and you probably won't need them.
+  are `VE per A`. They go from an exact value to its entities.
+  References and unique attributes get one automatically, and for any
+  other attribute you probably won't need one.
+
+Three structures are listed, but EV per A does nearly all the work.
+`d/pull` adds the entity directory, and declaring a reverse index
+yourself is unusual.
 
 ## Scope and limits
 
