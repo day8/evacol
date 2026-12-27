@@ -50,9 +50,6 @@ Three structures are listed, but `EV per A` does nearly all the work.
 `EA` matters only when a whole entity is read (`d/pull`) or removed,
 and declaring a reverse index yourself is unusual.
 
-The library is named after that workhorse: **Eva** for `EV per A`, and
-**Col** for its columns.
-
 ## Scope and limits
 
 EvaCol is an in-memory database for one ClojureScript program. It
@@ -90,10 +87,7 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
-## re-frame2 is optional
-
-**EvaCol doesn't depend on re-frame2.** It is a database you can use
-on its own.
+## re-frame2
 
 With the optional
 [adapter](https://day8.github.io/evacol/re-frame2/#adapter),
@@ -104,10 +98,9 @@ the facts change.
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol
-wouldn't exist.
-
-By way of reciprocity, I hope that one day some of the techniques here
-make their way into a faster DataScript.
+wouldn't exist. By way of reciprocity, I hope that one day some of the
+techniques here will be good enough to make their way into a faster
+DataScript.
 
 ## Checks
 
