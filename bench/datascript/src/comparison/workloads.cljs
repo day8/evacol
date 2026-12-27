@@ -7,16 +7,28 @@
             [datascript.core :as ds]
             [re-frame2.dataflow :as d]))
 
+;; Calls per sample for [Dataflow DataScript] at 20,000 people. A sample
+;; should last a few milliseconds, well above the browser's 0.1 ms timer
+;; step. The 2,000-person database gets eight times as many.
+(def ^:private batches
+  {:q1 [8 2] :q2 [4 1] :q3 [4 1] :q4 [4 1] :q4-early [4 1]
+   :q5-miss [256 4] :q5-hit [8 1] :salary-count [128 1] :salary-ids [2 1]
+   :same-surname [8 4]})
+
+(defn- batch-for [n k]
+  (let [scale (if (< n 10000) 8 1)]
+    (mapv #(* scale %) (batches k [1 1]))))
+
 (defn- pulls [pass db ref label ids]
   (let [pattern [:db/id :name :age :salary]
         left #(d/pull-many db pattern ids)
         right #(ds/pull-many ref pattern ids)]
     (check label (right) (left))
-    (assoc (measure pass label (if (= 40 (count ids)) 16 1)
+    (assoc (measure pass label (if (= 40 (count ids)) [256 64] [32 2])
                     (fn [_] (count (left))) (fn [_] (count (right))))
            :rows (count ids))))
 
-(defn- maintained [pass db ref]
+(defn- maintained [n pass db ref]
   (let [k :q4 q f/q4
         tx [[:db/add 1 :sex :female]]
         view (d/materialise db k q)
@@ -29,15 +41,15 @@
     (verify/relation :q4-maintained expected (d/view (:db-after report) k))
     (check :q4-one-less (dec (count (d/view view k))) rows)
     [(samples pass "q4-build" 1 (fn [_] (d/materialise db k q)) nil 2 7)
-     (measure pass "edit" 128 (fn [_] (d/db-with db tx)) (fn [_] (ds/db-with ref tx)))
-     (assoc (measure pass "q4-edit+fresh" 1
+     (measure pass "edit" 512 (fn [_] (d/db-with db tx)) (fn [_] (ds/db-with ref tx)))
+     (assoc (measure pass "q4-edit+fresh" (batch-for n :q4)
                      (fn [_] (count (d/q q (d/db-with db tx))))
                      (fn [_] (count (ds/q q (ds/db-with ref tx)))))
             :rows rows)
-     (measure pass "q4-edit+maintain" 64 (fn [_] (d/db-with view tx)) nil)
+     (measure pass "q4-edit+maintain" 256 (fn [_] (d/db-with view tx)) nil)
      (assoc (measure pass "q4-read" 32768 (fn [_] (count (d/view view k))) nil)
             :rows (inc rows))
-     (assoc (measure pass "q4-edit+view" 64
+     (assoc (measure pass "q4-edit+view" 256
                      (fn [_] (count (d/view (d/db-with view tx) k))) nil)
             :rows rows :work (get-in report [:work k]))]))
 
@@ -48,8 +60,7 @@
         queries (mapv (fn [[k q & args :as spec]]
                         (verify/relation [k :initial] (apply ds/q q ref args)
                                          (d/view (verify/attach db spec) k))
-                        (apply query-pair pass (name k)
-                               (case k :q5-miss 4 :salary-count [16 1] 1) q db ref args))
+                        (apply query-pair pass (name k) (batch-for n k) q db ref args))
                       (into f/queries f/salary-controls))
         result (into {} (map (juxt :op :rows)) queries)]
     (check :miss 0 (result "q5-miss"))
@@ -60,11 +71,38 @@
     (check :clause-order (d/q f/q4 db) (d/q f/q4-early db))
     {:n n :pass pass
      :operations (into queries
-                       (concat (maintained pass db ref)
+                       (concat (maintained n pass db ref)
                                (for [size [40 1024] stride [1 521]]
                                  (pulls pass db ref
                                         (str "pull-" size (if (= 1 stride) "-ordered" "-scattered"))
                                         (mapv #(inc (mod (* stride %) n)) (range size))))))}))
+
+(defn joins [n pass]
+  (let [rows (mapv #(f/follower n %) (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/follow-schema) rows)
+        ref (ds/db-with (ds/empty-db f/follow-reference) rows)
+        ;; A view may not take an attribute's name, and one case is :follows.
+        queries (mapv (fn [[k q]]
+                        (let [probe (d/materialise db :probe q)]
+                          (verify/relation [k :initial] (ds/q q ref) (d/view probe :probe))
+                          (assoc (query-pair pass (name k) (batch-for n k) q db ref)
+                                 :access (mapv #(name (:access % (:kind %)))
+                                               (:steps (d/explain probe :probe))))))
+                      f/joins)
+        result (into {} (map (juxt :op :rows)) queries)
+        ivans (filter #(= "Ivan" (:name %)) rows)
+        pairs #(quot (* % (dec %)) 2)]
+    ;; Person 1 is an Ivan and the only person nobody follows.
+    (check :edges (dec n) (result "all-follows"))
+    (check :followers (dec (count ivans)) (result "followers"))
+    (check :ages (result "follows") (result "follows-age"))
+    (check :two-steps true (pos? (result "two-steps")))
+    (check :same-surname (count (filter #(= (:last-name (first rows)) (:last-name %)) rows))
+           (result "same-surname"))
+    (check :same-age (reduce + (map pairs (vals (frequencies (map :age ivans)))))
+           (result "same-age"))
+    (check :clause-order (d/q f/both-ends db) (d/q f/both-ends-reversed db))
+    {:n n :pass pass :operations queries}))
 
 (defn- fact-check [label expected db ref]
   (let [ours (for [a (keys f/schema) [e v] (d/datoms db a)] [e a v])
@@ -87,13 +125,15 @@
         db (d/db-with empty-d all)
         small-db (d/db-with compact all)
         ref (ds/db-with empty-s all)
+        ;; The whole workload is one call. The small size needs several.
+        calls (if (< n 512) 8 1)
         run (fn [label left right batches expected & [control?]]
               (let [a #(reduce d/db-with left batches)
                     b #(reduce ds/db-with right batches)]
                 (fact-check label expected (a) (b))
                 ;; The smaller-block controls change Dataflow alone. Verify
                 ;; against the same reference but avoid retiming it.
-                (assoc (samples pass label 1 (fn [_] (a))
+                (assoc (samples pass label calls (fn [_] (a))
                                 (when-not control? (fn [_] (b))) 2 7)
                        :transactions (count batches) :facts (reduce + (map count batches)))))
         ;; All write sizes are powers of two. The odd stride visits every
@@ -127,11 +167,11 @@
     (verify/relation [key :cut] after (d/view (:db-after report) :paths))
     (verify/relation [key :rebuild] after (d/view (fresh (d/db-with db cut)) :paths))
     (check [key :disconnected] true (< (count after) (count before)))
-    [(assoc (samples pass (str key "-build") 1
+    [(assoc (samples pass (str key "-build") (if (< (count tx) 200) 8 1)
                      (fn [_] (count (d/view (fresh db) :paths)))
                      (fn [_] (count (f/reachable ref))) 2 7)
             :rows (count before) :edges (count tx))
-     (assoc (samples pass (str key "-cut+view") [8 1]
+     (assoc (samples pass (str key "-cut+view") [32 1]
                      (fn [_] (count (d/view (d/db-with live cut) :paths)))
                      (fn [_] (count (f/reachable (ds/db-with ref cut)))) 2 7)
             :rows (count after) :work (get-in report [:work :paths]))]))

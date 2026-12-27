@@ -47,6 +47,40 @@
   [[:salary-count salary-count]
    [:salary-ids '[:find ?e :where [?e :salary ?s] [(> ?s 50000)]]]])
 
+;; DataScript's benchmark has no plain join between entities. Its schema
+;; does give people a many-valued `:follows` reference, which wide-db
+;; arranges as a tree for the recursive `follows` rule. This is that tree
+;; over consecutive IDs, cut off at n people. Each person follows the next
+;; three whom nobody follows yet, so everyone but the first has exactly
+;; one follower.
+(def follow-schema (assoc schema :follows {:type :ref :many? true}))
+(def follow-reference
+  (assoc reference :follows {:db/valueType :db.type/ref
+                             :db/cardinality :db.cardinality/many}))
+
+(defn follower [n i]
+  (assoc (person i) :follows
+         (filterv #(<= % n) (range (dec (* 3 i)) (+ 2 (* 3 i))))))
+
+(def both-ends '[:find ?e ?f :where [?e :name "Ivan"] [?e :follows ?f] [?f :sex :male]])
+(def both-ends-reversed
+  '[:find ?e ?f :where [?f :sex :male] [?e :follows ?f] [?e :name "Ivan"]])
+
+;; The first two steps of that rule as plain joins behind q1's filter,
+;; then two joins on a value that is not a reference. Salaries are unique
+;; in this fixture, so the value joins use surname and age.
+(def joins
+  [[:follows '[:find ?e ?f :where [?e :name "Ivan"] [?e :follows ?f]]]
+   [:follows-age '[:find ?e ?f ?a :where [?e :name "Ivan"] [?e :follows ?f] [?f :age ?a]]]
+   [:followers '[:find ?e ?f :where [?f :name "Ivan"] [?e :follows ?f]]]
+   [:two-steps '[:find ?e ?g :where [?e :name "Ivan"] [?e :follows ?f] [?f :follows ?g]]]
+   [:both-ends both-ends]
+   [:both-ends-reversed both-ends-reversed]
+   [:all-follows '[:find ?e ?f ?a :where [?e :follows ?f] [?f :age ?a]]]
+   [:same-surname '[:find ?y :where [1 :last-name ?l] [?y :last-name ?l]]]
+   [:same-age '[:find ?x ?y :where [?x :name "Ivan"] [?x :age ?a]
+                [?y :age ?a] [?y :name "Ivan"] [(< ?x ?y)]]]])
+
 (def graph-shapes
   [[:wide 3 3] [:wide 5 3] [:wide 7 3] [:wide 4 6]
    [:long 10 3] [:long 30 3] [:long 30 5]])

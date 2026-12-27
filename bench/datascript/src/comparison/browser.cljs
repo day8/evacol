@@ -49,29 +49,29 @@
       (check "pull" (ds/pull ref '[*] (eid i)) (d/pull db '[*] (eid i))))
     {:n n :pass pass :matches (count after)
      :operations
-     [(measure pass "edit+query" 2
+     [(measure pass "edit+query" [16 4]
                (fn [_] (count (d/q eligible (d/db-with db edit))))
                (fn [_] (count (ds/q eligible (ds/db-with ref edit)))))
-      (query-pair pass "eligible" 2 eligible db ref)
-      (query-pair pass "pay>=140000" 2 numeric db ref)
-      (query-pair pass "indexed-dept" 2 eng db ref)
-      (query-pair pass "count-by-dept" [128 1] grouped db ref)
-      (measure pass "pull" 1024
+      (query-pair pass "eligible" [16 4] eligible db ref)
+      (query-pair pass "pay>=140000" [16 4] numeric db ref)
+      (query-pair pass "indexed-dept" [16 8] eng db ref)
+      (query-pair pass "count-by-dept" [8192 1] grouped db ref)
+      (measure pass "pull" 4096
                (fn [i] (d/pull db '[*] (eid i)))
                (fn [i] (ds/pull ref '[*] (eid i))))
-      (measure pass "edit" 128
+      (measure pass "edit" 512
                (fn [_] (d/db-with db edit))
                (fn [_] (ds/db-with ref edit)))
       (measure pass "build-view" 1
                (fn [_] (d/materialise db :eligible eligible)) nil)
-      (measure pass "edit+view" 128
+      (measure pass "edit+view" 512
                (fn [_] (count (d/view (d/db-with base-view edit) :eligible))) nil)
       (measure pass "load" 1
                (fn [_] (d/db-with empty-d rows))
                (fn [_] (ds/db-with empty-s rows)))
-      (unindexed pass n 16 [16 1])
+      (unindexed pass n 16 [64 1])
       (unindexed pass n 1024 [3 1])
-      (query-pair pass "count-by-dept-filtered" [16 1] filtered db ref)]}))
+      (query-pair pass "count-by-dept-filtered" [64 1] filtered db ref)]}))
 
 (defn init []
   (aset js/globalThis "verifyNative" (fn [] (clj->js (verify/run))))
@@ -80,5 +80,6 @@
           (clj->js (case suite
                      "employees" (run n pass)
                      "people" (workloads/people n pass)
+                     "joins" (workloads/joins n pass)
                      "writes" (workloads/writes n pass)
                      "graphs" (workloads/graphs pass))))))

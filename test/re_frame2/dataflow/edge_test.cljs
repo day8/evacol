@@ -33,6 +33,59 @@
              ['[:find ?e :where [?e :link ?l] [?l :flag _]] #{[1] [3]}]]]
       (is (= answer (d/q q db) (d/view (d/materialise db :check q) :check))))))
 
+(deftest fresh-joins-through-stored-attributes
+  ;; A fresh query extends bindings through a stored attribute without
+  ;; unifying each row. Cover every access path it does that for, with a
+  ;; variable and with a wildcard in the unknown position. A view answers
+  ;; the same queries row by row, through candidates and unify.
+  (let [db (-> (d/empty-db {:name {:type :string} :flag {:type :boolean} :age {:type :int}
+                            :boss {:type :ref} :knows {:type :ref :many? true}
+                            :tag {:type :keyword :many? true}})
+               (d/db-with [{:db/id 1 :name "Ann" :flag false :age 30 :knows [2 3] :tag [:a :b]}
+                           {:db/id 2 :name "Bob" :flag true :age 30 :boss 1 :knows [2] :tag [:b]}
+                           {:db/id 3 :name "Cy" :age 41 :boss 1 :knows [1]}
+                           {:db/id 4 :name "Di" :flag false :age 41 :boss 3 :tag [:a]}
+                           {:db/id 5 :name "Ed" :age 30 :boss 4}]))
+        paths (fn [view] (mapv #(:access % (:kind %)) (:steps (d/explain view :check))))]
+    (doseq [[q access answer]
+            [;; Entity known, on a many-valued attribute.
+             ['[:find ?e ?k :where [?e :boss ?b] [?b :knows ?k]]
+              [:scan :entity] #{[2 2] [2 3] [3 2] [3 3] [4 1]}]
+             ['[:find ?e :where [?e :boss ?b] [?b :knows _]] [:scan :entity] #{[2] [3] [4]}]
+             ['[:find ?k :where [1 :knows ?k]] [:entity] #{[2] [3]}]
+             ;; Both known. False is a stored value and a missing fact is not.
+             ['[:find ?e ?b :where [?e :boss ?b] [?b :flag false]]
+              [:scan :exact] #{[2 1] [3 1] [5 4]}]
+             ['[:find ?e ?b :where [?e :boss ?b] [?e :age ?a] [?b :age ?a]]
+              [:scan :entity :exact] #{[2 1] [4 3]}]
+             ['[:find ?e ?b :where [?e :boss ?b] [?b :tag :a]] [:scan :exact] #{[2 1] [3 1] [5 4]}]
+             ['[:find ?e :where [?e :boss ?b] [?b :knows ?e]] [:scan :exact] #{[2] [3]}]
+             ;; One variable in both positions, bound and then unbound.
+             ['[:find ?e :where [?e :name _] [?e :knows ?e]] [:scan :exact] #{[2]}]
+             ['[:find ?e :where [?e :knows ?e]] [:scan] #{[2]}]
+             ;; Value known, through a reverse index.
+             ['[:find ?b ?r :where [?b :flag false] [?r :boss ?b]]
+              [:literal :reverse] #{[1 2] [1 3] [4 5]}]
+             ['[:find ?p ?k :where [?p :name "Bob"] [?k :knows ?p]] [:literal :reverse] #{[2 1] [2 2]}]
+             ['[:find ?b :where [?b :age 30] [_ :boss ?b]] [:literal :reverse] #{[1]}]
+             ;; Value known, through an arrangement that several bindings share.
+             ['[:find ?x ?y :where [?x :boss _] [?x :age ?a] [?y :age ?a]]
+              [:scan :entity :arranged]
+              #{[2 1] [2 2] [2 5] [3 3] [3 4] [4 3] [4 4] [5 1] [5 2] [5 5]}]
+             ['[:find ?x ?y :where [?x :boss _] [?x :tag ?t] [?y :tag ?t]]
+              [:scan :entity :arranged] #{[2 1] [2 2] [4 1] [4 4]}]
+             ['[:find ?x :where [?x :boss ?b] [?b :age ?a] [_ :age ?a]]
+              [:scan :entity :arranged] #{[2] [3] [4] [5]}]
+             ;; A first scan that carries its guard.
+             ['[:find ?e ?a ?k :where [?e :age ?a] [(> ?a 35)] [?e :knows ?k]]
+              [:scan :expression :entity] #{[3 41 1]}]
+             ;; A name in the entity position matches nothing.
+             ['[:find ?n ?k :where [?e :name ?n] [?n :knows ?k]] [:scan :entity] #{}]
+             ['[:find ?n :where [?e :name ?n] [?n :flag false]] [:scan :exact] #{}]]]
+      (let [view (d/materialise db :check q)]
+        (is (= access (paths view)) (pr-str q))
+        (is (= answer (d/q q db) (d/view view :check)) (pr-str q))))))
+
 (deftest keywords-used-by-the-runtime-are-still-data
   ;; cljs.core/select-keys uses this particular keyword as an absence marker.
   (let [k :cljs.core/not-found
