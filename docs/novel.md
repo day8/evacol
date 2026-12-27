@@ -25,16 +25,17 @@ compare four integer values at once.
 
 ## Where the idea came from
 
-I was developing a high-performance analytical database in C (to
-compete with the likes of DuckDB, ClickHouse and kdb+) when I found I
-needed a database of the codebase itself. It had to record which
-functions called which, and overlay measurements from benchmarks onto
-that call graph: where memory was being allocated, how many bytes were
-being moved around, where cache misses were occurring, how many
-instructions were being executed per row, where parallelism was being
-lost and which code paths each benchmark exercised. I wanted to ask
-fairly sophisticated questions about the relationship between the
-structure of the code and its runtime behaviour.
+When developing a high-performance analytical database in C (to
+compete with the likes of DuckDB, ClickHouse and kdb+), I needed a
+[database of the codebase](https://blog.datomic.com/2012/10/codeq.html).
+It would have to record which functions called which, and overlay
+measurements from benchmarks onto that call graph: where memory was
+being allocated, how many bytes were being moved around, where cache
+misses were occurring, how many instructions were being executed per
+row, where parallelism was being lost and which code paths each
+benchmark exercised. I wanted to ask fairly sophisticated questions
+about the relationship between the structure of the code and its
+runtime behaviour.
 
 The natural way for me to represent that sort of information is EAV,
 with Datalog as the query language. But I was sitting there with this
