@@ -363,7 +363,7 @@ it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
 [Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
-of [EvaCol 97b9d79](https://github.com/day8/re-frame2-dataflow/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
+of [EvaCol 97b9d79](https://github.com/day8/evacol/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
 of the engineers earning at least $100,000. Each sample changed one

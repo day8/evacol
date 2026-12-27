@@ -59,7 +59,7 @@ const $ = id => document.getElementById(id)
 const {info, rows} = JSON.parse($('dataset').textContent)
 $('run').textContent = [info.date, info.platform, `Chromium ${info.chromium}`,
   `EvaCol ${info.commit.slice(0,7)}`, `DataScript ${info.datascript}`].join('  /  ')
-$('source').href = `https://github.com/day8/re-frame2-dataflow/tree/${info.commit}/bench/datascript`
+$('source').href = `https://github.com/day8/evacol/tree/${info.commit}/bench/datascript`
 
 const suite = $('suite'), size = $('size'), order = $('order'), search = $('search')
 const desc = {

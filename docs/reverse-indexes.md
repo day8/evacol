@@ -110,7 +110,7 @@ returns one ID at the first three sizes and ten at one million.
 The range is `salary >= 140000`. At one million employees, 200,000
 qualify.
 
-Only equality uses the [reverse index](https://github.com/day8/re-frame2-dataflow/blob/main/src/evacol/storage.cljs).
+Only equality uses the [reverse index](https://github.com/day8/evacol/blob/main/src/evacol/storage.cljs).
 The map has no ordering by salary, and both settings run the same
 scan. The range columns still differ a little between fresh pages. At
 one million employees the count took 1 ms off and 0.85 ms on. In a
@@ -201,12 +201,12 @@ npm run bench:indexes
 writes individual samples to `out/indexes/samples.json` and page medians
 to `out/indexes/pages.csv`.
 
-[Workloads and answer checks](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes.cljs) ·
-[Chromium runner](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/bench-indexes.mjs) ·
-[Recorded page medians](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes-2026-12-27.csv)
+[Workloads and answer checks](https://github.com/day8/evacol/blob/main/bench/indexes.cljs) ·
+[Chromium runner](https://github.com/day8/evacol/blob/main/scripts/bench-indexes.mjs) ·
+[Recorded page medians](https://github.com/day8/evacol/blob/main/bench/indexes-2026-12-27.csv)
 
 * **Environment.** 27 December 2026, Windows, Intel Core Ultra 9 275HX,
-  headless Chromium 147.0.7727.15 and the [b9b46f8 engine](https://github.com/day8/re-frame2-dataflow/tree/b9b46f8)
+  headless Chromium 147.0.7727.15 and the [b9b46f8 engine](https://github.com/day8/evacol/tree/b9b46f8)
   compiled with advanced optimisation. Optional WebAssembly SIMD was off.
 * **Design.** Three pairs of fresh pages per attribute and size, 72 pages
   overall. The order was off/on, on/off, off/on. Each pair used identical

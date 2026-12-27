@@ -506,7 +506,7 @@ department of the employees who pass the salary test.
 
 The `:dept` and `:salary` blocks both cover the consecutive IDs `101`
 to `103`, and code `0` means `:engineering` in this block. The
-[fused count](https://github.com/day8/re-frame2-dataflow/blob/main/src/evacol/storage.cljs)
+[fused count](https://github.com/day8/evacol/blob/main/src/evacol/storage.cljs)
 of the first query checks both tests at each position and increments
 a counter.
 

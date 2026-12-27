@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 
 const root = new URL('../out/site/', import.meta.url)
-const base = new URL('https://day8.github.io/re-frame2-dataflow/')
+const base = new URL('https://day8.github.io/evacol/')
 const docs = await readdir(new URL('../docs/', import.meta.url))
 
 async function checkLesson(page) {
