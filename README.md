@@ -50,9 +50,6 @@ Three structures are listed, but `EV per A` does nearly all the work.
 `EA` matters only when a whole entity is read (`d/pull`) or removed,
 and declaring a reverse index yourself is unusual.
 
-The library is named after that workhorse: **Eva** for `EV per A`, and
-**Col** for its columns.
-
 ## Scope and limits
 
 EvaCol is an in-memory database for one ClojureScript program. It
