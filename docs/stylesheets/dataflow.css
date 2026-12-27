@@ -10,7 +10,15 @@
 [data-md-color-scheme="slate"] .md-logo img { color-scheme: dark; }
 
 .md-typeset img[src$=".svg"] { display: block; margin: 1.4em auto; height: auto; }
-.md-typeset .df-home { max-width: 35rem; margin: 0 auto; }
+
+/* No table of contents down the right of a wide screen: the sidebar on the left is the
+   navigation. The text would then run the full width, so every page keeps a readable column. */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary:not([hidden]) { display: none; }
+}
+@media (min-width: 48rem) {
+  .md-content article { max-width: 35rem; }
+}
 
 /* The same facts in three orders. Without :has() or in print, show all three. */
 #index-orders {
@@ -74,9 +82,6 @@
 #index-orders tr:has(strong) td:first-child { box-shadow: inset 3px 0 var(--df-accent); }
 
 /* The EAV lesson starts as a readable table and ordinary fenced examples. */
-@media (min-width: 48rem) {
-  .md-content article:has(#staff, #index-orders) { max-width: 35rem; margin-inline: auto; padding-inline: .65rem; }
-}
 #staff, .df-lab:has(textarea) {
   margin-block: 1.1rem;
   border: 1px solid var(--md-default-fg-color--lightest);
