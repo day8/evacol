@@ -4,7 +4,7 @@
             [comparison.verify :as verify :refer [check]]
             [comparison.workloads :as workloads]
             [datascript.core :as ds]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (defn person [id]
   {:db/id id :dept (if (= 1 (mod id 4)) "Eng" "Sales")
@@ -38,7 +38,7 @@
         expected (into #{} (map (juxt :db/id :dept :pay)) rows)
         after (ds/q eligible ref2)
         eid #(inc (mod (* % 521) n))]
-    (check "load Dataflow" expected (d/q full db))
+    (check "load EvaCol" expected (d/q full db))
     (check "load DataScript" expected (ds/q full ref))
     (check "materialise" (ds/q eligible ref) (d/view base-view :eligible))
     (check "after" after (d/q eligible db2))

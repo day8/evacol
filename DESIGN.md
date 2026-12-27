@@ -1,9 +1,9 @@
-# Dataflow engineering guide
+# EvaCol engineering guide
 
-The [public API](src/re_frame2/dataflow.cljs) has two Datalog query paths.
-Both use [`query/compile-query`](src/re_frame2/dataflow/query.cljs).
+The [public API](src/evacol/core.cljs) has two Datalog query paths.
+Both use [`query/compile-query`](src/evacol/query.cljs).
 A fresh `d/q` runs `query/batch`. Named views and managed subscriptions
-build a plan with [`flow/prepare`](src/re_frame2/dataflow/flow.cljs)
+build a plan with [`flow/prepare`](src/evacol/flow.cljs)
 and update it with `flow/advance`.
 
 ## Invariants
@@ -25,14 +25,14 @@ and update it with `flow/advance`.
 
 ## Follow one edit
 
-The [pipeline test](test/re_frame2/dataflow/flow_perf_test.cljs) lists IDs
+The [pipeline test](test/evacol/flow_perf_test.cljs) lists IDs
 and names of engineers with pay ≥ 100. Ada (ID 1) gets a raise from 120 to 121.
 
-1. `d/with` calls [`facts/transaction`](src/re_frame2/dataflow/facts.cljs).
+1. `d/with` calls [`facts/transaction`](src/evacol/facts.cljs).
    The change to `:pay` is `{[1 120] -1, [1 121] 1}`.
-2. `facts/publish` calls [`storage/apply-delta`](src/re_frame2/dataflow/storage.cljs).
+2. `facts/publish` calls [`storage/apply-delta`](src/evacol/storage.cljs).
    Copy the pay block's V buffer. Ada still has the same set of attributes,
-   so the [directory](src/re_frame2/dataflow/directory.cljs) stays shared.
+   so the [directory](src/evacol/directory.cljs) stays shared.
 3. `finish` updates join indexes and calls `step-plan` for each view.
    In `flow/advance`, both pay values pass. Once `prune` drops pay, the
    two changes cancel. The name lookup has no work.
@@ -49,7 +49,7 @@ Keep new left bindings even when the join has no matches yet.
 
 For positive joins, `advance-step` computes `(ΔL ⋈ R_new) + (L_old ⋈ ΔR)`
 to count simultaneous changes once. For negation, compare match existence
-before and after the whole edit. [`project/advance`](src/re_frame2/dataflow/project.cljs)
+before and after the whole edit. [`project/advance`](src/evacol/project.cljs)
 consolidates support changes before updating aggregates.
 
 ## Which work can disappear?
@@ -94,19 +94,19 @@ by department name because codes are local to each block.
 
 ## Ownership of live work
 
-* [`live.cljs`](src/re_frame2/dataflow/live.cljs) gives each managed reaction
+* [`live.cljs`](src/evacol/live.cljs) gives each managed reaction
   its own plan, bindings, support counts and result. Outside a managed
   reaction, `live/query` runs a fresh `d/q`.
-* [`shared.cljs`](src/re_frame2/dataflow/shared.cljs) reuses database indexes
+* [`shared.cljs`](src/evacol/shared.cljs) reuses database indexes
   first. Share temporary right-side indexes only for the same immutable
   source object, source name and ordered key positions. After successful
   evaluation, retain new references before releasing old ones. The last
   release removes the temporary index.
-* [`transition.cljs`](src/re_frame2/dataflow/transition.cljs) tracks changes
+* [`transition.cljs`](src/evacol/transition.cljs) tracks changes
   by snapshot identity. An active reader gets the full direct edit.
   Longer paths have a budget of eight batches and 256 signed row changes.
   If no handoff exists, rebuild from the requested snapshot.
 
-Check [branching histories](test/re_frame2/dataflow/properties_test.cljs)
-for snapshot correctness and [live readers](test/re_frame2/dataflow/live_test.cljs)
+Check [branching histories](test/evacol/properties_test.cljs)
+for snapshot correctness and [live readers](test/evacol/live_test.cljs)
 for skipped edits, failed updates and disposal.

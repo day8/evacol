@@ -3,8 +3,8 @@
             [example.team :as team]
             [re-frame.core :as rf]
             [re-frame.substrate.plain-atom :as plain]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.live :as live]))
+            [evacol.core :as d]
+            [evacol.live :as live]))
 
 (defn- exercise! [frame]
   (let [opts     {:frame frame}

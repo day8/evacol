@@ -1,8 +1,8 @@
-# re-frame2-dataflow
+# EvaCol
 
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
-**re-frame2-dataflow** is a ClojureScript library that provides an immutable,
+**EvaCol** is a ClojureScript library that provides an immutable,
 in-memory entity–attribute–value (EAV) database with incrementally maintained
 Datalog views.
 
@@ -20,15 +20,15 @@ Datalog views.
   update as the underlying facts change. Multiple re-frame2
   subscriptions can share a view until the last subscriber disappears.
 * **Small implementation and bundle.** Approximately 3,400 lines of
-  ClojureScript. Adding Dataflow to our sample application costs just
+  ClojureScript. Adding EvaCol to our sample application costs just
   21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
 
 ## Columnar indexes?
 
-Dataflow implements a variation on the traditional
+EvaCol implements a variation on the traditional
 [covering indexes](https://day8.github.io/re-frame2-dataflow/about-indexes/#covering-indexes)
 (EAV, AEV, AVE). Each of those is a sorted copy of every fact.
-Dataflow stores a fact once, in one workhorse index, and adds two
+EvaCol stores a fact once, in one workhorse index, and adds two
 helpers:
 
 * **[EV per A](https://day8.github.io/re-frame2-dataflow/storage/)**
@@ -50,9 +50,12 @@ Three structures are listed, but `EV per A` does nearly all the work.
 `EA` matters only when a whole entity is read (`d/pull`) or removed,
 and declaring a reverse index yourself is unusual.
 
+The library is named after that workhorse: **Eva** for `EV per A`, and
+**Col** for its columns.
+
 ## Scope and limits
 
-Dataflow is an in-memory database for one ClojureScript program. It
+EvaCol is an in-memory database for one ClojureScript program. It
 holds the current facts, answers Datalog queries over them and keeps
 the results of named queries current as the facts change. Everything
 else is left to the application. The limits are these.
@@ -80,7 +83,7 @@ else is left to the application. The limits are these.
   [What the query language omits](https://day8.github.io/re-frame2-dataflow/queries/#limits)
   is listed with its grammar.
 
-Like [DataScript](https://github.com/tonsky/datascript), Dataflow
+Like [DataScript](https://github.com/tonsky/datascript), EvaCol
 treats the database as an immutable value. The test suite
 [cross-checks](https://day8.github.io/re-frame2-dataflow/testing/#datascript-cross-checks)
 a fixed set of query shapes against DataScript, and
@@ -89,19 +92,18 @@ lists what has no equivalent here.
 
 ## re-frame2 is optional
 
-Don't let the name fool you: **Dataflow doesn't depend on re-frame2.**
-It is a database you can use on its own.
+**EvaCol doesn't depend on re-frame2.** It is a database you can use
+on its own.
 
 With the optional
 [adapter](https://day8.github.io/re-frame2-dataflow/re-frame2/#adapter),
 a Datalog query becomes a re-frame2 subscription that stays current as
-the facts change. If re-frame2 ever offers that directly, I'll probably
-rename Dataflow first.
+the facts change.
 
 ## Acknowledgments
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
-[DataScript](https://github.com/tonsky/datascript). Without it, Dataflow
+[DataScript](https://github.com/tonsky/datascript). Without it, EvaCol
 wouldn't exist.
 
 By way of reciprocity, I hope that one day some of the techniques here

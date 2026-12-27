@@ -1,7 +1,7 @@
 (ns playground.columns
   "A live inspection of the same six people as the salary demonstration."
   (:require [clojure.string :as str]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (def offices ["Sydney" "Sydney" "Perth" "Singapore" "Sydney" "Perth"])
 (def by-office '[:find ?city (count ?e) :where [?e :office ?city]])

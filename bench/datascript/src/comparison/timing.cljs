@@ -1,7 +1,7 @@
 (ns comparison.timing
   (:require [comparison.verify :as verify]
             [datascript.core :as ds]
-            [re-frame2.dataflow :as d]))
+            [evacol.core :as d]))
 
 (defn- trial [f batch]
   (let [start (js/performance.now)
@@ -13,7 +13,7 @@
     (/ elapsed batch)))
 
 ;; Batch short calls to reduce timer rounding. A pair gives the number of
-;; calls for [Dataflow DataScript]. Each sample reports ms per call.
+;; calls for [EvaCol DataScript]. Each sample reports ms per call.
 (defn samples [pass label batch f g warm samples]
   ;; A nil pass runs all the fixture checks without collecting timings.
   (let [[fb gb] (if (vector? batch) batch [batch batch])

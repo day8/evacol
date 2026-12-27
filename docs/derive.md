@@ -31,7 +31,7 @@ For example, the query below divides each annual salary by twelve, and
 `d/derive` stores the result as `:monthly`.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name   {:type :string}

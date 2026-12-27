@@ -1,6 +1,6 @@
 (ns compact
   "Measure a fully usable snapshot, with the directory and columns retained."
-  (:require [re-frame2.dataflow :as d]))
+  (:require [evacol.core :as d]))
 
 (def fields (mapv #(keyword (str "field" %)) (range 10)))
 (def schema (zipmap fields (repeat {:type :int})))

@@ -1,6 +1,6 @@
-# Datalog queries: the clauses, inputs and limits Dataflow supports
+# Datalog queries: the clauses, inputs and limits EvaCol supports
 
-A Dataflow **query** is a vector of plain data with up to four
+An EvaCol **query** is a vector of plain data with up to four
 sections. `:find` names what to return, `:where` lists the clauses
 that must hold, `:in` names the inputs and `:with` changes how
 aggregates count. A **clause** is one entry of `:where`. There are
@@ -23,7 +23,7 @@ is a [reference](eav.md#references) to the person an employee reports
 to. Bob reports to Maya, and Nora reports to Bob.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name    {:type :string}

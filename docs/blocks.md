@@ -52,7 +52,7 @@ examples. Each populated table has three rows, which fit in one block.
 A table with no facts has no blocks.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def staff
   (-> (d/empty-db {:name    {:type :string}

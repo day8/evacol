@@ -1,6 +1,6 @@
 (ns indexes
   "Measure one optional reverse index at a time on an immutable snapshot."
-  (:require [re-frame2.dataflow :as d]))
+  (:require [evacol.core :as d]))
 
 (defn- check [label expected actual]
   (when-not (= expected actual)

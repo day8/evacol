@@ -13,7 +13,7 @@ every transaction that edits the attribute.
 ## The same facts, keyed by value { #reverse-index }
 
 An attribute's [EV table](storage.md#ev-table) is ordered by entity
-ID. Given an ID, Dataflow finds it in the E column and reads the value
+ID. Given an ID, EvaCol finds it in the E column and reads the value
 beside it. Given a value, the table offers nowhere to start, and every
 value has to be tested. A reverse index holds the attribute's facts
 grouped the other way. Each distinct value is a key, and beside it is
@@ -55,7 +55,7 @@ The two databases below hold the same three employees. `plain` has no
 reverse index. `indexed` has one on `:dept` and one on `:salary`.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def employees
   [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
@@ -84,7 +84,7 @@ Its `:indexed?` entry says whether that attribute has a reverse index.
 ### References and unique attributes are always indexed { #references-and-unique-attributes-are-always-indexed }
 
 Every attribute of type `:ref` and every attribute declared
-`:unique? true` has a reverse index. Dataflow needs these lookups for
+`:unique? true` has a reverse index. EvaCol needs these lookups for
 its own work. Each fact added to a
 [unique attribute](values.md#uniqueness) is checked by asking which
 entities have its value.

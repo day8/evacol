@@ -4,11 +4,11 @@ The library has three public namespaces.
 
 | Namespace | Alias on this site | Holds |
 | --- | --- | --- |
-| `re-frame2.dataflow` | `d` | The database: facts, queries, views, saving. |
-| `re-frame2.dataflow.live` | `live` | The optional connection to re-frame2 subscriptions. |
-| `re-frame2.dataflow.simd` | `simd` | The switch for the WebAssembly scan module. |
+| `evacol.core` | `d` | The database: facts, queries, views, saving. |
+| `evacol.live` | `live` | The optional connection to re-frame2 subscriptions. |
+| `evacol.simd` | `simd` | The switch for the WebAssembly scan module. |
 
-Every other namespace under `re-frame2.dataflow` is internal and can
+Every other namespace under `evacol` is internal and can
 change without notice.
 
 An entry gives a function's arguments, its return value and the
@@ -241,7 +241,7 @@ compared.
 
 | Key | Value |
 | --- | --- |
-| `:format` | `:re-frame2.dataflow/v1` |
+| `:format` | `:evacol/v1` |
 | `:schema` | The schema, without derived attributes. |
 | `:facts` | A map from attribute to a set of `[entity value]` pairs. |
 | `:definitions` | A vector with one entry per view, in the order the views were registered: `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
@@ -290,7 +290,7 @@ The two measuring functions are explained in
 [Blocks](blocks.md#measuring), and `d/string-block` under
 [string columns](blocks.md#string-columns) on the same page.
 
-## `re-frame2.dataflow.live` { #live }
+## `evacol.live` { #live }
 
 ### `(live/adapter base)` { #live-adapter }
 
@@ -323,7 +323,7 @@ evaluation and after disposal. No facts, arguments or result rows are included.
 All three are explained in
 [Live queries in re-frame2](re-frame2.md#live-query).
 
-## `re-frame2.dataflow.simd` { #simd }
+## `evacol.simd` { #simd }
 
 ### `(simd/enable!)` { #simd-enable }
 

@@ -17,7 +17,7 @@ and asks for the entity. Both match the same fact,
 keeps decide which of those lookups are quick.
 
 Most EAV databases keep several **covering indexes**, each holding
-all the facts in a different sorted order. Dataflow keeps **one EV
+all the facts in a different sorted order. EvaCol keeps **one EV
 table per attribute** and makes it cheap to scan, with two smaller
 structures for the lookups a scan serves badly.
 
@@ -85,7 +85,7 @@ the parts that the lookup supplies.
   <label><input type="radio" name="order" value="ave"> AVE, for who earns $95,000</label>
 </fieldset>
 
-<div class="df-eav" markdown="1">
+<div class="ec-eav" markdown="1">
 
 **EAV** keeps each entity's facts together. Bob's facts are the run that begins at ID `102` and ends where the ID changes.
 
@@ -100,7 +100,7 @@ the parts that the lookup supplies.
 
 </div>
 
-<div class="df-aev" markdown="1">
+<div class="ec-aev" markdown="1">
 
 **AEV** keeps each attribute's facts together, in entity order. The salaries are the run that begins at `:salary` and ends where the attribute changes.
 
@@ -115,7 +115,7 @@ the parts that the lookup supplies.
 
 </div>
 
-<div class="df-ave" markdown="1">
+<div class="ec-ave" markdown="1">
 
 **AVE** orders each attribute's facts by value. A search for `:salary` and `95000` together arrives at ID `102`.
 
@@ -183,26 +183,26 @@ gives his new salary a new transaction ID. His name keeps its original
 one. That shows which current facts came from the same update.
 DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
 
-Dataflow stores the current facts in each database value. The EV tables
+EvaCol stores the current facts in each database value. The EV tables
 carry no transaction IDs. The [report](values.md#transaction-report)
 from `d/with` lists what a transaction changed, and keeping the
 earlier database value is how an edit is undone.
 
 </details>
 
-## Dataflow stores each fact once and scans a column { #dataflows-indexes }
+## EvaCol stores each fact once and scans a column { #evacol-indexes }
 
-Dataflow makes a different trade. It stores each fact once, in a
+EvaCol makes a different trade. It stores each fact once, in a
 layout that is compact and quick to read in bulk. A lookup that
 follows the layout's order is a direct read. A lookup that goes
 against it becomes a scan of one column. Two smaller structures
 handle the cases where a scan is the wrong tool.
 
-A pattern in a Dataflow query always names its attribute, so every
+A pattern in an EvaCol query always names its attribute, so every
 lookup begins by choosing a table. The table below sets the two
 designs side by side.
 
-| The lookup supplies | With covering indexes | In Dataflow |
+| The lookup supplies | With covering indexes | In EvaCol |
 | --- | --- | --- |
 | Entity and attribute | Search EAV | Find the ID in the attribute's EV table |
 | Attribute | Read a run of AEV | Read the attribute's EV table |
@@ -221,10 +221,10 @@ The same position in both columns describes one fact. Choosing the
 table by attribute and reading it in ID order is what AEV offers.
 There is no second copy sorted by value.
 
-To go from a value to an entity, Dataflow scans the V column and reads
+To go from a value to an entity, EvaCol scans the V column and reads
 the ID at each matching position. A scan looks at every value of the
 attribute, so its cost grows with the table, where the cost of a
-sorted search hardly grows at all. Dataflow accepts that because
+sorted search hardly grows at all. EvaCol accepts that because
 [a scan of a typed column is cheap](execution.md#vectorised-scans).
 
 For example, the `:salary` table of the six facts holds the IDs
@@ -262,14 +262,14 @@ For example, a reverse index on `:salary` maps `95000` to `#{102}`.
 
 An edit has to update every structure that contains the changed fact.
 With covering indexes, that is every order the fact appears in. In
-Dataflow it is one block of one EV table, plus the reverse index if
+EvaCol it is one block of one EV table, plus the reverse index if
 the attribute has one. The entity directory changes only when an
 entity gains or loses an attribute.
 
 For example, suppose Bob gets a raise to $105,000, the same as Nora.
 A database with all three covering orders removes
 `[102 :salary 95000]` from EAV, AEV and AVE and inserts
-`[102 :salary 105000]` at its sorted position in each. Dataflow does
+`[102 :salary 105000]` at its sorted position in each. EvaCol does
 the following.
 
 | Structure | Work for this edit |

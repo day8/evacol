@@ -1,6 +1,6 @@
 # Database values: schema, transactions and saving
 
-A Dataflow **database** is an immutable value. No function changes one
+An EvaCol **database** is an immutable value. No function changes one
 in place. A **transaction** takes a database and a batch of edits and
 returns a new database, and the database it was given stays valid and
 unchanged.
@@ -52,7 +52,7 @@ staff table. Two transactions are then applied to it separately. One
 gives Bob a raise and the other moves him to Sales.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def db
   (-> (d/empty-db {:name   {:type :string}
@@ -176,7 +176,7 @@ identifies the fault, which `ex-data` returns.
 
 An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
 range of an unsigned 32-bit integer. The caller chooses every ID.
-Dataflow allocates none, and a transaction has no temporary IDs and no
+EvaCol allocates none, and a transaction has no temporary IDs and no
 way to name an entity by one of its values.
 
 An entity is not declared or created. It exists while at least one
@@ -184,7 +184,7 @@ fact has its ID in the entity position, and it stops existing when the
 last such fact is removed. `d/pull` returns `nil` for an ID with no
 such fact.
 
-A `:ref` value is an entity ID with the same range. Dataflow does not
+A `:ref` value is an entity ID with the same range. EvaCol does not
 require the entity it names to have any facts.
 
 For example, the first call below uses an ID outside the range, and
@@ -608,7 +608,7 @@ A snapshot is a map with four keys.
 
 | Key | Content |
 | --- | --- |
-| `:format` | The keyword `:re-frame2.dataflow/v1`. |
+| `:format` | The keyword `:evacol/v1`. |
 | `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
 | `:facts` | A map from each attribute in `:schema` to the set of its `[entity value]` pairs. An attribute with no facts has an empty set. |
 | `:definitions` | A vector with one entry for each view, in the order the views were registered. An entry is `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. |
@@ -624,7 +624,7 @@ no views.
 ```clojure
 (d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
                        [{:db/id 102 :salary 95000}]))
-;; => {:format :re-frame2.dataflow/v1 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
+;; => {:format :evacol/v1 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
 ```
 
 The next snapshot is of the database from the transaction report,

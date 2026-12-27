@@ -12,5 +12,5 @@ if (!html.includes('<script>') || !html.includes('<style>')) {
 }
 const dir = new URL('../out/', import.meta.url)
 await mkdir(dir, { recursive: true })
-await writeFile(new URL('re-frame2-dataflow.html', dir), html)
-console.log('Offline playground written to out/re-frame2-dataflow.html')
+await writeFile(new URL('evacol.html', dir), html)
+console.log('Offline playground written to out/evacol.html')

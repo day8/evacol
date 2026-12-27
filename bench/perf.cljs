@@ -1,7 +1,7 @@
 (ns perf
   "Small, repeatable Chromium workloads. Keep construction and checks out of timed regions."
-  (:require [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.simd :as simd]))
+  (:require [evacol.core :as d]
+            [evacol.simd :as simd]))
 
 (def n 16384)
 (def edits 128)

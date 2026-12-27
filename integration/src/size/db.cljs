@@ -1,5 +1,5 @@
 (ns size.db
-  (:require [re-frame2.dataflow :as d]))
+  (:require [evacol.core :as d]))
 
 (def query
   '[:find ?e ?name

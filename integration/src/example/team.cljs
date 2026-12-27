@@ -1,8 +1,8 @@
 (ns example.team
   "These registrations work with a UI adapter or the headless smoke test."
   (:require [re-frame.core :as rf]
-            [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.live :as live]))
+            [evacol.core :as d]
+            [evacol.live :as live]))
 
 (def seniors
   '[:find ?e ?name

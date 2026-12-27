@@ -10,7 +10,7 @@
 <span id="how-the-directory-stores-fields"></span>
 <span id="searching-by-prefix"></span>
 
-Dataflow stores each [fact](eav.md#eav) once, in a table chosen by the
+EvaCol stores each [fact](eav.md#eav) once, in a table chosen by the
 fact's attribute. **EV per A** is the name of this layout. Every
 attribute (A) has one table of two columns, entity IDs (E) and values
 (V). The same position in both columns describes one fact, and the
@@ -133,7 +133,7 @@ The database below holds the three employees. Its schema also declares
 [many values](eav.md#many-values) and has no facts yet.
 
 ```clojure
-(require '[re-frame2.dataflow :as d])
+(require '[evacol.core :as d])
 
 (def staff
   (-> (d/empty-db {:name    {:type :string}

@@ -13,7 +13,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     page.setDefaultTimeout(5000)
-    const path = width === 390 ? '../out/re-frame2-dataflow.html' : '../demo/public/index.html'
+    const path = width === 390 ? '../out/evacol.html' : '../demo/public/index.html'
     if (width === 390) {
       page.on('request', request => {
         if (request.resourceType() !== 'document') errors.push('External resource ' + request.url())
@@ -132,7 +132,7 @@ try {
   const { rows } = JSON.parse(await report.locator('#dataset').textContent())
   await report.selectOption('#suite', 'all')
   assert.equal(await report.locator('tbody tr').count(), rows.length)
-  for (const win of ['df', 'ds']) {
+  for (const win of ['ec', 'ds']) {
     await report.selectOption('#order', win)
     assert.equal(await report.locator('tbody tr').count(), rows.filter(r => r.win === win).length)
   }
