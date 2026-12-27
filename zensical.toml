@@ -4,28 +4,31 @@ site_description = "An immutable, columnar EAV database for ClojureScript, with 
 site_url = "https://day8.github.io/re-frame2-dataflow/"
 repo_url = "https://github.com/day8/re-frame2-dataflow"
 repo_name = "day8/re-frame2-dataflow"
+edit_uri = "edit/main/docs/"
 site_dir = "out/site"
 extra_css = ["stylesheets/dataflow.css"]
 nav = [
   { "Home" = "index.md" },
   { "Install and run" = "start.md" },
-  { "The database" = [
-    { "EAV and Datalog" = "eav.md" },
+  { "EAV and Datalog" = [
+    { "Introduction" = "eav.md" },
     { "Database values" = "values.md" },
     { "Pull" = "pull.md" },
     { "Datalog queries" = "queries.md" },
     { "Aggregates" = "aggregates.md" },
   ] },
-  { "Storage and query execution" = [
-    { "Indexes in an EAV database" = "about-indexes.md" },
+  { "Storage" = [
+    { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
     { "Blocks" = "blocks.md" },
     { "The entity directory" = "ea.md" },
     { "Reverse indexes" = "indexes.md" },
-    { "How a query runs" = "execution.md" },
-    { "WebAssembly SIMD" = "simd.md" },
     { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
     { "How novel is EV per A?" = "novel.md" },
+  ] },
+  { "Query execution" = [
+    { "How a query runs" = "execution.md" },
+    { "WebAssembly SIMD" = "simd.md" },
   ] },
   { "Views" = [
     { "Materialised views" = "views.md" },
@@ -50,28 +53,43 @@ nav = [
   ] },
 ]
 
+[project.extra]
+generator = false
+
 [project.theme]
 variant = "modern"
 language = "en"
 logo = "assets/ev.svg"
 favicon = "assets/ev.svg"
-font = false
 features = [
-  "content.code.copy", "navigation.path",
-  "navigation.sections", "navigation.top", "search.highlight",
+  "content.action.copy", "content.action.edit",
+  "content.code.annotate", "content.code.copy", "content.code.select",
+  "content.footnote.tooltips", "content.tabs.link", "content.tooltips",
+  "navigation.indexes", "navigation.path",
+  "navigation.top",
+  "search.highlight",
 ]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
-toggle.icon = "lucide/moon"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-toggle.icon = "lucide/sun"
-toggle.name = "Switch to light mode"
+primary = "indigo"
+accent = "orange"
+toggle.icon = "lucide/moon-star"
+toggle.name = "Switch to system preference"
 
 [project.markdown_extensions]
 attr_list = {}

@@ -1,66 +1,28 @@
-:root {
-  --md-text-font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --md-code-font: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-}
-[data-md-color-scheme="default"] {
-  --md-default-fg-color: #1f3349;
-  --md-default-fg-color--light: #455c71;
-  --md-typeset-a-color: #194fc2;
-  --md-accent-fg-color: #006954;
-  --md-code-bg-color: #f3f6fa;
-  --df-ink: #10263c;
-  --df-active: #e4f6f1;
-}
-[data-md-color-scheme="slate"][data-md-color-primary] {
-  --md-default-fg-color: #d4e0eb;
-  --md-default-fg-color--light: #afc1d6;
-  --md-typeset-a-color: #a2c3ff;
-  --md-accent-fg-color: #6ce8c2;
-  --df-ink: #f2f6ff;
-  --df-active: #123d3a;
+/* The theme is Zensical's own. These rules style only this site's widgets and figures. */
+.md-typeset {
+  --df-ink: var(--md-default-fg-color);
+  --df-accent: var(--md-typeset-a-color);
+  --df-active: color-mix(in srgb, var(--md-typeset-a-color) 10%, transparent);
 }
 
-/* Keep the short masthead dark in both reading modes. */
-.md-header { background: #10253e; color: #f7faff; }
-.md-header .md-logo img { width: 1.6rem; height: 1.6rem; color-scheme: dark; }
-.md-header__title { letter-spacing: -.035em; }
-.md-header .md-search__button { background: #243c55; color: #fff; }
-.md-header .md-search__button::before { background: #fff; }
-.md-header .md-search__button::after { background: #122a44; color: #e6f1ff; }
-.md-header .md-source, .md-header__button { color: #f7faff; }
-.md-nav--primary .md-nav__link.md-nav__link--active {
-  background-color: var(--df-active);
-  color: var(--md-accent-fg-color);
-  font-weight: 600;
-}
-.md-nav--secondary .md-nav__title { font-size: .61rem; letter-spacing: .1em; text-transform: uppercase; }
-@media screen and (min-width: 76.25em) {
-  .md-nav--primary .md-nav__list { row-gap: 0; }
-  .md-nav--primary .md-nav__link { padding-block: .15rem; }
-  .md-nav--primary .md-nav__item--section { margin-top: .2rem; }
-}
+/* The logo has a dark variant. Make it follow the site's setting, not the system's. */
+[data-md-color-scheme="default"] .md-logo img { color-scheme: light; }
+[data-md-color-scheme="slate"] .md-logo img { color-scheme: dark; }
 
-/* Use local fonts throughout, including in the code examples. */
-.md-content .md-typeset { font-size: .82rem; line-height: 1.68; }
-.md-typeset :is(h1, h2, h3, h4) { color: var(--df-ink); line-height: 1.2; text-wrap: balance; }
-.md-typeset h1, .md-typeset h2 {
-  font-family: ui-serif, Georgia, "Times New Roman", serif;
-  font-weight: 400;
-  letter-spacing: -.035em;
-}
-.md-typeset h1 { font-size: clamp(1.6rem, 3.1vw, 2rem); margin-bottom: .7em; }
-.md-typeset h2 { font-size: 1.48rem; margin-top: 1.6em; }
-.md-typeset :is(h3, h4) { letter-spacing: -.02em; }
-.md-content .md-typeset a {
-  color: var(--md-typeset-a-color);
-  text-underline-offset: .18em;
-  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-}
-.md-content .md-typeset a:hover { color: var(--md-accent-fg-color); text-decoration-color: currentColor; }
 .md-typeset img[src$=".svg"] { display: block; margin: 1.4em auto; height: auto; }
-.md-typeset p, .md-typeset li { text-wrap: pretty; }
-.md-typeset .df-home { max-width: 38rem; margin: 0 auto; }
-.md-typeset .df-home h1 { font-family: var(--md-text-font); font-weight: 700; letter-spacing: -.045em; }
+
+/* No table of contents down the right of a wide screen: the sidebar on the left is the
+   navigation. The text would then run the full width, so every page keeps a readable column. */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary:not([hidden]) { display: none; }
+}
+@media (min-width: 48rem) {
+  .md-content article { max-width: 35rem; }
+}
+
+/* No footer. The generator notice and the previous and next links are switched off in
+   zensical.toml, and this hides the empty bar that is left. */
+.md-footer { display: none; }
 
 /* The same facts in three orders. Without :has() or in print, show all three. */
 #index-orders {
@@ -91,22 +53,22 @@
       background: var(--md-default-bg-color);
       border: 1px solid var(--md-default-fg-color--lightest);
       border-radius: .35rem;
-      font-size: .73rem;
+      font-size: .67rem;
       cursor: pointer;
     }
     #index-orders label:has(:checked) { background: var(--df-active); }
     #index-orders label:has(:checked), #index-orders label:hover {
-      color: var(--md-accent-fg-color);
+      color: var(--df-accent);
       border-color: currentColor;
     }
-    #index-orders input { margin: 0; accent-color: var(--md-accent-fg-color); }
-    #index-orders label:has(:focus-visible) { outline: 2px solid var(--md-accent-fg-color); }
+    #index-orders input { margin: 0; accent-color: var(--df-accent); }
+    #index-orders label:has(:focus-visible) { outline: 2px solid var(--df-accent); }
     #index-orders:has([value=eav]:checked) > :is(.df-aev, .df-ave),
     #index-orders:has([value=aev]:checked) > :is(.df-eav, .df-ave),
     #index-orders:has([value=ave]:checked) > :is(.df-eav, .df-aev) { display: none; }
   }
 }
-#index-orders p { margin: .65rem .8rem; font-size: .77rem; }
+#index-orders p { margin: .65rem .8rem; font-size: .7rem; }
 #index-orders .md-typeset__scrollwrap { margin: 0; }
 #index-orders .md-typeset__table { display: block; margin: 0; padding: 0; }
 #index-orders table {
@@ -115,18 +77,15 @@
   width: 100%;
   margin: 0;
   border: 0;
-  font-size: .72rem;
+  font-size: .66rem;
 }
 #index-orders :is(th, td) { min-width: 0; padding: .4rem clamp(.38rem, 2.5vw, .8rem); }
 #index-orders td { font-family: var(--md-code-font); }
 #index-orders tr:has(strong) { background: var(--df-active); }
-#index-orders td strong { color: var(--md-accent-fg-color); }
-#index-orders tr:has(strong) td:first-child { box-shadow: inset 3px 0 var(--md-accent-fg-color); }
+#index-orders td strong { color: var(--df-accent); }
+#index-orders tr:has(strong) td:first-child { box-shadow: inset 3px 0 var(--df-accent); }
 
 /* The EAV lesson starts as a readable table and ordinary fenced examples. */
-@media (min-width: 48rem) {
-  .md-content article:has(#staff, #index-orders) { max-width: 38rem; margin-inline: auto; padding-inline: .65rem; }
-}
 #staff, .df-lab:has(textarea) {
   margin-block: 1.1rem;
   border: 1px solid var(--md-default-fg-color--lightest);
@@ -142,11 +101,11 @@
   margin: 0;
   border: 0;
   border-spacing: 0;
-  font-size: .75rem;
+  font-size: .69rem;
 }
 #staff :is(td, th) { min-width: 0; padding: .52rem .65rem; vertical-align: middle; }
 #staff td:has(button) { padding: 0; }
-#staff td:first-child { font: .72rem var(--md-code-font); }
+#staff td:first-child { font: .66rem var(--md-code-font); }
 #staff button {
   width: 100%;
   padding: .52rem .65rem;
@@ -161,13 +120,13 @@
 #staff:has(td:nth-child(2) [aria-pressed="true"]) th:nth-child(2),
 #staff:has(td:nth-child(3) [aria-pressed="true"]) th:nth-child(3),
 #staff:has(td:nth-child(4) [aria-pressed="true"]) th:nth-child(4) {
-  color: var(--md-accent-fg-color);
+  color: var(--df-accent);
   background: var(--df-active);
   font-weight: bold;
 }
-#staff [aria-pressed="true"] {
+#staff button[aria-pressed="true"] {
   color: var(--md-default-bg-color);
-  background: var(--md-accent-fg-color);
+  background: var(--df-accent);
   font-weight: bold;
 }
 .df-fact {
@@ -178,22 +137,22 @@
   align-items: baseline;
 }
 .df-fact div + div { border-inline-start: 1px solid var(--md-default-fg-color--lightest); }
-.df-fact span { display: block; color: var(--md-default-fg-color--light); font-size: .66rem; }
-.df-fact code { font-size: .8rem; font-weight: 600; }
+.df-fact span { display: block; color: var(--md-default-fg-color--light); font-size: .6rem; }
+.df-fact code { font-size: .73rem; font-weight: 600; }
 .df-query-bar, .df-answer {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: .4rem;
   padding: .5rem .75rem;
-  font-size: .73rem;
+  font-size: .67rem;
 }
 .df-query-bar { justify-content: space-between; align-items: center; font-weight: 600; color: var(--df-ink); }
 .df-query-bar div { display: flex; gap: .25rem; }
 .df-query-bar button {
   font: inherit;
-  font-size: .67rem;
-  color: var(--md-accent-fg-color);
+  font-size: .61rem;
+  color: var(--df-accent);
   background: var(--df-active);
   padding: .26rem .5rem;
   border-radius: .28rem;
@@ -211,14 +170,14 @@
   border: 0;
   background: var(--md-default-bg-color);
   color: var(--df-ink);
-  font: .75rem/1.55 var(--md-code-font);
+  font: .69rem/1.55 var(--md-code-font);
   resize: vertical;
 }
 .df-lab textarea:focus, #staff button:focus-visible, .df-query-bar button:focus-visible {
   outline: 2px solid var(--md-typeset-a-color);
   outline-offset: -2px;
 }
-.df-answer { color: var(--md-accent-fg-color); background: var(--df-active); }
+.df-answer { color: var(--df-accent); background: var(--df-active); }
 .df-answer samp { font-family: var(--md-code-font); color: var(--df-ink); overflow-wrap: anywhere; }
 .df-lab textarea[aria-invalid] + .df-answer { color: var(--df-ink); background: var(--md-default-bg-color); }
 .md-typeset .df-lab details {
@@ -226,7 +185,7 @@
   padding: 0 .75rem;
   border: 0;
   border-radius: 0;
-  font-size: .7rem;
+  font-size: .64rem;
   box-shadow: none;
   background: var(--md-code-bg-color);
 }
@@ -244,7 +203,7 @@
   display: table;
   width: 100%;
   margin: .25rem 0;
-  font: .67rem/1.6 var(--md-code-font);
+  font: .61rem/1.6 var(--md-code-font);
   border-radius: .2rem;
 }
 .md-typeset .df-lab table:not([class]) :is(th, td) { padding: .18rem .45rem; min-width: 0; text-align: left; }
@@ -252,12 +211,12 @@
 .df-answer span { width: 100%; color: var(--df-ink); }
 .df-answer span:empty { display: none; }
 @media (max-width: 30rem) {
-  #staff :is(button, td, th) { padding-inline: .28rem; font-size: .65rem; }
-  #staff td:first-child, .df-fact span { font-size: .62rem; }
+  #staff :is(button, td, th) { padding-inline: .28rem; font-size: .6rem; }
+  #staff td:first-child, .df-fact span { font-size: .6rem; }
   .df-fact { padding-inline: .2rem; }
-  .df-fact code { font-size: .67rem; }
+  .df-fact code { font-size: .61rem; }
   .df-query-bar, .df-answer { padding-inline: .5rem; }
-  .df-lab textarea { padding-inline: .5rem; font-size: .71rem; }
+  .df-lab textarea { padding-inline: .5rem; font-size: .65rem; }
   .df-query-bar button { min-height: 2rem; }
   .df-lab ol { margin-left: 0; }
   .md-typeset .df-lab table:not([class]) :is(th, td) { padding-inline: .2rem; }
