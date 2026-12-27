@@ -63,6 +63,7 @@ consolidates support changes before updating aggregates.
 | A count tests only field presence | Use a single-valued column's row count or sum field-set populations | Scan when field sets are too numerous |
 | Only children of selected parents are counted | Sum reverse bucket sizes for a single-valued reference | Multiple parents can count a child twice |
 | Blocks cover the same consecutive IDs | Combine an integer scan with a code test or grouping | On any mismatch, discard partial counts and match by ID |
+| A fresh join step reads a stored attribute, and its access path says which positions are known | Read the unknown position and add it to the binding, with no key, candidate row or unification | A view clause, a negation or one variable in both positions unifies row by row. So does every step of a maintained view |
 | A replacement preserves entity positions | Share the E buffer | Equal row counts alone do not guarantee alignment |
 
 ### Returning several fields

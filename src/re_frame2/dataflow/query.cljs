@@ -312,22 +312,78 @@
                 (when (some? v) (if (= '_ value) b (assoc b value v))))))
           bindings)))
 
+(defn- table-join
+  "A transducer that extends bindings through a stored attribute. The
+   access path says which positions are known, so a match adds only the
+   unknown ones. That needs no key, no candidate row and no unification
+   of every term, which extend-row pays for each binding. Nil when the
+   step has to unify: a :literal seed, or one variable in both positions."
+  [table {:keys [access terms scan-filter]} many? index]
+  (let [[entity value] terms
+        e-var? (variable? entity)
+        v-var? (variable? value)
+        e-of (fn [b] (if e-var? (get b entity) entity))
+        v-of (fn [b] (if v-var? (get b value) value))
+        ;; Rows are [e v] and the value is known. A wildcard binds nothing.
+        with-entity (fn [b rows]
+                      (if e-var?
+                        (map (fn [row] (assoc b entity (nth row 0))) rows)
+                        (map (fn [_] b) rows)))]
+    (case access
+      :exact (if many?
+               (filter (fn [b]
+                         (let [e (e-of b)]
+                           (and (number? e) (contains? (storage/lookup table e) (v-of b))))))
+               (let [read (storage/column-reader table)]
+                 (filter (fn [b]
+                           (let [e (e-of b)
+                                 v (when (number? e) (read e))]
+                             ;; False is a stored value. Nil means no fact.
+                             (and (some? v) (= v (v-of b))))))))
+      :entity (mapcat (fn [b]
+                        (let [e (e-of b)]
+                          (when (number? e)
+                            (let [vs (storage/lookup table e)]
+                              (if v-var?
+                                (map (fn [v] (assoc b value v)) vs)
+                                (map (fn [_] b) vs)))))))
+      :reverse (mapcat (fn [b] (with-entity b (storage/seek-rows table (v-of b)))))
+      :arranged (mapcat (fn [b] (with-entity b (get index [(v-of b)]))))
+      :scan (when-not (and e-var? (= entity value))
+              (mapcat (fn [b]
+                        (map (fn [row]
+                               (cond-> b
+                                 e-var? (assoc entity (nth row 0))
+                                 v-var? (assoc value (nth row 1))))
+                             (if scan-filter
+                               (storage/scan table (first scan-filter) (second scan-filter))
+                               (storage/entries table))))))
+      nil)))
+
 (defn- run-tail [db seed-rows steps projection]
   (let [prepared (volatile! (assoc db :arrangements {}))
-        results (reduce (fn [bs {:keys [kind run access source terms negative?] :as step}]
-                          (cond
-                            (= kind :expression) (keep run bs)
-                            (and (= access :entity) (not (get-in db [:schema source :many?])))
-                            (entity-join (get-in db [:tables source]) terms negative? bs)
-                            (= access :arranged)
-                            (when-let [rows (seq bs)]
-                              ;; One incoming key needs just a single scan.
-                              (if (and (get-in db [:tables source]) (nil? (next rows)))
-                                (extend-row db (assoc step :access :literal) (first rows))
-                                (let [indexed (vswap! prepared arrange [step])]
-                                  (mapcat #(extend-row indexed step %) rows))))
-                            :else (mapcat #(extend-row db step %) bs)))
-                        seed-rows steps)]
+        results
+        (reduce
+         (fn [bs {:keys [kind run access source terms cols negative?] :as step}]
+           (let [table (get-in db [:tables source])
+                 many? (get-in db [:schema source :many?])
+                 ;; An eduction keeps no collection between two steps.
+                 join (fn [index rows]
+                        (when (and table (not negative?))
+                          (some-> (table-join table step many? index) (eduction rows))))]
+             (cond
+               (= kind :expression) (keep run bs)
+               (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
+               (= access :arranged)
+               (when-let [rows (seq bs)]
+                 ;; One incoming key needs just a single scan.
+                 (if (and table (nil? (next rows)))
+                   (extend-row db (assoc step :access :literal) (first rows))
+                   (let [indexed (vswap! prepared arrange [step])]
+                     (or (join (get-in indexed [:arrangements source cols]) rows)
+                         (mapcat #(extend-row indexed step %) rows)))))
+               :else (or (join nil bs) (mapcat #(extend-row db step %) bs)))))
+         seed-rows steps)]
     (project/batch projection results)))
 
 (defn- grouped-scan [db seed entity tail terms]
