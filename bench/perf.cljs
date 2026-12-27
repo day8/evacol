@@ -16,8 +16,31 @@
   (when-not (= expected actual)
     (throw (ex-info "Fixture mismatch" {:expected expected :actual actual}))))
 
-(defn- measure [batch f verify!]
-  (let [run (fn []
+(def ^:private sample-ms
+  "The least a sample may last. Chromium's timer steps in tenths of a
+   millisecond, so a shorter sample is a handful of steps."
+  4)
+
+(defn- calls-per-sample
+  "Doubles `batch` until that many calls of `f` last `sample-ms`."
+  [batch f]
+  (let [elapsed (fn [batch]
+                  (let [start (js/performance.now)]
+                    (dotimes [_ batch] (f))
+                    (- (js/performance.now) start)))]
+    ;; The first calls run cold. The quicker of two attempts decides.
+    (elapsed batch)
+    (loop [batch batch]
+      (if (or (>= (min (elapsed batch) (elapsed batch)) sample-ms) (>= batch 65536))
+        batch
+        (recur (* 2 batch))))))
+
+(defn- measure
+  "Times `f`, calling it at least `batch` times a sample. Returns the
+   median time of one call, in milliseconds, and the calls per sample."
+  [batch f verify!]
+  (let [batch (calls-per-sample batch f)
+        run (fn []
               (let [start (js/performance.now)
                     out (loop [j 1]
                           (let [v (f)]
