@@ -105,3 +105,23 @@
     (is (nil? (d/pull db [{:_mentor [:team]}] 9)))
     (is (= {:db/id 2 :_mentor #{{:db/id 1 :team "Engineering"}}}
            (d/pull db [{:_mentor [:team]}] 2)))))
+
+(deftest recursive-pull-boundaries
+  ;; 1 has mentor 2, 2 has mentor 3 and 3 has mentor 1.
+  (let [tx [[:db/add 1 :team "A"] [:db/add 1 :mentor 2] [:db/add 2 :team "B"]
+            [:db/add 2 :mentor 3] [:db/add 3 :team "C"] [:db/add 3 :mentor 1]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}})
+                           (reference-tx tx))
+        read-ref (fn [pattern id] (js->clj (ref/pull other pattern id)))]
+    ;; Around a cycle DataScript expands the starting entity a second time.
+    (is (= {"team" "A" "mentor" {"team" "B" "mentor" {"team" "C" "mentor"
+                                                    {"team" "A" "mentor" {":db/id" 2}}}}}
+           (read-ref "[\"team\" {\"mentor\" ...}]" 1)))
+    (is (= {:db/id 1 :team "A"
+            :mentor {:db/id 2 :team "B" :mentor {:db/id 3 :team "C" :mentor {:db/id 1}}}}
+           (d/pull db '[:team {:mentor ...}] 1)))
+    ;; Past the depth DataScript leaves the reference out and EvaCol keeps its ID.
+    (is (= {"team" "A" "mentor" {"team" "B"}} (read-ref "[\"team\" {\"mentor\" 1}]" 1)))
+    (is (= {:db/id 1 :team "A" :mentor {:db/id 2 :team "B" :mentor {:db/id 3}}}
+           (d/pull db [:team {:mentor 1}] 1)))))

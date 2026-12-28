@@ -182,7 +182,9 @@ the [rules of any pull result](#result), so it carries Maya's
 
 * **The inner pattern is a pattern like any other.** It can be `[]`,
   it can hold `*`, and it can hold maps of its own, so one pull can
-  follow references to any depth.
+  follow references as deep as the pattern is written.
+  [Three dots](#recursion) in place of the inner pattern follow a
+  reference for as long as it leads somewhere.
 * **An entity without the reference has no entry for it.** The
   attribute is missing, and a missing attribute is left out.
 * **A many-valued reference comes back as a set of maps**, one for
@@ -317,6 +319,83 @@ pulls as `nil` whatever the pattern asks.
 ;; => {:db/id 101 :name "Maya" :_members #{201}}
 (d/pull teams [:_members] 104) ;; => nil
 ```
+
+### Three dots repeat the pattern along a reference { #recursion }
+
+A chain of references has no fixed length. Nora's manager has a
+manager, who may have one too, and a pattern that spells out each
+level goes only as far as it was written. A map whose value is the
+symbol **`...`** follows the reference for as long as it leads
+somewhere. At each entity it reaches, it applies the pattern that
+holds the map, the map included.
+
+`[:name {:manager ...}]` therefore reads “return the name, and return
+the manager in the same way”. A positive integer in place of `...`
+sets a depth: `{:manager 2}` expands two levels below the entity
+being pulled.
+
+Recursion ends in one of three ways.
+
+* **The reference runs out.** An entity without the reference has no
+  entry for it, as in any pull.
+* **The depth is used up.** A reference past the last level is still
+  returned, as a map of its ID alone.
+* **The path comes back to an entity it has already expanded.** When
+  the pattern has been applied to an entity further up the same path,
+  a reference to that entity is returned as a map of its ID alone. A
+  cycle of references therefore ends after one turn.
+
+A reference that is not expanded always looks the same, then: a map
+holding `:db/id` and nothing else. That is also how
+[a target with no facts](#nested) comes back.
+
+Recursion combines with the rest of the pattern in four ways.
+
+* **It works backwards.** `{:_manager ...}` returns the whole tree of
+  reports below an entity.
+* **It repeats the pattern that holds the map.** In
+  `[:dept {:manager [:name {:manager ...}]}]` the repeated pattern is
+  `[:name {:manager ...}]`, so `:dept` is returned once, at the top.
+* **Each key counts its own depth.** A map can hold several recursive
+  keys, and a level along one of them uses up none of another's.
+* **An entity reached along two paths is expanded on each.** Only a
+  return to an entity on the same path ends the recursion, so the
+  result is always a tree.
+
+The pattern holds a symbol, so it is quoted. The three pulls below
+follow `:manager` from Nora to the top, follow it for one level, and
+return everyone below Maya.
+
+```clojure
+(d/pull staff '[:name {:manager ...}] 103)
+;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
+(d/pull staff [:name {:manager 1}] 103)
+;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101}}}
+(d/pull staff '[:name {:_manager ...}] 101)
+;; => {:db/id 101 :name "Maya" :_manager #{{:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}}}
+```
+
+With a depth of one, Bob is expanded and Maya is not: her map holds
+her ID alone, which shows that Bob has a manager without saying
+anything about her.
+
+The database below closes the chain into a cycle by making Nora the
+manager of Maya.
+
+```clojure
+(def circular (d/db-with staff [[:db/add 101 :manager 103]]))
+
+(d/pull circular '[:name {:manager ...}] 103)
+;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya" :manager {:db/id 103}}}}
+```
+
+The pull goes from Nora to Bob to Maya. Maya's manager is Nora, who is
+already on the path, so the pull returns Nora's ID and stops.
+
+A recursive pull builds its tree each time it is called.
+[`d/closure`](recursion.md#closure) is the maintained counterpart: it
+keeps every pair of entities joined by a chain of one reference, as a
+view that each transaction updates.
 
 ## `d/pull-many` returns one result for each ID, in the order given { #pull-many }
 

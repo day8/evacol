@@ -131,13 +131,20 @@ backwards. `:_manager` returns the set of IDs of the entities whose
 `:manager` is `id`, and `{:_manager [:name]}` returns the set of
 their maps.
 
+In a map, the symbol `...` or a positive integer in place of the
+inner pattern repeats the pattern that holds the map: without a limit,
+or for that many levels. A reference past the depth, or back to an
+entity already on the path, comes back as a map of its ID alone.
+
 Throws when `attrs` is not a vector, when it names an attribute that is
 not in the schema, when a map's key or an attribute read backwards is
-not a reference, or when `id` is not a valid entity ID.
+not a reference, when a map's value is not a pattern, `...` or a
+positive integer, or when `id` is not a valid entity ID.
 
 Explained in [Pull](pull.md#pull),
-[A map in the pattern follows a reference](pull.md#nested) and
-[An underscore reads a reference backwards](pull.md#reverse).
+[A map in the pattern follows a reference](pull.md#nested),
+[An underscore reads a reference backwards](pull.md#reverse) and
+[Three dots repeat the pattern along a reference](pull.md#recursion).
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 

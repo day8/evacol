@@ -33,7 +33,7 @@ language.
 | `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, all with explicit positive integer IDs. You allocate the IDs. There are no tempids, lookup refs, nested entity maps or identity upserts. |
 | `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data`, `:tempids` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. |
 | `(d/q query db & inputs)` | The result is always a set of rows, each a vector. Only [part of the query language](#queries) is accepted. |
-| `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested) and [references read backwards](pull.md#reverse). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID, a many-valued attribute as a set and a missing entity as `nil`. |
+| `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested), [references read backwards](pull.md#reverse) and [recursion](pull.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID, a many-valued attribute as a set and a missing entity as `nil`. |
 | `(d/pull-many db attrs ids)` | [`d/pull-many`](pull.md#pull-many) applies the same pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
 | `(d/datoms db attr)` | A different operation. [`d/datoms`](storage.md#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
 
@@ -75,9 +75,10 @@ salary with a weight of `-1` and his new one with `+1`.
 
 ### A nested pull returns different shapes { #nested-pull }
 
-Both libraries accept a map in a pull pattern and an underscore
-before a reference, and `[:name {:manager [:name]} :_manager]` means
-the same thing in each. The maps that come back differ in six ways.
+Both libraries accept a map in a pull pattern, an underscore before a
+reference and `...` or a depth for recursion, and
+`[:name {:manager ...} :_manager]` means the same thing in each. The
+maps that come back differ in eight ways.
 
 | Case | DataScript | EvaCol |
 | --- | --- | --- |
@@ -87,6 +88,8 @@ the same thing in each. The maps that come back differ in six ways.
 | An entity for which nothing is found | `nil`, because the map would be empty. | A map holding `:db/id`, because the entity exists. |
 | `:_manager` as a plain element | A vector of maps, each holding a `:db/id`. | A set of IDs. |
 | `:_manager` on an ID with no facts | The entities that refer to the ID. | `nil`, because the entity does not exist. |
+| A reference past the depth of `{:manager 2}` | Left out. | Kept, as a map holding the ID alone. |
+| Recursion around a cycle | Stops at an entity it reached through the recursive reference. The entity the pull started from is expanded a second time. | Stops at any entity already on the path, the starting one included. |
 
 The pull below follows Bob's reference to his manager.
 
@@ -99,10 +102,10 @@ DataScript returns `{:name "Bob" :manager {:name "Maya"}}` for the
 same pattern.
 
 EvaCol accepts part of the pull grammar: attributes, `*`,
-references read backwards, and maps from a reference to a pattern. It
-rejects the rest. A recursive pattern such as `{:manager ...}` and
-the attribute options `:limit`, `:default`, `:as` and `:xform` all
-throw. A schema has no component attributes,
+references read backwards, and maps from a reference to a pattern, to
+`...` or to a depth. It rejects the rest. The attribute options
+`:limit`, `:default`, `:as` and `:xform` all throw, in their
+vector form and in the older list form. A schema has no component attributes,
 so the wildcard never expands a reference by itself.
 
 ## Which queries port { #queries }
@@ -210,7 +213,6 @@ forms are covered above. The table lists the rest.
 | DataScript feature | What EvaCol has |
 | --- | --- |
 | Lazy `entity` navigation | Nothing lazy. `d/pull` returns a plain map in which a reference is an ID, unless [a map in the pattern](pull.md#nested) follows it. |
-| Recursion in a pull | None. A [nested pull](#nested-pull) follows references as deep as the pattern is written. |
 | Pull options `:limit`, `:default`, `:as` and `:xform` | None. A pull returns every value under the attribute's own name, and leaves out an attribute the entity lacks. |
 | A transaction ID on every datom | None. A fact is an entity, an attribute and a value, as [the T in EAVT](about-indexes.md#what-does-the-t-in-eavt-mean) explains. `d/with` reports what one transaction changed. Undo keeps the [earlier database](values.md#database-values). |
 | Filtered databases | No equivalent. |

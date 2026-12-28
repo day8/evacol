@@ -31,21 +31,33 @@
     (not-empty (into #{} (map first)
                      (d/q [:find '?e :in '$ '?v :where ['?e a '?v]] db e)))))
 
-(defn- oracle [db pattern e]
-  (when-some [whole (d/pull db '[*] e)]
-    (let [target #(or (oracle db %1 %2) {:db/id %2})
-          value #(if (= "_" (subs (name %) 0 1)) (referrers db % e) (get whole %))
-          plain (filter keyword? pattern)]
-      (reduce (fn [m [k sub]]
-                (let [v (value k)]
-                  (cond
-                    (nil? v) m
-                    (set? v) (assoc m k (into #{} (map #(target sub %)) v))
-                    :else (assoc m k (target sub v)))))
-              (reduce (fn [m k] (if-some [v (value k)] (assoc m k v) m))
-                      (if (some #{'*} pattern) whole {:db/id e})
-                      (remove #{:db/id} plain))
-              (mapcat seq (filter map? pattern))))))
+;; A recursive key applies the whole pattern again, unless the target is
+;; already above it on the path or the key's depth is used up.
+(defn- oracle
+  ([db pattern e] (oracle db pattern e #{} {}))
+  ([db pattern e above depths]
+   (when-some [whole (d/pull db '[*] e)]
+     (let [above (conj above e)
+           target (fn [k sub id]
+                    (or (cond
+                          (vector? sub) (oracle db sub id)
+                          (above id) nil
+                          (= '... sub) (oracle db pattern id above depths)
+                          (pos? (depths k sub))
+                          (oracle db pattern id above (assoc depths k (dec (depths k sub)))))
+                        {:db/id id}))
+           value #(if (= "_" (subs (name %) 0 1)) (referrers db % e) (get whole %))
+           plain (filter keyword? pattern)]
+       (reduce (fn [m [k sub]]
+                 (let [v (value k)]
+                   (cond
+                     (nil? v) m
+                     (set? v) (assoc m k (into #{} (map #(target k sub %)) v))
+                     :else (assoc m k (target k sub v)))))
+               (reduce (fn [m k] (if-some [v (value k)] (assoc m k v) m))
+                       (if (some #{'*} pattern) whole {:db/id e})
+                       (remove #{:db/id} plain))
+               (mapcat seq (filter map? pattern)))))))
 
 (deftest a-map-replaces-a-reference-with-its-entity
   (let [a (db)]
@@ -103,7 +115,7 @@
   (let [a (db)
         unknown "Unknown attribute"
         not-ref "A nested pull needs a reference attribute"
-        not-vector "Pull expects an attribute vector"]
+        not-pattern "A map in a pull needs a pattern, ... or a depth"]
     (doseq [[message pattern] [[unknown [{:missing [:name]}]]
                                [unknown [{:boss [:missing]}]]
                                [unknown [:name {:boss [{:boss [:name :missing]}]}]]
@@ -114,10 +126,20 @@
                                [not-ref [{:name [:name]}]]
                                [not-ref [{:tags []}]]
                                [not-ref [{:boss [{:salary []}]}]]
-                               [not-vector [{:boss :name}]]
-                               [not-vector [{:boss {:boss [:name]}}]]
-                               [not-vector [{:boss '(:name)}]]
-                               [not-vector [{:boss nil}]]]]
+                               [not-pattern [{:boss :name}]]
+                               [not-pattern [{:boss {:boss [:name]}}]]
+                               [not-pattern [{:boss '(:name)}]]
+                               [not-pattern [{:boss nil}]]
+                               [not-pattern [{:boss 0}]]
+                               [not-pattern [{:boss -1}]]
+                               [not-pattern [{:boss 1.5}]]
+                               [not-pattern [{:boss "..."}]]
+                               [not-pattern '[{:boss ..}]]
+                               [not-pattern '[{:follows [{:_boss *}]}]]
+                               [unknown '[:name ...]]
+                               [unknown [:name 2]]
+                               [not-ref '[{:name ...}]]
+                               [unknown '[{:boss [{:missing ...}]}]]]]
       ;; Entity 1 has no boss and entity 99 has no facts. Neither saves a
       ;; bad pattern, and nor does an empty request.
       (doseq [id [4 1 99]]
@@ -184,8 +206,69 @@
       (is (fails-with? message #(d/pull a pattern id)) (pr-str pattern))
       (is (fails-with? message #(d/pull-many a pattern [])) (pr-str pattern)))))
 
+(deftest three-dots-apply-the-pattern-again
+  (let [a (db)
+        chain {:db/id 4 :name "Joan"
+               :boss {:db/id 3 :name "Mary"
+                      :boss {:db/id 2 :name "Grace" :boss {:db/id 1 :name "Ada"}}}}]
+    (is (= chain (d/pull a '[:name {:boss ...}] 4)))
+    (is (= (:boss chain) (d/pull a '[:name {:boss ...}] 3)))
+    (is (= {:db/id 1 :name "Ada"} (d/pull a '[:name {:boss ...}] 1)))
+    ;; Backwards the same pattern returns the tree below Ada.
+    (is (= {:db/id 1 :_boss #{{:db/id 2 :_boss #{{:db/id 3 :_boss #{{:db/id 4}}}}}}}
+           (d/pull a '[{:_boss ...}] 1)))
+    ;; The repeated pattern is the one that holds the map, not the outer one.
+    (is (= {:db/id 4 :salary nil :boss (:boss chain)}
+           (assoc (d/pull a '[:salary {:boss [:name {:boss ...}]}] 4) :salary nil)))
+    (is (= {:db/id 5 :name "Lone" :boss {:db/id 99}} (d/pull a '[:name {:boss ...}] 5)))
+    (is (= [chain nil (:boss chain) chain] (d/pull-many a '[:name {:boss ...}] [4 99 3 4])))))
+
+(deftest a-depth-limits-the-levels
+  (let [a (db)]
+    (is (= {:db/id 4 :name "Joan" :boss {:db/id 3 :name "Mary" :boss {:db/id 2}}}
+           (d/pull a [:name {:boss 1}] 4)))
+    (is (= {:db/id 4 :name "Joan"
+            :boss {:db/id 3 :name "Mary" :boss {:db/id 2 :name "Grace" :boss {:db/id 1}}}}
+           (d/pull a [:name {:boss 2}] 4)))
+    ;; The chain ends before the depth does.
+    (is (= (d/pull a '[:name {:boss ...}] 4) (d/pull a [:name {:boss 3}] 4)
+           (d/pull a [:name {:boss 40}] 4)))
+    ;; One level of a many-valued reference, with the next level as IDs.
+    (is (= {:db/id 2 :follows #{{:db/id 1 :follows #{{:db/id 2} {:db/id 3}}}}}
+           (d/pull a [{:follows 1}] 2)))
+    ;; Each key counts its own levels along the path.
+    (is (= {:db/id 4 :boss {:db/id 3 :boss {:db/id 2 :boss {:db/id 1} :mentor {:db/id 1}}}
+            :mentor {:db/id 2 :boss {:db/id 1} :mentor {:db/id 1}}}
+           (d/pull a '[{:boss ... :mentor 1}] 4)))))
+
+(deftest recursion-stops-at-an-entity-already-on-the-path
+  (let [a (d/db-with (db) [[:db/add 1 :boss 4] {:db/id 6 :name "Loop" :boss 6}])]
+    (is (= {:db/id 6 :name "Loop" :boss {:db/id 6}} (d/pull a '[:name {:boss ...}] 6)))
+    (is (= {:db/id 4 :boss {:db/id 3 :boss {:db/id 2 :boss {:db/id 1 :boss {:db/id 4}}}}}
+           (d/pull a '[{:boss ...}] 4)))
+    (is (= {:db/id 2 :boss {:db/id 1 :boss {:db/id 4 :boss {:db/id 3 :boss {:db/id 2}}}}}
+           (d/pull a '[{:boss ...}] 2)))
+    ;; Grace is expanded under Ada and again under Mary. Each path stops
+    ;; where it would return to an entity above it.
+    (is (= {:db/id 1 :name "Ada"
+            :follows #{{:db/id 2 :name "Grace" :follows #{{:db/id 1}}}
+                       {:db/id 3 :name "Mary"
+                        :follows #{{:db/id 1} {:db/id 4 :name "Joan"} {:db/id 77}
+                                   {:db/id 2 :name "Grace" :follows #{{:db/id 1}}}}}}}
+           (d/pull a '[:name {:follows ...}] 1)))
+    ;; A depth is counted even when the path is a cycle.
+    (is (= {:db/id 6 :boss {:db/id 6}} (d/pull a [{:boss 5}] 6)))
+    ;; An inner pattern starts a path of its own.
+    (is (= {:db/id 2 :boss {:db/id 1 :boss {:db/id 4 :boss {:db/id 3 :boss {:db/id 2 :boss {:db/id 1}}}}}}
+           (d/pull a '[{:boss [{:boss ...}]}] 2)))))
+
 (def ^:private patterns
   '[[{:boss [:name]}]
+    [:name {:boss ...}]
+    [:name {:follows ...}]
+    [* {:_boss ... :mentor 1}]
+    [{:follows 2 :boss [:name {:_follows 1}]}]
+    [:name {:follows [{:boss ... :_follows ...}]} {:_follows 3}]
     [:name :_boss :_follows]
     [{:_boss [:name {:_boss [:name :_mentor]}]}]
     [* :_mentor {:_follows [* {:boss [:_boss]}] :boss [{:_follows []}]}]
@@ -219,6 +302,19 @@
     (is (= {:db/id 2 :_above #{{:db/id 3 :name "Mary"} {:db/id 4 :name "Joan"}}}
            (d/pull a [{:_above [:name]}] 2)))))
 
+(deftest a-long-chain-and-a-shared-ancestor
+  (let [n 300
+        half (quot n 2)
+        a (d/db-with (d/empty-db schema)
+                     (for [e (range 1 (inc n))]
+                       (cond-> {:db/id e :salary e} (< e n) (assoc :boss (inc e)))))
+        depth (fn [m] (loop [m m i 0] (if-some [b (:boss m)] (recur b (inc i)) i)))
+        rows (d/pull-many a '[:salary {:boss ...}] [1 half 1 n])]
+    (is (= [(dec n) (- n half) (dec n) 0] (mapv depth rows)))
+    (is (= {:db/id n :salary n} (get-in (first rows) (repeat (dec n) :boss))))
+    (is (= (get-in (first rows) (repeat (dec half) :boss)) (second rows)))
+    (is (= 7 (depth (d/pull a [{:boss 6}] 1))))))
+
 (deftest a-larger-graph-in-any-request-order
   (let [n 600
         people (for [e (range 1 (inc n))]
@@ -226,9 +322,9 @@
                    (pos? (mod e 5)) (assoc :boss (inc (quot e 5)))
                    (zero? (mod e 3)) (assoc :salary e)))
         a (d/db-with (d/empty-db schema) people)
-        pattern [:name :salary :_boss {:boss [:name {:boss [:salary]}]
-                                        :follows [:name {:boss [:name]}]
-                                        :_follows [:name {:_boss [:salary]}]}]]
+        pattern '[:name :salary :_boss {:boss [:name {:boss [:salary]}]
+                                         :follows [:name {:boss [:name {:boss ...}]}]
+                                         :_follows [:name {:_boss [:salary {:_boss 2}]}]}]]
     (doseq [ids [(range 1 (inc n)) (range n 0 -1) (map #(inc (mod (* 37 %) n)) (range 200))
                  [600 1 600 4000 2] (range 100 140)]]
       (is (= (mapv #(oracle a pattern %) ids) (d/pull-many a pattern ids))))))

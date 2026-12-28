@@ -32,17 +32,25 @@
             (map? x)
             (reduce-kv (fn [_ k sub]
                          (check-reference db k)
-                         (check-pattern db sub))
+                         (cond
+                           (vector? sub) (check-pattern db sub)
+                           (or (= '... sub) (and (js/Number.isInteger sub) (pos? sub))) nil
+                           :else (throw (ex-info "A map in a pull needs a pattern, ... or a depth"
+                                                 {:attribute k :pattern sub}))))
                        nil x)
             (backwards db x) (check-reference db x)
             :else (facts/table db x)))
         attrs))
 
 (defn- nested
-  "One entity under a checked pattern, or nil for an entity with no facts."
-  [db attrs e]
+  "One entity under a checked pattern, or nil for an entity with no facts.
+   Recursion applies the same pattern again. seen holds the entities it has
+   been applied to on the way here, and limits the levels left to each key
+   that gave a depth."
+  [db attrs e seen limits]
   (when-some [present (get (:directory db) e)]
-    (let [schema (:schema db)
+    (let [seen (conj seen e)
+          schema (:schema db)
           tables (:tables db)
           many? #(:many? (get schema %))
           value (fn [a]
@@ -53,9 +61,17 @@
           referrers (fn [k]
                       (when-some [a (backwards db k)]
                         (seq (storage/seek-value (get tables a) e))))
-          ;; A reference always names its target. The map of a target
-          ;; with no facts holds that ID and nothing else.
-          child (fn [sub id] (or (nested db sub id) {:db/id id}))
+          ;; A reference always names its target. The map of a target that
+          ;; is not expanded holds that ID and nothing else: a target with
+          ;; no facts, one already on this path, or one past the depth.
+          child (fn [k sub id]
+                  (let [left (get limits k sub)]
+                    (or (cond
+                          (vector? sub) (nested db sub id #{} {})
+                          (or (contains? seen id) (= 0 left)) nil
+                          :else (nested db attrs id seen
+                                        (if (number? left) (assoc limits k (dec left)) limits)))
+                        {:db/id id})))
           plain (reduce (fn [m a]
                           (if (and (keyword? a) (contains? present a))
                             (assoc m a (value a))
@@ -69,10 +85,10 @@
                                (cond
                                  (contains? present k)
                                  (assoc m k (if (many? k)
-                                              (into #{} (map #(child sub %)) (value k))
-                                              (child sub (value k))))
+                                              (into #{} (map #(child k sub %)) (value k))
+                                              (child k sub (value k))))
                                  (referrers k)
-                                 (assoc m k (into #{} (map #(child sub %)) (referrers k)))
+                                 (assoc m k (into #{} (map #(child k sub %)) (referrers k)))
                                  :else m))
                              m x)
                   (referrers x) (assoc m x (set (referrers x)))
@@ -105,7 +121,7 @@
            (when present {:db/id e}) (if all? present attrs))]
     (if (identical? m tables)
       (do (check-pattern db attrs)
-          (nested db attrs e))
+          (nested db attrs e #{} {}))
       m)))
 
 (defn- pulled
@@ -184,4 +200,4 @@
     (if (or all? (every? #(or (= :db/id %) (contains? tables %)) attrs))
       (flat-many db attrs all? ids)
       (do (check-pattern db attrs)
-          (mapv #(do (facts/check-id %) (nested db attrs %)) ids)))))
+          (mapv #(do (facts/check-id %) (nested db attrs % #{} {})) ids)))))

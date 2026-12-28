@@ -126,7 +126,13 @@
                      [{:follows []}]
                      [:name {:_follows [:name :age]}]
                      [{:_leader [:name {:_leader [:age] :follows [:name]}]}]
-                     [{:leader [:name {:_leader [:name] :_follows [:sex]}]}]]
+                     [{:leader [:name {:_leader [:name] :_follows [:sex]}]}]
+                     ;; Neither reference has a cycle here, so recursion
+                     ;; ends where the references do.
+                     '[:name {:leader ...}]
+                     '[:name {:follows ...}]
+                     '[{:_leader ...}]
+                     '[:age {:_follows ... :leader [:name {:leader ...}]}]]
             ids [(range 1 (inc n)) [n 13 1 13 2] [7]]]
       (pulled [:pull pattern] pattern db ref ids))
     ;; Without :db/id in its pattern DataScript drops the target that has
@@ -136,7 +142,11 @@
     ;; DataScript reads a reference backwards from an ID with no facts.
     (check :not-an-entity #{{:db/id 4000}} (:follows (d/pull db [{:follows [:_follows]}] n)))
     (check :referred-to [{:db/id 4000 :_follows [{:db/id n}]}]
-           (:follows (ds/pull ref [{:follows [:db/id :_follows]}] n)))))
+           (:follows (ds/pull ref [{:follows [:db/id :_follows]}] n)))
+    ;; Person 30 has leader 7, whose leader is 2. Past the depth, EvaCol
+    ;; keeps the reference as an ID and DataScript leaves it out.
+    (check :depth {:db/id 30 :leader {:db/id 7 :leader {:db/id 2}}} (d/pull db [{:leader 1}] 30))
+    (check :depth-omitted {:db/id 30 :leader {:db/id 7}} (ds/pull ref [:db/id {:leader 1}] 30))))
 
 (def history-queries
   (into f/queries
