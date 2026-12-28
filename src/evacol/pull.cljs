@@ -567,3 +567,91 @@
         (vec out))
       :else (do (dotimes [i n] (facts/check-id (aget ids i)))
                 (vec (rows db level ids false))))))
+
+(defn each
+  "The map of each ID in an ascending array of distinct IDs, as an array.
+   An ID with no facts gives a map of the ID alone, as a reference to it
+   does inside a pull: the caller found the entity and so refers to it."
+  [db attrs ids]
+  (rows db (plan db attrs) ids true))
+
+(defn sources
+  "What a pattern can read. :forward is the attributes whose facts about
+   an entity it reads, :reverse those it reads from value to entity.
+   :all? says that some level reads every attribute, and :nested? that it
+   reads the facts of an entity other than the one pulled."
+  [db attrs]
+  (let [seen (js/Set.)
+        forward (volatile! #{})
+        reverse (volatile! #{})
+        all? (volatile! false)
+        nested? (volatile! false)
+        walk (fn walk [^Level level]
+               (when-not (.has seen level)
+                 (.add seen level)
+                 (when (.-all? level) (vreset! all? true))
+                 (vswap! forward into (.-fields level))
+                 (doseq [^Join j (concat (.-links level) (.-loops level))]
+                   (vswap! (if (.-back? j) reverse forward) conj (.-attr j))
+                   (when (or (.-level j) (some? (.-depth j))) (vreset! nested? true))
+                   (when-some [sub (.-level j)] (walk sub)))))]
+    (walk (plan db attrs))
+    {:forward @forward :reverse @reverse :all? @all? :nested? @nested?}))
+
+(defn reads
+  "Every entity whose facts the pull of one ID can read, as an array: the
+   entity, and each entity a nested pattern or a repeated one leads to. A
+   depth stops the walk where it stops the pull, and no sooner. The array
+   may hold an entity that this pull leaves as a bare ID."
+  [db attrs id]
+  (let [tables (:tables db)
+        out (array)
+        rounds (js/Map.)
+        targets (fn [^Join j ids how into]
+                  (let [col (references tables j ids how)]
+                    (dotimes [i (alength ids)]
+                      (when-some [v (aget col i)]
+                        (if (number? v)
+                          (.push into v)
+                          (dotimes [k (alength v)] (.push into (aget v k))))))
+                    into))
+        walk (fn walk [^Level level start]
+               (let [loops (.-loops level)
+                     links (.-links level)
+                     nl (alength loops)
+                     bound (areduce loops q total 0
+                                    (let [depth (.-depth ^Join (aget loops q))]
+                                      (if (zero? depth) js/Infinity (+ total depth))))
+                     ;; The fewest steps along the loops at which each entity
+                     ;; of this level was reached. Fewer steps leave more
+                     ;; depth, so such an entity is followed again.
+                     seen (or (.get rounds level)
+                              (let [m (js/Map.)] (.set rounds level m) m))
+                     fresh (array)]
+                 (loop [frontier start round 0]
+                   (let [follow (array)]
+                     (dotimes [i (alength frontier)]
+                       (let [e (aget frontier i)
+                             had (.get seen e)]
+                         (when (or (undefined? had) (< round had))
+                           (when (undefined? had)
+                             (.push fresh e)
+                             (.push out e))
+                           (.set seen e round)
+                           (.push follow e))))
+                     (when (and (pos? nl) (pos? (alength follow)) (< round bound))
+                       (let [ids (ascending follow)
+                             how (survey db ids)
+                             reached (array)]
+                         (dotimes [q nl] (targets (aget loops q) ids how reached))
+                         (recur reached (if (== bound js/Infinity) 0 (inc round)))))))
+                 (when (and (pos? (alength links)) (pos? (alength fresh)))
+                   (let [ids (ascending fresh)
+                         how (survey db ids)]
+                     (dotimes [q (alength links)]
+                       (let [^Join j (aget links q)]
+                         (when-some [sub (.-level j)]
+                           (let [found (targets j ids how (array))]
+                             (when (pos? (alength found)) (walk sub found))))))))))]
+    (walk (plan db attrs) (array id))
+    out))

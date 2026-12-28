@@ -7,6 +7,7 @@
             [evacol.facts :as facts]
             [evacol.histogram :as histogram]
             [evacol.project :as project]
+            [evacol.pulled :as pulled]
             [evacol.storage :as storage]))
 
 (defn- fail [reason form]
@@ -72,6 +73,8 @@
             (when-not (and (= :view marker) (= 2 (count e)) (get-in db [:plans name])
                            (= (dec (count clause)) (get-in db [:plans name :width])))
               (fail "Unknown view or invalid tuple width" clause))
+            (when (get-in db [:plans name :pulls])
+              (fail "A view with a pulled column cannot be read by a view clause" clause))
             [name (subvec clause 1)])
           (do
             (when-not (and (= 3 (count clause)) (contains? (:schema db) a))
@@ -415,6 +418,9 @@
           _ (when-not (or (nil? (next names)) (apply distinct? names))
               (fail "An :in variable is bound twice" query))
           given (if scalar? (set forms) (set (keys seed)))
+          ;; A pulled column is found as the ID of its entity.
+          pulls (when (some pulled/element? find) (pulled/compile db seed find))
+          find (if pulls (:find pulls) find)
           env {:db db :params given :ids (volatile! 0)}
           {:keys [steps forms]}
           (if relations
@@ -430,7 +436,8 @@
                 :steps (prune-bindings (select-scan db seed steps) forms find with)
                 :deps (into #{} (keep :source)
                             (if (some #(= :or (:kind %)) steps) (all-steps steps) steps))
-                :projection projection}]
+                :projection projection}
+          plan
       (cond
         scalar?
         (if (and (= 1 (count steps)) (= access :scan) (not negative?)
@@ -453,7 +460,8 @@
           (and (= 1 (count steps)) (= access :scan) (not negative?)
                (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
                (histogram/fits? find e v))
-          (assoc :histogram source))))))
+          (assoc :histogram source)))]
+      (if pulls (pulled/attach db plan (:pulls pulls)) plan))))
 
 (defn unify [terms binding row]
   (loop [b binding i 0]
@@ -1027,8 +1035,9 @@
   (or (when (:each? plan) (each-element db plan))
       (scan-all db plan nil)))
 
-(defn batch [db {:keys [histogram projection void?] :as plan}]
-  (cond
-    void? #{}
-    histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
-    :else (scan-batch db plan)))
+(defn batch [db {:keys [histogram projection void? pulls] :as plan}]
+  (let [rows (cond
+               void? #{}
+               histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
+               :else (scan-batch db plan))]
+    (if pulls (pulled/fill db pulls rows) rows)))

@@ -4,7 +4,7 @@
             [evacol.storage :as storage]
             [evacol.directory :as directory]))
 
-(defn- id? [x]
+(defn id? [x]
   (and (js/Number.isInteger x) (<= 1 x 4294967295)))
 
 (defn immutable? [x]

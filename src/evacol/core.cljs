@@ -89,19 +89,46 @@
             (contains? (:schema db) k) (contains? (:plans db) k))
     (throw (ex-info "Invalid or duplicate view name" {:name k}))))
 
+(defn- pulled? [db k]
+  (some? (get-in db [:plans k :pulls])))
+
+(defn- reread
+  "Pull again for each view whose pattern reads every attribute, after a
+   derived attribute arrived or went. No transaction reports that change."
+  [db deps]
+  (if-not (pulled? db (peek (:order db)))
+    db
+    (reduce (fn [db k]
+              (let [plan (get-in db [:plans k])]
+                (if (some :wake-all? (:pulls plan))
+                  (let [[plan] (flow/refresh db (update plan :deps deps))]
+                    (-> db (assoc-in [:plans k] plan)
+                        (assoc-in [:views k] (get-in plan [:projection :result]))))
+                  db)))
+            db (:order db))))
+
 (defn- install [db k spec plan tuples]
   (let [db (if spec
              (do
                (when-not (= 2 (:width plan))
                  (throw (ex-info "Derived attributes require [entity value] results" {:view k})))
+               (when (:pulls plan)
+                 (throw (ex-info "A derived attribute cannot hold a pulled map" {:view k})))
                (-> db (facts/add-attribute k spec)
                    (update :derived conj k)
-                   (facts/publish k (zipmap tuples (repeat 1)))))
+                   (facts/publish k (zipmap tuples (repeat 1)))
+                   (reread #(conj % k))))
              db)]
     (-> db
         (assoc-in [:plans k] plan)
         (assoc-in [:views k] tuples)
-        (update :order conj k))))
+        ;; A view with a pulled column reads the database after every other
+        ;; view has published, and no view reads it, so those views stay last.
+        (update :order (fn [order]
+                         (if (or (:pulls plan) (not (pulled? db (peek order))))
+                           (conj order k)
+                           (let [i (count (take-while #(not (pulled? db %)) order))]
+                             (into (conj (subvec order 0 i) k) (subvec order i)))))))))
 
 (defn- register [db k spec query inputs]
   (check-name db k)
@@ -233,8 +260,12 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps histogram projection]} (get-in db [:plans k])]
+  (let [{:keys [deps source reach steps histogram projection pulls]} (get-in db [:plans k])]
     (cond-> {:dependencies deps :rows (count (view db k))}
+      pulls (assoc :pulls (mapv (fn [{:keys [variable attrs]} {:keys [maps readers]}]
+                                  {:variable variable :pattern attrs :entities (count maps)
+                                   :entities-read (if (seq readers) (count readers) (count maps))})
+                                pulls (:els projection)))
       reach (assoc :closure source)
       histogram (assoc :value-counts {:attribute histogram :groups (count (:support projection))})
       steps (assoc :steps (mapv describe-step steps)))))
@@ -253,7 +284,11 @@
    Dependent views must be removed first."
   [db k]
   (let [tuples (view db k)
-        deps (filterv #(contains? (get-in db [:plans % :deps]) k) (:order db))]
+        ;; A pattern with * wakes for every attribute and needs only those
+        ;; that its query and its pattern name.
+        deps (filterv #(let [plan (get-in db [:plans %])]
+                         (contains? (or (:needs plan) (:deps plan)) k))
+                      (:order db))]
     (when (seq deps)
       (throw (ex-info "View still has dependents" {:view k :dependents deps})))
     (let [db (if (contains? (:derived db) k)
@@ -261,7 +296,8 @@
                    (update :schema dissoc k)
                    (update :tables dissoc k)
                    (update :derived disj k)
-                   (facts/remove-field k (into #{} (map first) tuples)))
+                   (facts/remove-field k (into #{} (map first) tuples))
+                   (reread #(disj % k)))
                db)]
       (-> db
           (update :order (fn [order] (filterv #(not= k %) order)))
