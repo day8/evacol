@@ -61,8 +61,20 @@
                     {:variable (:variable spec) :value x})))
   x)
 
-(defn- ascending [ids]
-  (.sort ids (fn [a b] (- a b))))
+(defn- ascending
+  "The IDs of a JavaScript Set as a plain array in ascending order. A typed
+   array sorts numbers without a comparison function."
+  [ids]
+  (js/Array.from (.sort (js/Uint32Array.from ids))))
+
+(defn- pull-all
+  "A JavaScript Map from each ID of a Set to its map, pulled in one batch."
+  [db attrs ids]
+  (let [ids (ascending ids)
+        pulled (pull/each db attrs ids)
+        found (js/Map.)]
+    (dotimes [i (alength ids)] (.set found (aget ids i) (aget pulled i)))
+    found))
 
 (defn fill
   "The rows of a fresh query with each pulled position replaced by the map
@@ -70,106 +82,123 @@
   [db pulls rows]
   (if (zero? (count rows))
     rows
-    (let [maps (mapv (fn [{:keys [pos attrs] :as spec}]
-                       (let [seen (js/Set.)]
-                         (reduce (fn [_ row] (.add seen (root spec (nth row pos))) nil) nil rows)
-                         (let [ids (ascending (js/Array.from seen))
-                               pulled (pull/each db attrs ids)
-                               found (js/Map.)]
-                           (dotimes [i (alength ids)] (.set found (aget ids i) (aget pulled i)))
-                           found)))
-                     pulls)
-          n (count pulls)]
-      (persistent!
-       (reduce (fn [out row]
-                 (conj! out (loop [i 0 row row]
-                              (if (== i n)
-                                row
-                                (let [pos (:pos (nth pulls i))]
-                                  (recur (inc i) (assoc row pos (.get (nth maps i) (nth row pos)))))))))
-               (transient #{}) rows)))))
+    (let [n (count pulls)
+          positions (into-array (map :pos pulls))
+          wanted (into-array (map (fn [_] (js/Set.)) pulls))
+          all (array)]
+      (reduce (fn [_ row]
+                (.push all row)
+                (dotimes [i n]
+                  (.add (aget wanted i) (root (nth pulls i) (nth row (aget positions i))))))
+              nil rows)
+      (let [maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i))) pulls))
+            lone? (and (== n 1) (== 1 (count (aget all 0))))]
+        (loop [i 0 out (transient #{})]
+          (if (== i (alength all))
+            (persistent! out)
+            (let [row (aget all i)]
+              (recur (inc i)
+                     (conj! out (if lone?
+                                  [(.get (aget maps 0) (nth row 0))]
+                                  (loop [j 0 row row]
+                                    (if (== j n)
+                                      row
+                                      (let [pos (aget positions j)]
+                                        (recur (inc j) (assoc row pos (.get (aget maps j) (nth row pos)))))))))))))))))
 
 ;; What a view keeps for one element. maps holds the map of each entity
-;; that some row pulls, and rows the rows that pull it. For a pattern that
-;; reads other entities, reads holds the entities each pull read, and
-;; readers the same relation from the entity read to the pulls that read it.
-(def ^:private blank {:maps {} :rows {} :reads {} :readers {}})
+;; that some row pulls, and rows the rows that show it. For a pattern that
+;; reads other entities, readers leads from each entity that a pull read
+;; to the pulled entities whose maps read it. The entities that one pull
+;; read are those inside its map. An entry of rows or readers is the one
+;; thing it holds, or a set of them.
+(def ^:private blank {:maps {} :rows {} :readers {}})
 
 (defn start
-  "The state of the stage before any row. out leads from a row of IDs to
-   the row of maps that the view shows for it."
+  "The state of the stage before any row."
   [pulls]
-  {:result #{} :out {} :els (mapv (constantly blank) pulls)})
+  {:result #{} :els (mapv (constantly blank) pulls)})
 
-(defn- touched
-  "The entities whose pull read a fact that this transaction changed. A
-   changed fact [e v] of a forward attribute is read by the pulls that
-   read e, and one of a reverse attribute by the pulls that read v."
-  [db {:keys [forward reverse wake-all? flat?]} {:keys [maps readers]} changes]
+(defn- link
+  "Add x to what a transient index holds under k."
+  [index k x]
+  (let [held (get index k)]
+    (assoc! index k (cond
+                      (nil? held) x
+                      (set? held) (conj held x)
+                      (= held x) held
+                      :else #{held x}))))
+
+(defn- unlink
+  "Take x from what a transient index holds under k."
+  [index k x]
+  (let [held (get index k)]
+    (cond
+      (set? held) (let [left (disj held x)]
+                    (assoc! index k (if (== 1 (count left)) (first left) left)))
+      (= held x) (dissoc! index k)
+      :else index)))
+
+(defn- each-held [held f]
+  (cond
+    (nil? held) nil
+    (set? held) (reduce (fn [_ x] (f x) nil) nil held)
+    :else (f held)))
+
+(defn- entities
+  "The ID of every map inside a pulled map, as an array: the entity and
+   each entity that its pattern reached. A map that several others share
+   is visited once, and a long chain uses no call stack."
+  [m]
+  (let [ids (js/Set.)
+        visited (js/Set.)
+        stack (array m)]
+    (loop []
+      (when (pos? (alength stack))
+        (let [x (.pop stack)]
+          (cond
+            (map? x) (when-not (.has visited x)
+                       (.add visited x)
+                       (when-some [id (get x :db/id)] (.add ids id))
+                       (reduce-kv (fn [_ _ v] (when (or (map? v) (set? v)) (.push stack v)) nil) nil x))
+            (set? x) (reduce (fn [_ v] (when (map? v) (.push stack v)) nil) nil x)))
+        (recur)))
+    (js/Array.from ids)))
+
+(defn- touch!
+  "Add to want the entities whose pull read a fact that this transaction
+   changed. A changed fact [e v] of a forward attribute is read by the
+   pulls that read e, and one of a reverse attribute by the pulls that
+   read v."
+  [db {:keys [forward reverse wake-all? flat?]} maps readers changes want]
   (let [schema (:schema db)
-        hit (fn [acc x]
+        hit (fn [x]
               (if flat?
-                (if (contains? maps x) (conj! acc x) acc)
-                (if-some [roots (get readers x)] (reduce conj! acc roots) acc)))]
-    (persistent!
-     (reduce-kv (fn [acc a delta]
-                  (let [forward? (if wake-all? (contains? schema a) (contains? forward a))
-                        back? (contains? reverse a)]
-                    (if (or forward? back?)
-                      (reduce-kv (fn [acc fact _]
-                                   (cond-> acc
-                                     forward? (hit (nth fact 0))
-                                     back? (hit (nth fact 1))))
-                                 acc delta)
-                      acc)))
-                (transient #{}) changes))))
+                (when (some? (get maps x)) (.add want x))
+                (each-held (get readers x) #(.add want %))))]
+    (reduce-kv (fn [_ a delta]
+                 (let [forward? (if wake-all? (contains? schema a) (contains? forward a))
+                       back? (contains? reverse a)]
+                   (when (or forward? back?)
+                     (reduce-kv (fn [_ fact _]
+                                  (when forward? (hit (nth fact 0)))
+                                  (when back? (hit (nth fact 1)))
+                                  nil)
+                                nil delta))
+                   nil))
+               nil changes)))
 
-(defn- same-array? [a b]
-  (and (some? a) (== (alength a) (alength b))
-       (loop [i 0] (or (== i (alength a)) (and (== (aget a i) (aget b i)) (recur (inc i)))))))
-
-(defn- forget [readers reads r]
-  (areduce reads i m readers
-           (let [x (aget reads i)
-                 left (disj (get m x) r)]
-             (if (zero? (count left)) (dissoc m x) (assoc m x left)))))
-
-(defn- note [readers reads r]
-  (areduce reads i m readers
-           (let [x (aget reads i)]
-             (assoc m x (conj (get m x #{}) r)))))
-
-(defn- reread
-  "Pull the wanted entities of one element again, in one batch. Return the
-   element and the rows whose map is no longer what the view shows. A map
-   equal to the one before is dropped for the one before, so that a row
-   it stands in keeps its identity."
-  [db {:keys [attrs flat?]} el want moved]
-  (let [ids (ascending (to-array want))
-        pulled (pull/each db attrs ids)]
-    (loop [i 0 maps (:maps el) reads (:reads el) readers (:readers el) moved moved]
-      (if (== i (alength ids))
-        [(assoc el :maps maps :reads reads :readers readers) moved]
-        (let [r (aget ids i)
-              before (get maps r)
-              after (aget pulled i)
-              same? (and (some? before) (= before after))
-              seen (when-not flat? (pull/reads db attrs r))
-              had (when-not flat? (get reads r))
-              unmoved? (or flat? (same-array? had seen))]
-          (recur (inc i)
-                 (if same? maps (assoc maps r after))
-                 (if unmoved? reads (assoc reads r seen))
-                 (if unmoved? readers (note (if had (forget readers had r) readers) seen r))
-                 (if (or same? (nil? before)) moved (into moved (get (:rows el) r)))))))))
-
-(defn- shown [pulls els base]
-  (let [n (count pulls)]
+(defn- shown [positions maps base]
+  (let [n (alength positions)]
     (loop [i 0 row base]
       (if (== i n)
         row
-        (let [pos (:pos (nth pulls i))]
-          (recur (inc i) (assoc row pos (get (:maps (nth els i)) (nth base pos)))))))))
+        (let [pos (aget positions i)]
+          (recur (inc i) (assoc row pos (get (aget maps i) (nth base pos)))))))))
+
+(defn- same-array? [a b]
+  (and (== (alength a) (alength b))
+       (loop [i 0] (or (== i (alength a)) (and (== (aget a i) (aget b i)) (recur (inc i)))))))
 
 (defn advance
   "Carry a change of the rows of IDs, and of the facts, into the rows of
@@ -177,76 +206,103 @@
 
    A row that leaves takes its row of maps with it. An entity whose pull
    read a changed fact is pulled again, with the entities that the rows
-   entering bring, and each row whose map changed leaves and enters. An
-   entity that no row pulls any more is forgotten last, so that a row which
-   is replaced in one transaction keeps the map of its entity. With every?
-   each entity is pulled again, for a change that no transaction reports."
+   entering bring, and each row that shows a map which changed leaves and
+   enters. A map equal to the one before is dropped for the one before, so
+   a row that it stands in keeps its identity. An entity that no row shows
+   any more is forgotten last. With every? each entity is pulled again, for
+   a change that no transaction reports."
   [db pulls stage base-delta changes every?]
   (let [n (count pulls)
-        positions (mapv :pos pulls)
-        gone (into [] (keep (fn [[base w]] (when (neg? w) base))) base-delta)
-        added (into [] (keep (fn [[base w]] (when (pos? w) base))) base-delta)
-        ;; Rows that left.
-        [result out els delta]
-        (reduce (fn [[result out els delta] base]
-                  (let [row (get out base)]
-                    [(disj result row) (dissoc out base)
-                     (reduce (fn [els i]
-                               (update-in els [i :rows (nth base (nth positions i))] disj base))
-                             els (range n))
-                     (assoc delta row -1)]))
-                [(:result stage) (:out stage) (:els stage) {}] gone)
-        ;; Entities to pull: those that read a change, and those that are new.
-        [els moved]
-        (reduce (fn [[els moved] i]
-                  (let [spec (nth pulls i)
-                        el (nth els i)
-                        maps (:maps el)
-                        stale (cond
-                                every? (set (keys maps))
-                                (zero? (count changes)) #{}
-                                :else (touched db spec el changes))
-                        want (reduce (fn [want base]
-                                       (let [r (root spec (nth base (:pos spec)))]
-                                         (if (contains? maps r) want (conj want r))))
-                                     stale added)]
-                    (if (zero? (count want))
-                      [els moved]
-                      (let [[el moved] (reread db spec el want moved)]
-                        [(assoc els i el) moved]))))
-                [els #{}] (range n))
-        ;; Rows that stay and show a new map.
-        [result out delta]
-        (reduce (fn [[result out delta :as acc] base]
-                  (if-some [before (get out base)]
-                    (let [after (shown pulls els base)]
-                      [(-> result (disj before) (conj after)) (assoc out base after)
-                       (-> delta (assoc before -1) (assoc after 1))])
-                    acc))
-                [result out delta] moved)
-        ;; Rows that entered.
-        [result out els delta]
-        (reduce (fn [[result out els delta] base]
-                  (let [row (shown pulls els base)]
-                    [(conj result row) (assoc out base row)
-                     (reduce (fn [els i]
-                               (update-in els [i :rows (nth base (nth positions i))] (fnil conj #{}) base))
-                             els (range n))
-                     (assoc delta row 1)]))
-                [result out els delta] added)
-        ;; Entities that no row pulls any more.
-        els (reduce (fn [els base]
-                      (reduce (fn [els i]
-                                (let [r (nth base (nth positions i))
-                                      el (nth els i)]
-                                  (if (and (contains? (:rows el) r) (zero? (count (get (:rows el) r))))
-                                    (let [had (get (:reads el) r)]
-                                      (assoc els i (cond-> (-> el (update :rows dissoc r) (update :maps dissoc r))
-                                                     had (-> (update :reads dissoc r)
-                                                             (update :readers forget had r)))))
-                                    els)))
-                              els (range n)))
-                    els gone)]
-    (if (and (zero? (count delta)) (identical? els (:els stage)))
+        before (:els stage)
+        gone (array)
+        added (array)
+        _ (reduce-kv (fn [_ base w] (.push (if (neg? w) gone added) base) nil) nil base-delta)
+        ;; The entities to pull again, for each element.
+        wants (into-array
+               (map (fn [spec el]
+                      (let [want (js/Set.)]
+                        (cond
+                          every? (reduce-kv (fn [_ r _] (.add want r) nil) nil (:maps el))
+                          (pos? (count changes)) (touch! db spec (:maps el) (:readers el) changes want))
+                        want))
+                    pulls before))]
+    (if (and (zero? (alength gone)) (zero? (alength added))
+             (not (some #(pos? (.-size %)) wants)))
+      ;; No row moved and no pull read a changed fact.
       [stage {}]
-      [(assoc stage :result result :out out :els els) delta])))
+      (let [positions (into-array (map :pos pulls))
+            was (into-array (map :maps before))
+            maps (into-array (map #(transient (:maps %)) before))
+            rows (into-array (map #(transient (:rows %)) before))
+            readers (into-array (map #(transient (:readers %)) before))
+            dirty (volatile! (pos? (+ (alength gone) (alength added))))
+            result (volatile! (transient (:result stage)))
+            delta (volatile! (transient {}))
+            leave (fn [row] (vswap! result disj! row) (vswap! delta assoc! row -1))
+            enter (fn [row] (vswap! result conj! row) (vswap! delta assoc! row 1))
+            moved (js/Set.)
+            forget (fn [i r m]
+                     (let [had (entities m)]
+                       (dotimes [y (alength had)]
+                         (aset readers i (unlink (aget readers i) (aget had y) r)))))]
+        ;; Rows that left. Their entities stay until the end, so a row that
+        ;; replaces one of them in this transaction finds the map still there.
+        (dotimes [g (alength gone)]
+          (let [base (aget gone g)]
+            (leave (shown positions was base))
+            (dotimes [i n]
+              (aset rows i (unlink (aget rows i) (nth base (aget positions i)) base)))))
+        ;; Pull the entities that read a change, and those that are new.
+        (dotimes [i n]
+          (let [{:keys [attrs flat?] :as spec} (nth pulls i)
+                pos (aget positions i)
+                want (aget wants i)]
+            (dotimes [a (alength added)]
+              (let [r (root spec (nth (aget added a) pos))]
+                (when (nil? (get (aget maps i) r)) (.add want r))))
+            (when (pos? (.-size want))
+              (let [ids (ascending want)
+                    pulled (pull/each db attrs ids)]
+                (dotimes [x (alength ids)]
+                  (let [r (aget ids x)
+                        old (get (aget maps i) r)
+                        new (aget pulled x)]
+                    ;; Equal maps have equal hashes, and a map keeps its hash.
+                    (when-not (and (some? old) (== (hash old) (hash new)) (= old new))
+                      (vreset! dirty true)
+                      (aset maps i (assoc! (aget maps i) r new))
+                      (when (some? old)
+                        (each-held (get (aget rows i) r) #(.add moved %)))
+                      (when-not flat?
+                        (let [seen (entities new)]
+                          (when-not (and (some? old) (same-array? (entities old) seen))
+                            (when (some? old) (forget i r old))
+                            (dotimes [y (alength seen)]
+                              (aset readers i (link (aget readers i) (aget seen y) r)))))))))))))
+        ;; Rows that stay and show a map that changed.
+        (.forEach moved (fn [base]
+                          (leave (shown positions was base))
+                          (enter (shown positions maps base))))
+        ;; Rows that entered.
+        (dotimes [a (alength added)]
+          (let [base (aget added a)]
+            (enter (shown positions maps base))
+            (dotimes [i n]
+              (aset rows i (link (aget rows i) (nth base (aget positions i)) base)))))
+        ;; Entities that no row shows any more.
+        (dotimes [g (alength gone)]
+          (let [base (aget gone g)]
+            (dotimes [i n]
+              (let [r (nth base (aget positions i))
+                    m (get (aget maps i) r)]
+                (when (and (some? m) (nil? (get (aget rows i) r)))
+                  (when-not (:flat? (nth pulls i)) (forget i r m))
+                  (aset maps i (dissoc! (aget maps i) r)))))))
+        (if @dirty
+          [(assoc stage
+                  :result (persistent! @result)
+                  :els (mapv (fn [i] {:maps (persistent! (aget maps i)) :rows (persistent! (aget rows i))
+                                      :readers (persistent! (aget readers i))})
+                             (range n)))
+           (persistent! @delta)]
+          [stage {}])))))

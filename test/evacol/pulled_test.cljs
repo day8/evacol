@@ -23,6 +23,17 @@
 (defn- stub [db pattern e]
   (or (d/pull db pattern e) {:db/id e}))
 
+(defn- same-state
+  "What a view keeps after a run of edits is what it keeps when it is
+   registered on the database they led to: no map, row or reader is left
+   behind, and none is missing."
+  [db views]
+  (let [again (d/restore (d/snapshot db))]
+    (doseq [[k] views]
+      (is (seq (get-in db [:plans k :projection :els])) (str k " has a pulled column"))
+      (is (= (get-in again [:plans k :projection :els]) (get-in db [:plans k :projection :els]))
+          (str k " state")))))
+
 (deftest a-row-holds-the-map-that-pull-returns
   (let [db (db)
         named (d/q '[:find ?e :where [?e :name _]] db)]
@@ -164,9 +175,10 @@
 (deftest a-view-keeps-pulled-maps-current
   (let [db (maintained/register (db) views)]
     (doseq [[k q & inputs] views] (is (= (apply d/q q db inputs) (d/view db k)) (str k)))
-    (maintained/follow db views edits)
+    (same-state (maintained/follow db views edits) views)
     (testing "views registered before any fact"
-      (maintained/follow (maintained/register (d/empty-db schema) views) views (cons people edits)))))
+      (same-state (maintained/follow (maintained/register (d/empty-db schema) views) views (cons people edits))
+                  views))))
 
 (deftest a-row-leaves-and-enters-when-its-map-changes
   (let [db (d/materialise (db) :nested (second (nth views 3)))
@@ -249,6 +261,11 @@
 
 (def ^:private random-views
   [[:flat '[:find ?e (pull ?e [:name :age]) :where [?e :name _]]]
+   [:loops '[:find (pull ?e [:name {:friend ... :_manager 2}]) :where [?e :age _]]]
+   [:back '[:find (pull ?e [{:_friend ...}]) (count ?m) :where [?e :manager ?m]]]
+   [:wide '[:find (pull ?e [* {:friend [* {:_manager [*]}]}]) :where [?e :name _] (not [?e :age 1])]]
+   [:either '[:find (pull ?e [:name {:manager [:name]}]) (pull ?x [:age :_friend])
+              :where (or-join [?e ?x] [?e :friend ?x] (and [?x :manager ?e] [?x :age _]))]]
    [:all '[:find (pull ?e [*]) :where [?e :name _]]]
    [:nested '[:find (pull ?e [:name {:manager [:name {:manager [:age]}]} {:friend [:name]}]) :where [?e :age _]]]
    [:reverse '[:find (pull ?m [:name {:_manager [:name :_friend]}]) :where [_ :manager ?m]]]
@@ -275,6 +292,7 @@
   (doseq [seed (range 40)]
     (let [state (volatile! (+ 99991 (* 7919 seed)))
           rng (fn [n] (mod (quot (vswap! state #(mod (+ (* % 1103515245) 12345) 2147483648)) 65536) n))]
-      (maintained/follow (maintained/register (if (even? seed) (db) (d/empty-db schema)) random-views)
-                         random-views
-                         (repeatedly 30 #(random-edit rng))))))
+      (same-state (maintained/follow (maintained/register (if (even? seed) (db) (d/empty-db schema)) random-views)
+                                     random-views
+                                     (repeatedly 30 #(random-edit rng)))
+                  random-views))))

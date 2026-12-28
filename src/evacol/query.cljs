@@ -823,13 +823,22 @@
 
 (defn- projection-columns
   "Each free value comes from exactly one single-valued column of the
-   same entity. Only total comparisons against constants may move earlier."
+   same entity. Only total comparisons against constants may move earlier.
+   A get-else is a column that gives its default where it has no value.
+   It never comes first, since the first column says which entities there
+   are: the entity of a get-else is bound by a pattern before it."
   [db steps seed]
   (let [entity (first (:terms (first steps)))]
     (when (and (variable? entity) (not (contains? seed entity)))
       (loop [i 0 bound #{entity} filters [] fields []]
         (if (= i (count steps))
           (into filters fields)
+          (if-some [{target :entity :keys [attribute default value test?]} (:optional (steps i))]
+            (when (and (= entity target) (not test?) (not (contains? bound value))
+                       (or (not (variable? default)) (contains? seed default)))
+              (recur (inc i) (conj bound value) filters
+                     (conj fields [(get-in db [:tables attribute]) nil nil value
+                                   (resolve-term seed default) true])))
           (let [{:keys [source terms negative?]} (steps i)
                 [e v] terms
                 table (get-in db [:tables source])
@@ -850,7 +859,7 @@
                     filter? (or guarded? (not free?))]
                 (recur (+ i (if guarded? 2 1)) (if free? (conj bound v) bound)
                        (if filter? (conj filters column) filters)
-                       (if filter? fields (conj fields column)))))))))))
+                       (if filter? fields (conj fields column))))))))))))
 
 (defn- project-columns
   "Adds the rows to `out`, a transient set, and returns it. Without one the
@@ -860,11 +869,14 @@
   ;; row, including when the output omits that column. False is a value.
   (let [[[table op k] & more] columns
         values (js/Array. (inc (count columns)))
-        readers (into-array (map (fn [[t op k]]
-                                   (let [read (storage/column-reader t)]
-                                     (if-let [pred (cmp/predicates op)]
-                                       (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
-                                       read))) more))
+        readers (into-array (map (fn [[t op k _ default optional?]]
+                                   (let [read (storage/column-reader t)
+                                         pred (cmp/predicates op)]
+                                     (cond
+                                       optional? (fn [e] (let [x (read e)] (if (some? x) x default)))
+                                       pred (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
+                                       :else read)))
+                                 more))
         slots (into {entity 0} (map-indexed (fn [i [_ _ _ v]] [v (inc i)]) columns))
         positions (mapv #(or (get slots %) (dec (.push values (seed %)))) terms)
         slot #(aget values %)

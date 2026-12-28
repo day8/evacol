@@ -155,7 +155,7 @@
    reports. Return the plan and the rows that entered and left."
   [db {:keys [pulls projection] :as plan}]
   (let [[stage output] (pulled/advance db pulls projection {} {} true)]
-    [(assoc plan :projection stage) output]))
+    [(if (identical? stage projection) plan (assoc plan :projection stage)) output]))
 
 (defn advance [before after plan changes]
   (cond

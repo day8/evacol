@@ -150,7 +150,16 @@
    [:branch '[:find ?n ?a :where [?e :name ?n]
               (or (and [?e :dept _] [(get-else $ ?e :age -1) ?a]) (and [?e :manager _] [(get-else $ ?e :nick "x") ?a]))]]
    [:local '[:find ?n :where [?e :name ?n] (or-join [?e] (and [(get-else $ ?e :age 0) ?a] [(= ?a 0)]))]]
-   [:constant '[:find ?a :where [(get-else $ 2 :age 0) ?a]]]])
+   [:constant '[:find ?a :where [(get-else $ 2 :age 0) ?a]]]
+   ;; Forms that a fresh query reads a column at a time.
+   [:two '[:find ?e ?a ?k :where [?e :name _] [(get-else $ ?e :age 0) ?a] [(get-else $ ?e :nick false) ?k]]]
+   [:unseen '[:find ?e :where [?e :dept _] [(get-else $ ?e :age 0) ?a]]]
+   [:after '[:find ?e ?a ?d :where [?e :name _] [(get-else $ ?e :age 0) ?a] [?e :dept ?d]]]
+   [:same '[:find ?e ?a ?b :where [?e :age ?a] [(get-else $ ?e :age 0) ?b]]]
+   [:filtered '[:find ?n ?k :where [?e :dept :engineering] [?e :name ?n] [(get-else $ ?e :nick "none") ?k]]]
+   [:guarded '[:find ?e ?k :where [?e :age ?a] [(> ?a 36)] [(get-else $ ?e :nick "none") ?k]]]
+   [:given '[:find ?e ?a ?d :in $ ?d [?e ...] :where [?e :name _] [(get-else $ ?e :age ?d) ?a]] 7 [1 2 3 9]]
+   [:twice '[:find ?e ?a :where [?e :name _] [(get-else $ ?e :age 0) ?a] [(get-else $ ?e :age 35) ?a]]]])
 
 (def ^:private edits
   [[[:db/add 2 :age 50]]
