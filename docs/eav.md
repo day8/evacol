@@ -4,11 +4,11 @@ hide:
   - path
 ---
 
-# EAV and Datalog: facts as triples, queries as patterns
+# Facts as triples, queries as patterns
 
 !!! warning
-    This section is an introduction to EAV and Datalog. If you already
-    know them, skip the whole section.
+    This page is a quick introduction to EAV and Datalog. If you already
+    know them, skip it.
 
 **EAV** stores information as individual **facts**. Each fact says one
 thing about one entity, in three parts: the entity, an attribute and a
