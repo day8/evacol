@@ -357,7 +357,14 @@ A [view](views.md#pulled-columns) keeps the maps current. The rows
 below build the nested maps of the Ivans as a view and then make four
 edits: to an Ivan's own age, to the age of someone who leads an Ivan,
 and to a name so that one person enters the result or leaves it. The
-last pair repeats the first edit on a view of flat maps.
+next pair repeats the first edit on a view of flat maps.
+
+The last row is a view of another shape: each Ivan with the people
+that Ivan leads, read through a
+[reverse reference](pull.md#reverse). The edit changes the age of
+someone an Ivan leads. The pattern does not name an age, so the view
+is woken, finds that the person had facts before and has them after,
+and pulls nothing.
 
 <!-- results:pulledViews -->
 

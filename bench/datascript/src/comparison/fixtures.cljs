@@ -182,5 +182,9 @@
   '[:find (pull ?e [:db/id :name :age {:leader [:db/id :name :age]}])
     :in $ [?e ...] :where [?e :name _]])
 (def ivan-cards '[:find (pull ?e [:db/id :name :age :salary]) :where [?e :name "Ivan"]])
+;; Each Ivan with the people that Ivan leads, read from the other end of
+;; the reference.
+(def ivan-teams
+  '[:find (pull ?e [:db/id :name {:_leader [:db/id :name]}]) :where [?e :name "Ivan"]])
 (def ivan-nested-cards
   '[:find (pull ?e [:db/id :name :age {:leader [:db/id :name :age]}]) :where [?e :name "Ivan"]])

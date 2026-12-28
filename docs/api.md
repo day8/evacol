@@ -109,7 +109,7 @@ Applies the transaction and returns a report.
 | `:db-after` | The new database. |
 | `:changes` | A map from attribute to its net changes. Each change maps an `[entity value]` pair to `1` (now present) or `-1` (no longer present). Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
-| `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
+| `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`, and with a [pulled column](differential.md#pulled-columns) also `:entities-pulled`. A closure reports `:roots-visited` and `:roots-recomputed`. |
 | `:tempids` | A map from each [temporary ID](values.md#temporary-ids) in `tx` to the real ID allocated for it, or to the ID of the entity that an [upsert value](values.md#upsert) showed it to be. A map without `:db/id` has no entry. |
 
 Explained in [Database values](values.md#transaction-report). The

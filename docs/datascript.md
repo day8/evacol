@@ -321,8 +321,12 @@ The tests pin the differences below.
 | --- | --- | --- |
 | A many-valued attribute | Binds one of the entity's values, the first in sort order | Refused. A pattern binds each value. |
 | An attribute that no schema declares | Binds the default for every entity | Refused, as an undeclared attribute is in a pattern |
-| A bound value that is not an entity ID, such as a string | Refused when the query runs | Has no facts, so it gets the default |
-| `get-some` | Binds a pair of the first attribute found and its value | Refused. No clause binds a pair. |
+| An entity bound to a string or a keyword | Refused when the query runs | Has no facts, so it gets the default |
+| An entity bound to a number that is no ID, such as 1.5 | Gets the default | Gets the default |
+| An entity bound to a [lookup ref](values.md#lookup-refs) | Resolved, and the value of the entity it names is bound | Read as a vector, which has no facts, so it gets the default. `d/entid` resolves the lookup ref before the query runs. |
+| A string under `missing?` | Kept, since it has no fact | Kept |
+| `get-else` or `missing?` inside `not` | Accepted | Refused with a message that says what `not` takes. The negation of `[(missing? $ ?e :a)]` is the pattern `[?e :a _]`, and the value of a `get-else` is tested by a predicate after it. |
+| `get-some` | Binds a pair of the first attribute found and its value | Refused by name. No clause binds a pair. |
 | A default of another type than the attribute | Accepted | Accepted |
 
 For example, a many-valued attribute is an error here.

@@ -155,7 +155,8 @@ const labels = {
     'pull-view-leave-edit+fresh': 'Rename an Ivan and run the query again',
     'pull-view-leave-edit+view': 'Rename an Ivan and read the view',
     'pull-view-flat-edit+fresh': 'Change an Ivan\'s age and run the flat query again',
-    'pull-view-flat-edit+view': 'Change an Ivan\'s age and read the view of flat maps'
+    'pull-view-flat-edit+view': 'Change an Ivan\'s age and read the view of flat maps',
+    'pull-view-team-edit+view': 'Change the age of someone an Ivan leads and read the view of teams'
   },
   'graphs': {}
 }
@@ -174,7 +175,8 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
   'id-all', 'id-person', 'id-back', 'id-forward', 'id-set-person', 'id-set-all', 'pull-id',
   'in-names-build', 'in-names-edit+view', 'or-build', 'or-edit+view',
   'pull-where-by-hand', 'pull-view-build', 'pull-view-own-edit+view', 'pull-view-leader-edit+view',
-  'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view'])
+  'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view',
+  'pull-view-team-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -264,7 +266,7 @@ function sections(rows, info) {
     pulledViews: comparison('optional', ['pull-view-build', 'pull-view-own-edit+fresh', 'pull-view-own-edit+view',
       'pull-view-leader-edit+fresh', 'pull-view-leader-edit+view', 'pull-view-enter-edit+fresh',
       'pull-view-enter-edit+view', 'pull-view-leave-edit+fresh', 'pull-view-leave-edit+view',
-      'pull-view-flat-edit+fresh', 'pull-view-flat-edit+view']),
+      'pull-view-flat-edit+fresh', 'pull-view-flat-edit+view', 'pull-view-team-edit+view']),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

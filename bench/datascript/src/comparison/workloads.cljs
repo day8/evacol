@@ -491,4 +491,17 @@
          (into (pulled-view pass db ref :cards "pull-view-leave" f/ivan-nested-cards
                             [[:db/add 1 :name "N5"]] (batch :pull-where-nested)))
          (into (pulled-view pass db ref :flat "pull-view-flat" f/ivan-cards
-                            [[:db/add 1 :age 36]] (batch :pull-where))))}))
+                            [[:db/add 1 :age 36]] (batch :pull-where)))
+         ;; Person 2 is led by person 1, an Ivan. The pattern of the teams
+         ;; does not name an age, so the view wakes and pulls nothing.
+         (conj (let [view (d/materialise db :teams f/ivan-teams)
+                     tx [[:db/add 2 :age 99]]
+                     report (d/with view tx)]
+                 (check :teams (d/q f/ivan-teams (:db-after report)) (d/view (:db-after report) :teams))
+                 (check :team-of-one true
+                        (contains? (d/view view :teams)
+                                   [(d/pull db [:db/id :name {:_leader [:db/id :name]}] 1)]))
+                 (check :teams-pulled 0 (get-in report [:work :teams :entities-pulled]))
+                 (assoc (measure pass "pull-view-team-edit+view" 256
+                                 (fn [_] (count (d/view (d/db-with view tx) :teams))) nil)
+                        :rows (count ivans)))))}))

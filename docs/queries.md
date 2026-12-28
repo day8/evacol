@@ -560,7 +560,10 @@ manager counts as 101.
 
 The entity can be any bound value. An ID with no facts has no value
 for the attribute, and neither has a value that is not an entity ID,
-such as a string. Both get the default.
+such as a string. Both get the default. A
+[lookup ref](values.md#lookup-refs) is such a value too: the clause
+reads it as the vector it is and does not resolve it. `d/entid` turns
+a lookup ref into an ID before the query runs.
 
 ```clojure
 (d/q '[:find ?e ?pay :in $ [?e ...] :where [(get-else $ ?e :salary 0) ?pay]]
@@ -568,15 +571,28 @@ such as a string. Both get the default.
 ;; => #{[101 120000] [999 0]}
 ```
 
-Three forms are rejected when the query is compiled.
+The forms below are rejected when the query is compiled.
 
 * **A many-valued attribute.** An entity can hold several values of
   it, and the clause binds one. A pattern binds each of them, and
   [`missing?`](#missing) finds the entities with none.
-* **`nil` as the default.** A variable is never bound to `nil`.
+* **An attribute that the schema does not declare**, or the name of a
+  view. A pattern refuses an undeclared attribute too, since a
+  misspelt name would otherwise give the default for every entity.
+* **`nil` as the default.** A variable is never bound to `nil`. The
+  check that refuses `nil` anywhere in a query refuses it here, and
+  its message is `Queries and inputs must use immutable finite values`.
 * **An entity that is not yet bound.** The clause reads one entity for
   each match that reaches it. It cannot search the attribute for
   entities.
+* **A default that is a variable with no value yet**, or the blank
+  `_`. The default is a value, an input or a variable that an earlier
+  clause bound.
+* **An output that is not a variable**, such as `_`.
+* **A clause of another shape.** The call names the database as `$`,
+  then the entity, the attribute and the default, and one output
+  follows it. `get-some`, which DataScript has beside `get-else`, is
+  refused by name.
 
 ```clojure
 (try
@@ -604,12 +620,22 @@ The entity is a bound variable or an entity ID, and the attribute is
 declared. Unlike `get-else`, the attribute can be many-valued: the
 match is kept when the entity has none of its values.
 
+`missing?` cannot stand inside `not`. Its negation is the pattern
+itself, `[?e :manager _]`, and the message says so.
+
 ## `(not […])` keeps a match when no fact fits { #negation }
 
 A **negation** is a list holding the symbol `not` and one pattern,
 such as `(not [?e :manager _])`. It keeps a match when the database
 has no fact that fits the pattern, and rejects the match when at least
 one fact does. It binds nothing.
+
+A negation holds a pattern and nothing else. A predicate, an
+arithmetic expression, a `get-else` or a `missing?` inside `not` is
+rejected with a message that says what `not` takes. A predicate is
+negated by its opposite, such as `[(<= ?pay 100000)]` for
+`[(> ?pay 100000)]`, and the value of a `get-else` is tested by a
+predicate after it.
 
 Every variable in the negated pattern must already be bound, by `:in`
 or by an earlier clause. The wildcard `_` is allowed and means “any
@@ -900,6 +926,24 @@ attribute it came from, as `d/pull` reads any number it is given.
   (catch :default error (ex-message error)))
 ;; => "A pulled variable must be bound to entity IDs"
 ```
+
+A [`get-else`](#get-else) default that feeds a pulled variable must
+therefore be an entity ID itself. With
+`[(get-else $ ?e :manager 0) ?m]` and `(pull ?m [:name])`, the default
+0 is no ID: the query throws for an entity with no manager, and a view
+rejects any transaction that leaves an entity without one.
+
+**A row is hashed and compared, and a map from `d/pull` is not.** The
+rows of a result are a set. A set hashes its members and compares
+them, and both descend into a map on the call stack. A
+[recursive pattern](pull.md#recursion) lets the data decide how deep a
+map nests, and a map some thousands of levels deep is too deep for the
+stack: from about 1,500 levels in a development build and 3,000 in a
+release build on V8, in a result of more than eight rows. The query
+then throws `A pulled map nests too deep for a row`, with the pattern
+in the message, and a view rejects the transaction that would nest a
+map that deep. A recursion with a depth, such as `{:manager 100}`,
+keeps the map shallow, and `d/pull` returns a chain of any length.
 
 A pattern that is wrong is rejected with the message that `d/pull`
 gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)

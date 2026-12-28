@@ -161,7 +161,15 @@ ClojureScript build.
   away from the pulled entity. After the last transaction, what each
   view with a pulled column keeps must equal what the same view keeps
   when it is registered on the final database, so a map or an index
-  entry that should have been forgotten fails the test. Other tests
+  entry that should have been forgotten fails the test. A view that
+  pulled every map again in every transaction would pass all of that,
+  so one test reads the number of entities pulled from the
+  transaction report: one for an entity's own attribute, one for each
+  map that shows a shared entity, none for a row that leaves, and none
+  for an unrelated attribute under a pattern with a reverse reference.
+  A stored `false` is checked as a value on each path that reads a
+  `get-else`, and a chain of 20,000 references is checked to be
+  refused by name in a row. Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
   that is registered or dropped later.

@@ -546,6 +546,13 @@ together and then assembles each result along its own path. The pull
 keeps the entities of the current path in a list of its own, so a
 chain thousands of entities long doesn't exhaust the call stack.
 
+That holds for the map that `d/pull` and `d/pull-many` return. A
+[pull expression in a query](queries.md#pull-in-find) puts the map in
+a row of a set, and a set hashes and compares its rows on the call
+stack. There a map nested some thousands of levels deep is refused
+with a message that names the pattern, and a depth in the pattern
+avoids it.
+
 A request for many entities should therefore be one `d/pull-many`
 call. A `d/pull` for each ID returns the same maps, and reads every
 level again for every ID.

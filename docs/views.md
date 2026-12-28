@@ -381,6 +381,13 @@ A pulled column sets three limits on a view.
 * **A pulled variable must be bound to entity IDs**, as in a fresh
   query. A transaction that would put any other value in the column
   [throws, and no database is produced](#views-can-reject-a-transaction).
+  A `get-else` default that feeds the variable must be an ID for the
+  same reason: with a default of 0, retracting the attribute from one
+  entity is such a transaction.
+* **A map can nest only as deep as a row can be compared.** A
+  transaction that would make a recursive pattern nest a map some
+  thousands of levels deep is rejected in the same way, as the
+  [fresh query](queries.md#pull-in-find) is.
 
 A view with a pulled column is updated after every other view in a
 transaction, whatever the order of registration. Its maps can show a

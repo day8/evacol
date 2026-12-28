@@ -695,14 +695,16 @@ entities it read.
 (def new-name (d/with carded [{:db/id 101 :name "Maya R."}]))
 
 (get-in new-name [:work :cards])
-;; => {:stage-deltas [0] :output-count 2}
+;; => {:stage-deltas [0] :output-count 2 :entities-pulled 1}
 (get-in new-name [:view-changes :cards])
 ;; => {[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] -1 [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}] 1}
 ```
 
 `:stage-deltas` is all zeros, because no row of IDs changed: the
 clause reads `:manager` and nobody's manager changed. `:output-count`
-counts the rows of maps that entered and left.
+counts the rows of maps that entered and left. `:entities-pulled` is
+the number of entities whose map the stage pulled in this transaction:
+here Bob, whose map holds Maya's name.
 
 **The work of the stage follows the change, not the view.** A
 transaction costs one lookup for each changed fact of an attribute
@@ -712,25 +714,35 @@ view of ten thousand cards in which one name changes pulls the cards
 that show that name. Renaming someone who is the manager in a
 thousand cards pulls a thousand maps, since each of them did change.
 
-Two kinds of pattern make the view wake more often than its names
-suggest.
+Two kinds of pattern wake the view for a change to any attribute of
+the database. They differ in what they then pull.
 
-* **`*` reads every attribute.** The view is advanced by a change to
-  any attribute of the database, and it pulls again the maps that read
-  the changed entity.
-* **A [reverse reference](pull.md#reverse) depends on whether the
+* **`*` reads every attribute.** The view pulls again the maps that
+  read the changed entity, whatever the attribute. A map that comes
+  out equal is dropped, and the result keeps its identity.
+* **A [reverse reference](pull.md#reverse) depends on whether an
   entity exists.** `d/pull` shows the references to an entity only
-  when the entity has a fact of its own, so the first fact of an
-  entity, of any attribute, can change a map. Such a view is also
-  advanced by a change to any attribute. A map that comes out equal
-  is dropped, and the result keeps its identity.
+  when the entity has a fact of its own. So the first fact of an
+  entity, or the retraction of its last, can change a map whatever
+  the attribute of that fact. For a changed fact of an attribute that
+  the pattern does not name, the stage asks whether a map read the
+  fact's entity and, if one did, whether the entity had a fact before
+  the transaction and has one after it. That is at most three lookups
+  for the fact. It pulls only when the answer changed, so an edit to
+  an unrelated attribute of a team's member pulls nothing. A change to
+  an attribute that the pattern names costs what it costs any pattern.
 
 A view with a pulled column is advanced after every other view of the
 transaction, so that a map which shows a
 [derived attribute](derive.md) reads its final value. When a derived
-attribute is registered or dropped later, the views whose pattern
-holds `*` pull their maps again, since `*` then names one more
-attribute or one fewer.
+attribute is registered or dropped later, no transaction reports the
+facts that arrive or go. The views whose pattern holds `*` or a
+reverse reference then pull every map again: `*` names one more
+attribute or one fewer, and an entity whose only facts were of that
+attribute comes into existence or goes out of it.
+
+A row that leaves is not pulled. Its entity is forgotten with the row,
+unless another row still shows it.
 
 [`d/explain`](#explain) reports the stage under `:pulls`.
 
