@@ -10,7 +10,7 @@
 <span id="how-the-directory-stores-fields"></span>
 <span id="searching-by-prefix"></span>
 
-EvaCol stores each [fact](eav.md#eav) once, in a table chosen by the
+EvaCol keeps each [fact](eav.md#eav) in one table, chosen by the
 fact's attribute. **EV per A** is the name of this layout. Every
 attribute (A) has one table of two columns, entity IDs (E) and values
 (V). The same position in both columns describes one fact, and the
