@@ -191,7 +191,10 @@ Explained in [EV per A](storage.md#datoms).
 
 Evaluates `query` against `db` and returns a set of rows. Each row is a
 vector with one element for each entry of `:find`. `inputs` supplies
-one value for each variable that follows `$` in `:in`, in order.
+one argument for each [binding](queries.md#inputs) that follows `$` in
+`:in`, in order: a value for a variable, a collection for
+`[?x ...]`, a tuple for `[?x ?y]` and a collection of tuples for
+`[[?x ?y]]`.
 
 No result is kept between calls. Only the compiled steps of a query
 vector are remembered, as

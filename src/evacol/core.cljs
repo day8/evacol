@@ -106,7 +106,8 @@
 (defn- register [db k spec query inputs]
   (check-name db k)
   (let [[prepared loaded] (flow/prepare db query inputs)]
-    (install prepared k spec (assoc loaded :inputs (vec inputs) :advance flow/advance)
+    ;; The plan holds its own copy of a collection, tuple or relation input.
+    (install prepared k spec (assoc loaded :inputs (or (:inputs loaded) (vec inputs)) :advance flow/advance)
              (get-in loaded [:projection :result]))))
 
 (defn materialise
@@ -218,6 +219,16 @@
   [db attr e]
   (storage/string-block (facts/table db attr) e))
 
+(defn- describe-step [step]
+  (if (= :or (:kind step))
+    (cond-> {:kind :or
+             :branches (mapv #(mapv describe-step (:steps %)) (:branches step))}
+      (:retain step) (assoc :retain (:retain step)))
+    (cond-> (assoc (into {} (filter (comp #{:source :access :kind :cols :expr :elements
+                                            :negative? :scan-filter :retain} key)) step)
+                   :left-keys (count (:left step)))
+      (= :input (:kind step)) (assoc :variables (:terms step)))))
+
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
@@ -225,12 +236,7 @@
     (cond-> {:dependencies deps :rows (count (view db k))}
       reach (assoc :closure source)
       histogram (assoc :value-counts {:attribute histogram :groups (count (:support projection))})
-      steps (assoc :steps
-                   (mapv (fn [step]
-                           (assoc (into {} (filter (comp #{:source :access :kind :cols :expr
-                                                           :negative? :scan-filter :retain} key)) step)
-                                  :left-keys (count (:left step))))
-                         steps)))))
+      steps (assoc :steps (mapv describe-step steps)))))
 
 (defn- trim-arrangements [db]
   (assoc db :arrangements
@@ -239,7 +245,7 @@
                      (let [path [source cols]]
                        (assoc-in out path (get-in (:arrangements db) path)))
                      out))
-                 {} (mapcat :steps (vals (:plans db))))))
+                 {} (query/all-steps (mapcat :steps (vals (:plans db)))))))
 
 (defn drop-view
   "Detach a leaf view from this branch. Remove its column if it is derived.

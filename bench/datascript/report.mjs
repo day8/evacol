@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -112,6 +112,28 @@ const labels = {
     'id-set-all': 'Set a value by ID for everyone in one transaction',
     'pull-id': 'Fetch the same 1,024 people by ID'
   },
+  'choices': {
+    'in-names-2': 'Find people with either of two names',
+    'in-names-q4': 'Return IDs, surnames and ages for men with either name',
+    'in-count': 'Count the people with each of three names',
+    'in-pairs': 'Find people who match one of eight pairs of name and age',
+    'in-surnames-16': 'Return IDs and surnames for 16 surnames',
+    'in-surnames-16-indexed': 'The same 16 surnames, with the surname indexed',
+    'in-ids-40': 'Return names and ages for 40 scattered IDs',
+    'in-ids-1024': 'Return names and ages for 1,024 scattered IDs',
+    'in-after-lookup': 'Return salaries of the Ivans with one of 16 surnames',
+    'or-two': 'Find people named Ivan or aged 35',
+    'or-count': 'Count people named Ivan or aged 35',
+    'or-then-join': 'Return surnames and ages of men named Ivan or surnamed L7',
+    'or-after-join': 'Return salaries of Ivans under 20 or paid over $90,000',
+    'or-join': 'Find Ivans aged 35 or known as A3',
+    'in-names-edit+fresh': 'Edit and run the two-name query again',
+    'in-names-build': 'Build the two-name result as a view',
+    'in-names-edit+view': 'Edit and read the maintained two-name result',
+    'or-edit+fresh': 'Edit and run the name-or-age query again',
+    'or-build': 'Build the name-or-age result as a view',
+    'or-edit+view': 'Edit and read the maintained name-or-age result'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -126,7 +148,8 @@ for (const shape of shapes) {
 const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain', 'q4-read',
   'q4-edit+view', 'add-person-block64', 'retract-scattered-block64', 'leader-1024-by-hand',
   'explicit-all', 'explicit-person', 'explicit-follows', 'explicit-existing',
-  'id-all', 'id-person', 'id-back', 'id-forward', 'id-set-person', 'id-set-all', 'pull-id'])
+  'id-all', 'id-person', 'id-back', 'id-forward', 'id-set-person', 'id-set-all', 'pull-id',
+  'in-names-build', 'in-names-edit+view', 'or-build', 'or-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -205,6 +228,11 @@ function sections(rows, info) {
     people: comparison('people', ['q1', 'q2', 'q3', 'q4', 'q4-early', 'q5-miss', 'q5-hit'], true),
     joins: comparison('joins', Object.keys(labels.joins), true),
     salary: comparison('people', ['salary-count', 'salary-ids', 'qpred1', 'qpred2'], true),
+    inputs: comparison('choices', ['in-names-2', 'in-names-q4', 'in-count', 'in-pairs', 'in-surnames-16',
+      'in-surnames-16-indexed', 'in-ids-40', 'in-ids-1024', 'in-after-lookup'], true),
+    disjunctions: comparison('choices', ['or-two', 'or-count', 'or-then-join', 'or-after-join', 'or-join'], true),
+    choiceViews: comparison('choices', ['in-names-edit+fresh', 'in-names-build', 'in-names-edit+view',
+      'or-edit+fresh', 'or-build', 'or-edit+view']),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

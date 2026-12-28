@@ -263,7 +263,21 @@
         [[:pairs '[:find ?x ?y :where [?x :alias ?a] [?y :alias ?a]]]
          [:missing '[:find ?e :where [?e :name _] (not [?e :alias "A1"])]]
          [:totals '[:find ?n (sum ?s) (count ?s) :with ?e
-                    :where [?e :name ?n] [?e :salary ?s] [?e :alias _]]]]))
+                    :where [?e :name ?n] [?e :salary ?s] [?e :alias _]]]
+         ;; Inputs that bind many values, and clauses joined by or.
+         [:any-name '[:find ?e ?n :in $ [?n ...] :where [?e :name ?n]]
+          ["Ivan" "Anastasia" "Nobody"]]
+         [:paired '[:find ?e :in $ [[?n ?a]] :where [?e :name ?n] [?e :age ?a]]
+          [["Ivan" 35] ["Anastasia" 35] ["N3" 1]]]
+         [:either '[:find ?e :where (or [?e :name "Ivan"] [?e :age 35])]]
+         [:either-sum '[:find (count ?e) (sum ?s)
+                        :where [?e :salary ?s]
+                        (or [?e :name "Ivan"] [?e :alias "A1"]
+                            (and [?e :sex :male] [(> ?s 50000)]))]]
+         [:aliased '[:find ?e ?n
+                     :where [?e :name ?n]
+                     (or-join [?e] [?e :alias "shared"]
+                              (and [?e :alias ?a] [(= ?a "A1")]))]]]))
 
 (defn- answers [ref]
   (into {} (for [[k q & args] history-queries

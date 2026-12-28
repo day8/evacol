@@ -127,3 +127,39 @@
   (ds/q '[:find ?x ?y :in $ % :where (path ?x ?y)] ref
         '[[(path ?x ?y) [?x :link ?y]]
           [(path ?x ?y) [?x :link ?z] (path ?z ?y)]]))
+
+;; Queries that accept any of several values, or either of two clauses.
+;; The people are those of the first suite. A second pair of databases
+;; indexes the surname in both libraries.
+(def indexed-schema (assoc-in schema [:last-name :index?] true))
+(def indexed-reference (assoc reference :last-name {:db/index true}))
+
+(def by-names '[:find ?e :in $ [?n ...] :where [?e :name ?n]])
+(def by-surnames '[:find ?e ?l :in $ [?l ...] :where [?e :last-name ?l]])
+(def by-ids '[:find ?e ?n ?a :in $ [?e ...] :where [?e :name ?n] [?e :age ?a]])
+(def either '[:find ?e :where (or [?e :name "Ivan"] [?e :age 35])])
+
+;; Each case is [key query & inputs]. An input that is a function takes the
+;; number of people.
+(def choices
+  [[:in-names-2 by-names ["Ivan" "N3"]]
+   [:in-surnames-16 by-surnames (mapv #(str "L" (* 2 %)) (range 16))]
+   [:in-names-q4 '[:find ?e ?l ?a :in $ [?n ...]
+                   :where [?e :name ?n] [?e :last-name ?l] [?e :age ?a] [?e :sex :male]]
+    ["Ivan" "N3"]]
+   [:in-ids-40 by-ids (fn [n] (mapv #(inc (mod (* 521 %) n)) (range 40)))]
+   [:in-ids-1024 by-ids (fn [n] (mapv #(inc (mod (* 521 %) n)) (range 1024)))]
+   [:in-after-lookup '[:find ?e ?s :in $ [?l ...]
+                       :where [?e :name "Ivan"] [?e :last-name ?l] [?e :salary ?s]]
+    (mapv #(str "L" (* 2 %)) (range 16))]
+   [:in-pairs '[:find ?e :in $ [[?n ?a]] :where [?e :name ?n] [?e :age ?a]]
+    (mapv (fn [i] [(if (even? i) "Ivan" "N3") (+ 30 i)]) (range 8))]
+   [:in-count '[:find ?n (count ?e) :in $ [?n ...] :where [?e :name ?n]] ["Ivan" "N3" "N5"]]
+   [:or-two either]
+   [:or-count '[:find (count ?e) :where (or [?e :name "Ivan"] [?e :age 35])]]
+   [:or-then-join '[:find ?e ?l ?a :where (or [?e :name "Ivan"] [?e :last-name "L7"])
+                    [?e :last-name ?l] [?e :age ?a] [?e :sex :male]]]
+   [:or-after-join '[:find ?e ?s :where [?e :name "Ivan"] [?e :salary ?s] [?e :age ?a]
+                     (or [(< ?a 20)] [(> ?s 90000)])]]
+   [:or-join '[:find ?e :where [?e :name "Ivan"]
+               (or-join [?e] [?e :age 35] (and [?e :alias ?x] [(= ?x "A3")]))]]])

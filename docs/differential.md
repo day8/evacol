@@ -20,13 +20,17 @@ database.
 `d/materialise` compiles each clause of the query into one step, in
 the order the clauses are written. `d/q` compiles a query in the same
 way, then [evaluates it once](execution.md) and keeps nothing. A view
-keeps its steps and their working state in the database value.
+keeps its steps and their working state in the database value. Two
+things add to the picture later on this page: [an `or`](#or) is one
+step that holds a pipeline for each branch, and
+[a collection input](#inputs) is a step of its own.
 
 A step has up to two inputs.
 
 * The **left input** is the [bindings](eav.md#patterns) produced by
   the step before it. The first step receives a single starting
-  binding, which holds the view's inputs and is otherwise empty.
+  binding, which holds the view's scalar inputs and is otherwise
+  empty.
 * The **right input** is the rows of the step's **source**: the EV
   table of the attribute a pattern names, or the result of the view a
   view clause names. Only a pattern has a right input.
@@ -300,7 +304,9 @@ there under the key 102.
 A step replaces its index after it has computed its output, which is
 how the second term sees the old left input. A step whose left input
 didn't change keeps the index it had. Predicates and expressions keep
-nothing, because their output depends on one binding at a time.
+nothing, because their output depends on one binding at a time. A
+pattern step inside a branch of an [`or`](#or) keeps its index like
+any other.
 
 [`d/explain`](#explain) reports the number of keys in each step's
 index as `:left-keys`. The first raise adds one key to step 4, which
@@ -466,6 +472,90 @@ his row enters the view.
 (:view-changes removal) ;; => {:unassigned {[102 "Bob"] 1}}
 ```
 
+## An `or` adds the changes of its branches { #or }
+
+A [disjunction](queries.md#or) compiles to one step that holds a
+pipeline of its own for each branch. A changed binding that reaches
+the step is sent down every branch. A changed fact goes to the pattern
+steps inside the branches that read its attribute, and each of those
+keeps an index of its left input as any pattern step does. **The
+output of the step is the sum of what its branches put out.**
+
+A sum adds weights. A binding that satisfies two branches leaves the
+step with weight 2, one for each way of deriving it. Nothing after the
+step has to know. A later step carries the weight along, and the
+projection's [support count](#support-counts) turns it back into one
+row. So the row is in the result once and an aggregate counts it once.
+When one of the two branches stops holding, the weight falls from 2 to
+1, the support count stays above zero and no change is reported. The
+row leaves when its last branch lets go.
+
+For example, the view below lists everyone who is in Engineering or
+earns at least $100,000. Maya qualifies both ways. Moving her to Sales
+takes one way from her, and the view is unchanged. Cutting her pay
+then takes the other, and her row leaves.
+
+```clojure
+(def valued
+  '[:find ?e
+    :where
+    [?e :salary ?pay]
+    (or [?e :dept :engineering] [(>= ?pay 100000)])])
+
+(def with-or (d/materialise db :valued valued))
+
+(d/view with-or :valued) ;; => #{[101] [102] [103]}
+
+(def moved (d/with with-or [{:db/id 101 :dept :sales}]))
+
+(get-in moved [:work :valued])  ;; => {:stage-deltas [0 1] :output-count 0}
+(:view-changes moved)           ;; => {}
+
+(def lowered (d/with (:db-after moved) [{:db/id 101 :salary 90000}]))
+
+(get-in lowered [:work :valued])         ;; => {:stage-deltas [2 1] :output-count 1}
+(get-in lowered [:view-changes :valued]) ;; => {[101] -1}
+```
+
+In both transactions one change leaves the `or`: `?e = 101` with `-1`.
+The first lowers the support count of `[101]` from 2 to 1, and the
+second lowers it from 1 to 0. `:stage-deltas` has one number for the
+whole `or`, whatever happens inside its branches.
+
+An [`or-join`](queries.md#or-join) works the same way, with one more
+task. A variable that is local to a branch is dropped where the branch
+ends. The bindings that differed only in that variable become one
+binding whose weight is the sum of theirs, as when
+[a step drops a variable](#cancellation) that nothing later uses.
+
+## A collection input is a source that never changes { #inputs }
+
+A [collection or relation input](queries.md#collection-inputs) is
+fixed when the view is registered, so it is compiled into the pipeline
+as a step of its own: a join whose right input is the rows of the
+collection. A changed binding that reaches the step is joined with
+those rows. Because the rows never change, the second term of the
+[join rule](#join-rule) is always empty, and the step keeps no index
+of its left input.
+
+The step stands just before the first clause that names one of the
+input's variables, so that the clause finds them bound. There is one
+exception. When that clause is a pattern that can already find its
+value by entity ID, the input step follows the pattern and tests the
+value the pattern found. A collection of departments placed after
+`[?e :dept ?dept]`, with `?e` bound, is then one lookup for each
+entity and one test of membership, where binding the department first
+would look each entity up once for every department.
+
+An input that no clause names joins after the last clause when
+`:find` or `:with` shows one of its variables. When nothing shows
+them, its elements cannot change the result and it adds no step. An
+input with no elements leaves the view empty for good, since no match
+can start.
+
+A scalar or a tuple input is not a step. Its values are in the
+starting binding.
+
 ## Views that read other views { #views-on-views }
 
 A step that reads another view through a
@@ -512,7 +602,7 @@ that the transaction advanced. For a view made with `d/materialise` or
   the order of the clauses. Each number counts the distinct rows that
   left the step: the bindings in its output after variables were
   dropped and equal rows were added together, leaving out those whose
-  weights came to zero.
+  weights came to zero. An `or` is one step and has one number.
 * **`:output-count`** is the number of result rows that entered or
   left the view.
 
@@ -580,11 +670,14 @@ the step is absent.
 
 | Key | Value |
 | --- | --- |
-| `:kind` | `:pattern` or `:expression`. A predicate is an expression. |
+| `:kind` | `:pattern`, `:expression`, `:or` or `:input`. A predicate is an expression. |
+| `:branches` | For an `or`, a vector with one entry for each branch: the vector of that branch's steps, each described by these same keys. |
+| `:variables` | For an input step, the variables its collection or relation binds. |
+| `:elements` | For an input step, the number of distinct rows it was given. |
 | `:source` | The attribute or view a pattern reads. |
 | `:negative?` | Whether a pattern is negated. |
-| `:cols` | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. |
-| `:access` | The pattern's [access path](execution.md#access-paths), one of six keywords. |
+| `:cols` | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. For an input step, the positions among its `:variables`. |
+| `:access` | The pattern's [access path](execution.md#access-paths), one of six keywords. An input step has `:given`. |
 | `:expr` | The form of a predicate or expression. |
 | `:scan-filter` | The operator and constant of a predicate that the first step applied during its scan when the view was built. |
 | `:retain` | The variables the step's output keeps. Present when a variable bound so far is no longer needed. |

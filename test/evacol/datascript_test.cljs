@@ -661,3 +661,172 @@
     (is (= [[10]] (js->clj (ref/q "[:find ?v :where [[\"email\" \"e1\"] \"score\" ?v]]" other))))
     (is (= #{} (d/q '[:find ?v :where [[:email "e1"] :score ?v]] db)))
     (is (= #{[10]} (d/q '[:find ?v :in $ ?e :where [?e :score ?v]] db (d/entid db [:email "e1"]))))))
+
+(def ^:private disjunctions
+  ;; Each entry is a query and its inputs. DataScript reads a collection
+  ;; from a JavaScript array.
+  [['[:find ?e :where (or [?e :team "Sales"] [?e :tag "oncall"])]]
+   ['[:find ?e ?team :where [?e :team ?team] (or [?e :pay 100] [?e :tag "skill-3"] [?e :mentor 1])]]
+   ['[:find (count ?e) (sum ?p) :where [?e :pay ?p] (or [?e :team "Sales"] [?e :tag "oncall"])]]
+   ['[:find ?team (count ?e) :where [?e :team ?team] [?e :pay ?p]
+      (or [?e :tag "oncall"] (and [(> ?p 100)] [?e :mentor 2]) [?e :mentor 3])]]
+   ['[:find (sum ?p) :with ?e :where [?e :pay ?p] (or [?e :tag "oncall"] [?e :tag "skill-1"])]]
+   ['[:find ?a ?b :where (or [?a :mentor ?b] (and [?b :mentor ?a] [?a :team "Sales"]))]]
+   ['[:find ?e ?x :where [?e :pay ?p] (or [?e :team ?x] [?e :tag ?x]) (or [(> ?p 100)] [?e :mentor 2])]]
+   ['[:find ?e :where [?e :team _]
+      (or-join [?e] (not [?e :tag "oncall"]) (and [?e :mentor ?m] [?m :team "Sales"]))]]
+   ['[:find ?e ?p :where [?e :pay ?p]
+      (or-join [?e ?p] (and [?r :mentor ?e] [?r :pay ?p])
+               (and [?e :mentor ?m] [?m :pay ?q] [(< ?q ?p)]))]]
+   ['[:find ?e ?m :where [?e :mentor ?m]
+      (or-join [?e] (and [?e :mentor ?m] [?m :tag "oncall"])
+               (and [?e :tag ?t] (or-join [?t] (and [?m :tag ?t] [?m :team "Sales"]))))]]
+   ['[:find ?e ?t :where [?e :pay ?p] (or [(< ?p 90)] [(> ?p 110)]) [?e :tag ?t]]]
+   ['[:find ?e :in $ [?team ...] :where [?e :team ?team]] ["Sales" "Legal"]]
+   ['[:find ?e :in $ [?team ...] :where [?e :team ?team]] []]
+   ['[:find ?team (count ?e) (sum ?p) :in $ [?team ...] :where [?e :team ?team] [?e :pay ?p]]
+    ["Sales" "Engineering" "Sales"]]
+   ['[:find ?e ?t :in $ [?e ...] :where [?e :tag ?t]] [1 2 3 5 8 40]]
+   ['[:find ?e :in $ [?tag ...] [?least ...] :where [?e :tag ?tag] [?e :pay ?p] [(> ?p ?least)]]
+    ["oncall" "skill-2"] [95 110]]
+   ['[:find ?e ?team :in $ [?team ...] :where [?e :pay ?p] [(> ?p 100)] [?e :team ?team]]
+    ["Sales"]]
+   ['[:find ?e ?x :in $ [?x ...] :where [?e :pay 100]] [1 2]]
+   ['[:find ?e :in $ [?x ...] :where [?e :pay 100]] []]
+   ['[:find ?e :in $ [?team ?least] :where [?e :team ?team] [?e :pay ?p] [(>= ?p ?least)]]
+    ["Sales" 100]]
+   ['[:find ?e ?least :in $ [[?team ?least]] :where [?e :team ?team] [?e :pay ?p] [(>= ?p ?least)]]
+    [["Sales" 100] ["Engineering" 110] ["Legal" 0] ["Sales" 90]]]
+   ['[:find ?e ?label :in $ [[?p ?label]] :where [?e :team "Sales"] [?e :pay ?p]]
+    [[100 "par"] [91 "low"] [102 "high"] [100 "even"]]]
+   ['[:find ?e ?m :in $ [?team ...] [?tag ...]
+      :where [?e :mentor ?m] (or [?e :team ?team] [?m :tag ?tag])]
+    ["Sales"] ["oncall" "skill-5"]]
+   ['[:find ?e ?team :in $ [?team ...] :where [?e :pay _] (not [?e :team ?team])]
+    ["Sales" "Engineering"]]])
+
+(defn- ref-query-with [query ref-db inputs]
+  (let [q (walk/postwalk (fn [x] (if (contains? schema x) (name x) x)) query)]
+    ;; The package is compiled separately, so call it as plain JavaScript.
+    ;; ClojureScript's apply would read this build's property names from it.
+    (into #{} (map vec)
+          (array-seq (.apply ref/q nil (into-array (into [(pr-str q) ref-db] (map clj->js) inputs)))))))
+
+(deftest inputs-and-disjunction-agree
+  (let [named (map-indexed (fn [i entry] (into [(keyword (str "d" i))] entry)) disjunctions)
+        check (fn [[db ref-db] tx]
+                (let [db (d/db-with db tx)
+                      ref-db (ref/db_with ref-db (reference-tx tx))]
+                  (doseq [[k q & inputs] named]
+                    (is (= (ref-query-with q ref-db inputs) (apply d/q q db inputs) (d/view db k))
+                        (pr-str q inputs)))
+                  [db ref-db]))
+        db (reduce (fn [db [k q & inputs]] (apply d/materialise db k q inputs))
+                   (d/empty-db schema) named)
+        ref-db (ref/empty_db #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+                                  "mentor" #js {":db/valueType" ":db.type/ref"}})
+        root (check [db ref-db]
+                    (vec (mapcat (fn [e] [[:db/add e :team (if (< e 5) "Sales" "Engineering")]
+                                          [:db/add e :pay (+ 90 (* 3 e))]
+                                          [:db/add e :tag "oncall"]
+                                          [:db/add e :mentor (inc (mod e 12))]])
+                                 (range 1 13))))]
+    (reduce (fn [parent i]
+              (let [e (inc (mod (* i 7) 12))]
+                (check (if (zero? (mod i 23)) root parent)
+                       [[:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                        [:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                        [:db/add e :mentor (inc (mod i 12))]
+                        [(if (< (mod i 5) 3) :db/retract :db/add) e :tag "oncall"]
+                        [(if (odd? i) :db/add :db/retract) (inc (mod i 12)) :tag (str "skill-" (mod i 4))]
+                        [:db/add e :tag (str "skill-" (mod i 7))]])))
+            root (range 96))))
+
+(deftest input-and-disjunction-boundaries
+  ;; Pin what each library does with a form or a value at the edge.
+  (let [tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100] [:db/add 2 :team "Legal"] [:db/add 2 :pay 90]
+            [:db/add 2 :mentor 1]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}})
+                           (reference-tx tx))
+        theirs (fn [q & inputs] (try (ref-query-with q other inputs)
+                                     (catch :default _ :refused)))
+        ours (fn [q & inputs] (try (apply d/q q db inputs)
+                                   (catch :default _ :refused)))
+        both (fn [q & inputs] [(apply theirs q inputs) (apply ours q inputs)])
+        by-team '[:find ?e :in $ [?team ...] :where [?e :team ?team]]]
+    ;; Both refuse a value that is not a collection.
+    (is (= [:refused :refused] (both by-team "Sales")))
+    (is (= [:refused :refused] (both by-team 7)))
+    ;; DataScript reads nil as an empty collection. Here nil is refused.
+    (is (= [#{} :refused] (both by-team nil)))
+    ;; Both ignore the elements of a tuple past the last variable and refuse a short one.
+    (is (= [#{[1]} #{[1]}]
+           (both '[:find ?e :in $ [?team ?pay] :where [?e :team ?team] [?e :pay ?pay]]
+                 ["Sales" 100 :more])))
+    (is (= [:refused :refused]
+           (both '[:find ?e :in $ [?team ?pay] :where [?e :team ?team] [?e :pay ?pay]] ["Sales"])))
+    ;; Both refuse a variable that two bindings name.
+    (is (= [:refused :refused]
+           (both '[:find ?e :in $ [?team ...] ?team :where [?e :team ?team]]
+                 ["Sales" "Legal"] "Sales")))
+    ;; DataScript nests binding forms to any depth. Here there are four shapes.
+    (is (= [#{[1]} :refused]
+           (both '[:find ?e :in $ [[?team ?pay] ...] :where [?e :team ?team] [?e :pay ?pay]]
+                 [["Sales" 100]])))
+    (is (= [#{[1] [2]} :refused]
+           (both '[:find ?e :in $ [[?team [?pay ...]]] :where [?e :team ?team] [?e :pay ?pay]]
+                 [["Sales" [100]] ["Legal" [90 91]]])))
+    ;; DataScript lets a binding ignore its whole argument.
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ _ :where [?e :team "Sales"]] 5)))
+    ;; Both refuse an or whose branches bind different variables.
+    (is (= [:refused :refused] (both '[:find ?e :where (or [?e :team "Sales"] [?e :mentor ?m])])))
+    (is (= [:refused :refused]
+           (both '[:find ?e :where (or [?e :team "Sales"] (and [?e :mentor ?m] [?m :pay 100]))])))
+    ;; Both let a branch leave out a variable that is already bound.
+    (is (= [#{[1 100] [2 90]} #{[1 100] [2 90]}]
+           (both '[:find ?e ?p :where [?e :pay ?p] (or [(> ?p 95)] [?e :team "Legal"])])))
+    ;; A variable outside the list of or-join is another variable in both.
+    (is (= [#{[2 90]} #{[2 90]}]
+           (both '[:find ?e ?p :where [?e :pay ?p] (or-join [?e] (and [?e :mentor ?p] [?p :pay 100]))])))
+    ;; Both refuse an or with no branch and an or-join that leaves a listed variable unbound.
+    (is (= [:refused :refused] (both '[:find ?e :where [?e :pay _] (or)])))
+    (is (= [:refused :refused]
+           (both '[:find ?e ?m :where (or-join [?e ?m] [?e :team "Sales"] [?e :mentor ?m])])))
+    ;; Both refuse a group outside an or.
+    (is (= [:refused :refused] (both '[:find ?e :where (and [?e :team "Sales"] [?e :pay 100])])))
+    ;; DataScript accepts required variables in or-join and negation of
+    ;; several clauses. Here each is refused.
+    (is (= [#{[2]} :refused]
+           (both '[:find ?e :where [?e :pay ?p] (or-join [[?p] ?e] (and [?e :mentor ?m] [?m :pay ?q] [(< ?p ?q)]))])))
+    (is (= [#{[2]} :refused]
+           (both '[:find ?e :where [?e :pay _] (or [?e :team "Legal"] (not [?e :pay 100] [?e :team "Sales"]))])))
+    (is (= [#{[2]} :refused]
+           (both '[:find ?e :where [?e :pay _] (or [?e :team "Legal"] (not-join [?e] [?e :team "Sales"]))])))
+    ;; DataScript lets a binding of blanks alone ignore its argument.
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [_ ...] :where [?e :team "Sales"]] [1 2])))
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [_ _] :where [?e :team "Sales"]] [1 2])))
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [[_ _]] :where [?e :team "Sales"]] [[1 2]])))
+    ;; DataScript takes the variables of or-join as a list too.
+    (is (= [#{[1]} :refused] (both '[:find ?e :where [?e :team _] (or-join (?e) [?e :pay 100])])))
+    ;; DataScript refuses an or whose branch holds an or-join with a local
+    ;; variable. Here the local variable ends inside the branch.
+    (is (= [:refused #{[2]}]
+           (both '[:find ?e :where [?e :team _]
+                   (or [?e :pay 77] (or-join [?e] (and [?e :mentor ?m] [?m :pay 100])))])))
+    ;; A variable in both positions of the pattern that first binds it:
+    ;; DataScript takes the value of any fact, and here the fact must point
+    ;; at its own entity. Once the variable is bound, both compare.
+    (is (= [#{[1]} #{}] (both '[:find ?x :where [?x :mentor ?x]])))
+    (is (= [#{} #{}] (both '[:find ?m :where [?e :mentor ?m] [?m :mentor ?m]])))
+    ;; Both accept a predicate whose two operands are one variable.
+    (is (= [#{[1] [2]} #{[1] [2]}] (both '[:find ?e :where [?e :pay ?p] [(= ?p ?p)]])))
+    (is (= [#{} #{}] (both '[:find ?e :where [?e :pay ?p] [(< ?p ?p)]])))
+    ;; DataScript reads a JavaScript array as a collection. Here a collection
+    ;; is a ClojureScript collection or sequence, lazy or not.
+    (is (= [#{[1]} :refused] (both by-team #js ["Sales"])))
+    (is (= [#{[1]} #{[1]}] (both by-team (map identity ["Sales" "Nowhere"]))))
+    (is (= [#{[1] [2]} #{[1] [2]}] (both by-team (concat (list "Sales") (keys {"Legal" 1})))))
+    ;; An empty collection gives no rows in both, even for a variable nothing uses.
+    (is (= [#{} #{}] (both by-team [])))
+    (is (= [#{} #{}] (both '[:find ?e :in $ [?x ...] :where [?e :team "Sales"]] [])))))

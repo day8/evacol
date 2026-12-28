@@ -69,10 +69,14 @@ subscription's value is the query's result, a set of rows.
 
 A **subscription vector** is a subscription's ID followed by any
 arguments, such as `[::earners 100000]`. The arguments become the
-query's [scalar inputs](queries.md#inputs). They are matched in order
-to the variables that follow `$` in `:in`, and there must be exactly
-as many arguments as variables. A query with no `:in` takes a
-subscription vector that holds the ID alone.
+query's [inputs](queries.md#inputs). They are matched in order to the
+bindings that follow `$` in `:in`, and there must be exactly as many
+arguments as bindings. The argument for a
+[collection binding](queries.md#collection-inputs) is a collection, as
+in `[::people-on ["team-0" "team-1"]]`. A list or a lazy sequence with
+the same elements is the same argument, and a subscription that
+builds its collection afresh keeps its view. A query with no `:in`
+takes a subscription vector that holds the ID alone.
 
 For example, the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs)
@@ -218,7 +222,9 @@ registers a subscription for the IDs of the people on one team.
 The team is an input, so `[::people "team-0"]` and
 `[::people "team-1"]` are separate live queries with separate
 results. Each finds its rows by the value of `:team`. All of them read
-one arrangement, which maps each team to the entity IDs on it.
+one arrangement, which maps each team to the entity IDs on it. A live
+query that takes a collection of teams, with `:in $ [?team ...]`,
+reads the same arrangement and looks each of its teams up in it.
 
 * **The first live query builds it.** Later ones reuse it when they
   read the same attribute or view by the same key columns.
