@@ -4,6 +4,7 @@
   (:require [evacol.reachability :as reach]
             [evacol.facts :as facts]
             [evacol.flow :as flow]
+            [evacol.pull :as pull]
             [evacol.query :as query]
             [evacol.storage :as storage]
             [evacol.transition :as transition]))
@@ -22,15 +23,18 @@
 
 (defn pull
   "Return the requested attributes of an entity or nil for a missing entity.
-   Use '[*] for every attribute. Many-valued fields are sets."
+   Use * for every attribute. Many-valued fields are sets. A map such as
+   {:manager [:name]} replaces a reference with the entity it names.
+   :_manager reads the reference backwards. In a map, ... or a depth in
+   place of the inner pattern repeats the pattern along the reference."
   [db attrs id]
-  (facts/pull db attrs id))
+  (pull/pull db attrs id))
 
 (defn pull-many
   "Return one pull result per ID in caller order, including repeated IDs
    and nil for each missing entity. Explicit fields can be read in batches."
   [db attrs ids]
-  (facts/pull-many db attrs ids))
+  (pull/pull-many db attrs ids))
 
 (defn datoms
   "Sequence of [entity value] pairs for an attribute in entity order."

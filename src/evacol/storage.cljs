@@ -241,10 +241,20 @@
         (when b
           (when-some [i (first-row b e)] (value-at b i)))))))
 
+(defn- run-array [b start e]
+  (let [out (array)]
+    (loop [i start]
+      (.push out (value-at b i))
+      (let [j (inc i)]
+        (when (and (< j (length b)) (== (entity-at b j) e)) (recur j))))
+    out))
+
 (defn gather!
   "Walk one attribute in entity order. Write each value to the caller's
-   private column at its original request position, including duplicates."
-  [{:keys [blocks]} many? ids order col]
+   private column at its original request position, including duplicates.
+   The values of a many-valued attribute are a set, or an array when the
+   caller only wants to walk them."
+  [{:keys [blocks]} many? ids order col arrays?]
   (let [first-id (aget ids (if order (aget order 0) 0))
         start (or (first (floor-entry blocks first-id)) first-id)
         n (alength ids)]
@@ -260,7 +270,9 @@
                         (if (>= e end) j
                             (do
                               (when-some [r (first-row b e)]
-                                (aset col ix (if many? (run-values b r e) (value-at b r))))
+                                (aset col ix (if many?
+                                               (if arrays? (run-array b r e) (run-values b r e))
+                                               (value-at b r))))
                               (recur (inc j)))))))]
           (recur j more))))))
 

@@ -81,6 +81,22 @@
    [:same-age '[:find ?x ?y :where [?x :name "Ivan"] [?x :age ?a]
                 [?y :age ?a] [?y :name "Ivan"] [(< ?x ?y)]]]])
 
+;; The same tree with its edges also stored the other way round. Each
+;; person's one follower is their single-valued `:leader`, so a pull can go
+;; up to one leader, down to three people, or along either reference to
+;; its end. DataScript returns :db/id only where the pattern names it.
+(def org-schema (assoc follow-schema :leader {:type :ref}))
+(def org-reference (assoc follow-reference :leader {:db/valueType :db.type/ref}))
+
+(defn member [n i]
+  (cond-> (follower n i) (< 1 i) (assoc :leader (quot (inc i) 3))))
+
+(def with-leader [:db/id :name {:leader [:db/id :name]}])
+(def with-follows [:db/id :name {:follows [:db/id :name]}])
+(def with-led [:db/id :name {:_leader [:db/id :name]}])
+(def with-leaders '[:db/id :name {:leader ...}])
+(def with-tree '[:db/id :name {:follows ...}])
+
 (def graph-shapes
   [[:wide 3 3] [:wide 5 3] [:wide 7 3] [:wide 4 6]
    [:long 10 3] [:long 30 3] [:long 30 5]])

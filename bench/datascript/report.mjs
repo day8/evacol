@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], writes: [128, 1024], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -60,6 +60,17 @@ const labels = {
     'same-surname': 'Find everyone with the surname of person 1',
     'same-age': 'Find pairs of Ivans who are the same age'
   },
+  'nested': {
+    'leader-40': 'Fetch 40 people, each with their leader',
+    'leader-40-singly': 'Fetch the same 40 people with one call each',
+    'leader-1024': 'Fetch 1,024 people, each with their leader',
+    'leader-1024-scattered': 'Fetch 1,024 scattered people, each with their leader',
+    'leader-1024-by-hand': 'Build the same 1,024 maps from two flat pulls',
+    'follows-1024': 'Fetch 1,024 people, each with the three they follow',
+    'led-1024': 'Fetch 1,024 people, each with the three they lead',
+    'chain-1024': 'Fetch 1,024 people, each with every leader above them',
+    'tree': 'Fetch one person with everyone below them'
+  },
   'writes': {
     'add-fact': 'Add people, one transaction per fact',
     'add-person': 'Add people, one transaction per person',
@@ -83,7 +94,7 @@ for (const shape of shapes) {
   labels.graphs[`${shape}-cut+view`] = `${shapeName(shape)} • cut a root edge`
 }
 const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain', 'q4-read',
-  'q4-edit+view', 'add-person-block64', 'retract-scattered-block64'])
+  'q4-edit+view', 'add-person-block64', 'retract-scattered-block64', 'leader-1024-by-hand'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -142,7 +153,7 @@ function sections(rows, info) {
     return row
   }
   const comparison = (s, ops, count = false) => table(
-    ['Operation', ...(count ? ['Results'] : []), 'EvaCol', 'DataScript', 'Lower time'],
+    ['Operation', ...(count ? [count === true ? 'Results' : count] : []), 'EvaCol', 'DataScript', 'Lower time'],
     ops.map(op => {
       const r = get(s, op)
       return [r.label, ...(count ? [fmt(r.count)] : []), ...times(r), faster(r)]
@@ -162,6 +173,7 @@ function sections(rows, info) {
     joins: comparison('joins', Object.keys(labels.joins), true),
     salary: comparison('people', ['salary-count', 'salary-ids', 'qpred1', 'qpred2'], true),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
+    nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),
     groups: comparison('employees', ['count-by-dept', 'count-by-dept-filtered', 'count-unindexed-16', 'count-unindexed-1024']),
     writes: comparison('writes', ['add-fact', 'add-person', 'add-64-people', 'add-all', 'retract-ordered', 'retract-scattered', 'retract-batch']),

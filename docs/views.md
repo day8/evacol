@@ -363,7 +363,7 @@ it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
 [Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
-of [EvaCol 97b9d79](https://github.com/day8/evacol/tree/97b9d79d5fa669755fc33d60c644adce0d6be178)
+of [EvaCol ed25fcf](https://github.com/day8/evacol/tree/ed25fcf08e7ae0ae7189e91863aa2b19553efd1d)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
 of the engineers earning at least $100,000. Each sample changed one
@@ -372,15 +372,15 @@ rendering.
 
 | Work on those employees | Median time |
 | --- | ---: |
-| Find eligible IDs once with DataScript | 4.1 ms |
-| Find eligible IDs once with EvaCol | 0.76 ms |
-| Build an EvaCol view once | 21.2 ms |
-| Give one raise and run the EvaCol query again | 0.76 ms |
-| Give one raise and read the updated EvaCol view | 0.015 ms |
+| Find eligible IDs once with DataScript | 6.2 ms |
+| Find eligible IDs once with EvaCol | 1.11 ms |
+| Build an EvaCol view once | 30.6 ms |
+| Give one raise and run the EvaCol query again | 1.15 ms |
+| Give one raise and read the updated EvaCol view | 0.022 ms |
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated
-[29 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
+[28 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
 
 These figures describe one query, one size of database and one kind
 of edit. DataScript was faster at individual inserts and removals.

@@ -81,5 +81,6 @@
                      "employees" (run n pass)
                      "people" (workloads/people n pass)
                      "joins" (workloads/joins n pass)
+                     "nested" (workloads/nested n pass)
                      "writes" (workloads/writes n pass)
                      "graphs" (workloads/graphs pass))))))

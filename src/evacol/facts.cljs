@@ -21,7 +21,7 @@
    :double #(js/Number.isFinite %)
    :ref id? :keyword keyword? :string string? :boolean boolean? :any immutable?})
 
-(defn- check-id [e]
+(defn check-id [e]
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
@@ -283,96 +283,3 @@
   ([db a changes]
    (let [edits (js/Map.)]
      (install-fields (stage-column edits db a changes) edits))))
-
-(defn pull [db attrs e]
-  (check-id e)
-  (when-not (vector? attrs)
-    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [present (get (:directory db) e)
-        all? (= '[*] attrs)
-        schema (:schema db)]
-    ;; The directory already names exactly the attributes of this entity.
-    ;; Explicit requests must still check unknown names, even on a miss.
-    (reduce
-     (fn [m a]
-       (if (= a :db/id)
-         m
-         (let [t (table db a)]
-           (if (or all? (contains? present a))
-             (assoc m a (if (:many? (get schema a))
-                          (storage/lookup t e)
-                          (storage/lookup-one t e)))
-             m))))
-     (when present {:db/id e}) (if all? present attrs))))
-
-(defn- pulled
-  "Build one pull-many row at its final size, or nil for an unknown entity."
-  [dir known e fields cols i]
-  (let [nf (alength fields)
-        found (loop [f 0 c 0]
-                (if (== f nf) c
-                    (recur (inc f) (if (nil? (aget cols f i)) c (inc c)))))]
-    ;; A value proves the entity exists. Only an empty row needs the
-    ;; directory, unless a scattered request has already read it.
-    (when (or (pos? found) (if known (aget known i) (contains? dir e)))
-      (let [kvs (js/Array. (* 2 (inc found)))]
-        (aset kvs 0 :db/id)
-        (aset kvs 1 e)
-        (loop [f 0 j 2]
-          (when (< f nf)
-            (let [v (aget cols f i)]
-              (recur (inc f)
-                     (if (nil? v) j
-                         (do (aset kvs j (aget fields f))
-                             (aset kvs (inc j) v)
-                             (+ j 2)))))))
-        ;; The same map types as assoc. A wide row needs a hash map.
-        (if (< found (.-HASHMAP-THRESHOLD PersistentArrayMap))
-          (PersistentArrayMap. nil (inc found) kvs nil)
-          (.fromArray PersistentHashMap kvs true))))))
-
-(defn pull-many [db attrs ids]
-  (when-not (vector? attrs)
-    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [all? (= attrs '[*])
-        fields (when-not all? (to-array (disj (set attrs) :db/id)))
-        ids (to-array ids)
-        n (alength ids)]
-    (run! #(table db %) fields)
-    (cond
-      (zero? n) []
-      all? (mapv #(pull db attrs %) ids)
-      :else
-      (let [ordered? (loop [i 0 prev 0 ordered? true]
-                       (if (== i n) ordered?
-                           (let [e (aget ids i)]
-                             (check-id e)
-                             (recur (inc i) e (and ordered? (<= prev e))))))
-            ;; Avoid sorting a small scattered request or walking thousands
-            ;; of intervening blocks for distant, already ordered IDs.
-            points? (and (< n 128)
-                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n))))
-            order (when-not (or ordered? points?)
-                    (let [order (js/Uint32Array. n)]
-                      (dotimes [i n] (aset order i i))
-                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
-            dir (:directory db)
-            ;; An unknown entity in a scattered request costs no lookups.
-            known (when points? (.map ids #(contains? dir %)))
-            ;; One array of values per attribute, in request order. A hole
-            ;; reads as nil. Rows are built once all their values are known.
-            cols (.map fields
-                       (fn [a]
-                         (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])
-                               col (js/Array. n)]
-                           (if points?
-                             (dotimes [i n]
-                               (when (aget known i)
-                                 (let [e (aget ids i)
-                                       v (if many? (storage/lookup t e) (storage/lookup-one t e))]
-                                   (when (if many? (seq v) (some? v)) (aset col i v)))))
-                             (storage/gather! t many? ids order col))
-                           col)))
-            rows (js/Array. n)]
-        (dotimes [i n] (aset rows i (pulled dir known (aget ids i) fields cols i)))
-        (vec rows)))))

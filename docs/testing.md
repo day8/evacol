@@ -191,7 +191,8 @@ fresh query and a materialised view. The cases cover grouping, a
 numeric predicate, reference traversal, a self-join, negation and
 `:with`. That is 390 comparisons across six query shapes. Separate
 checks record the [differences](datascript.md#shared-names) for
-selected pulls, references, missing IDs and undeclared attributes.
+selected pulls, references, missing IDs and undeclared attributes,
+and the [differences in a nested pull](datascript.md#nested-pull).
 
 `npm run test:datascript` checks the native ClojureScript APIs in
 Chromium. The
@@ -199,7 +200,12 @@ Chromium. The
 compares both libraries with explicit answers for 12 small cases. It
 also exercises a regression adapted from DataScript issue 373, which
 checks EvaCol's original 4,096 indexed values after changes on two
-independent branches.
+independent branches. Twelve [nested pull](pull.md#nested) patterns
+run in both libraries on 40 people: references followed forwards and
+backwards, several levels deep, and recursion along references that
+have no cycle. DataScript's vectors are compared as sets, and its
+pattern names `:db/id` at every level, since EvaCol always returns
+it.
 
 A separate history in the browser suite runs 12 queries on an initial
 database and 48 transactions, branching from an earlier database every

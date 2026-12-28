@@ -68,3 +68,60 @@
     (is (nil? (d/pull db '[*] 77)))
     (is (empty? (ref-query '[:find ?e :where [?e "absent" _]] other)))
     (is (thrown? js/Error (d/q '[:find ?e :where [?e :absent _]] db)))))
+
+(deftest nested-pull-boundaries
+  ;; The same pattern follows the same references in both libraries. The
+  ;; maps differ in :db/id, in the collection that holds several targets
+  ;; and in what becomes of a target with no facts.
+  (let [tx [[:db/add 1 :team "Engineering"] [:db/add 1 :mentor 2] [:db/add 1 :friend 2]
+            [:db/add 1 :friend 3] [:db/add 2 :team "Sales"] [:db/add 2 :mentor 9]
+            [:db/add 3 :team "Sales"]]
+        db (d/db-with (d/empty-db (assoc schema :friend {:type :ref :many? true})) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}
+                                              "friend" #js {":db/valueType" ":db.type/ref"
+                                                            ":db/cardinality" ":db.cardinality/many"}})
+                           (reference-tx tx))
+        read-ref (fn [pattern id] (js->clj (ref/pull other pattern id)))]
+    (is (= {"team" "Engineering" "mentor" {"team" "Sales"}}
+           (read-ref "[\"team\" {\"mentor\" [\"team\"]}]" 1)))
+    (is (= {:db/id 1 :team "Engineering" :mentor {:db/id 2 :team "Sales"}}
+           (d/pull db [:team {:mentor [:team]}] 1)))
+    (is (= {"friend" [{"team" "Sales"} {"team" "Sales"}]}
+           (read-ref "[{\"friend\" [\"team\"]}]" 1)))
+    (is (= {:db/id 1 :friend #{{:db/id 2 :team "Sales"} {:db/id 3 :team "Sales"}}}
+           (d/pull db [{:friend [:team]}] 1)))
+    ;; Entity 9 has no facts. DataScript drops it, and the map with it.
+    (is (nil? (read-ref "[{\"mentor\" [\"team\"]}]" 2)))
+    (is (= {:db/id 2 :mentor {:db/id 9}} (d/pull db [{:mentor [:team]}] 2)))
+    (is (nil? (read-ref "[{\"mentor\" [\"team\"]}]" 3)))
+    (is (= {:db/id 3} (d/pull db [{:mentor [:team]}] 3)))
+    (is (= {":db/id" 2 "team" "Sales" "mentor" {":db/id" 9}} (read-ref "[*]" 2)))
+    (is (= {:db/id 2 :team "Sales" :mentor 9} (d/pull db '[*] 2)))
+    ;; Backwards, DataScript wraps each ID in a map and EvaCol returns a set
+    ;; of IDs. DataScript answers for entity 9 too, which has no facts.
+    (is (= {"_friend" [{":db/id" 1}]} (read-ref "[\"_friend\"]" 2)))
+    (is (= {:db/id 2 :_friend #{1}} (d/pull db [:_friend] 2)))
+    (is (= {"_mentor" [{"team" "Sales"}]} (read-ref "[{\"_mentor\" [\"team\"]}]" 9)))
+    (is (nil? (d/pull db [{:_mentor [:team]}] 9)))
+    (is (= {:db/id 2 :_mentor #{{:db/id 1 :team "Engineering"}}}
+           (d/pull db [{:_mentor [:team]}] 2)))))
+
+(deftest recursive-pull-boundaries
+  ;; 1 has mentor 2, 2 has mentor 3 and 3 has mentor 1.
+  (let [tx [[:db/add 1 :team "A"] [:db/add 1 :mentor 2] [:db/add 2 :team "B"]
+            [:db/add 2 :mentor 3] [:db/add 3 :team "C"] [:db/add 3 :mentor 1]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}})
+                           (reference-tx tx))
+        read-ref (fn [pattern id] (js->clj (ref/pull other pattern id)))]
+    ;; Around a cycle DataScript expands the starting entity a second time.
+    (is (= {"team" "A" "mentor" {"team" "B" "mentor" {"team" "C" "mentor"
+                                                    {"team" "A" "mentor" {":db/id" 2}}}}}
+           (read-ref "[\"team\" {\"mentor\" ...}]" 1)))
+    (is (= {:db/id 1 :team "A"
+            :mentor {:db/id 2 :team "B" :mentor {:db/id 3 :team "C" :mentor {:db/id 1}}}}
+           (d/pull db '[:team {:mentor ...}] 1)))
+    ;; Past the depth DataScript leaves the reference out and EvaCol keeps its ID.
+    (is (= {"team" "A" "mentor" {"team" "B"}} (read-ref "[\"team\" {\"mentor\" 1}]" 1)))
+    (is (= {:db/id 1 :team "A" :mentor {:db/id 2 :team "B" :mentor {:db/id 3}}}
+           (d/pull db [:team {:mentor 1}] 1)))))
