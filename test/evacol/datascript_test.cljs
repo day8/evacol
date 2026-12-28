@@ -707,7 +707,10 @@
 
 (defn- ref-query-with [query ref-db inputs]
   (let [q (walk/postwalk (fn [x] (if (contains? schema x) (name x) x)) query)]
-    (into #{} (map vec) (array-seq (apply ref/q (pr-str q) ref-db (map clj->js inputs))))))
+    ;; The package is compiled separately, so call it as plain JavaScript.
+    ;; ClojureScript's apply would read this build's property names from it.
+    (into #{} (map vec)
+          (array-seq (.apply ref/q nil (into-array (into [(pr-str q) ref-db] (map clj->js) inputs)))))))
 
 (deftest inputs-and-disjunction-agree
   (let [named (map-indexed (fn [i entry] (into [(keyword (str "d" i))] entry)) disjunctions)
