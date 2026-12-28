@@ -216,3 +216,164 @@
     ;; DataScript also takes a string as a temporary ID.
     (is (= [{"nora" 103} #{[103 :team "New"]}] (theirs [{:db/id "nora" :team "New"}])))
     (is (thrown-with-msg? js/Error #"positive uint32" (ours [{:db/id "nora" :team "New"}])))))
+
+;; Lookup refs and upserts, on random transactions. DataScript takes
+;; attributes as strings and a lookup ref as an array.
+
+(def ^:private keyed
+  {:label {:type :string :many? true}
+   :email {:type :string :unique? true :upsert? true}
+   :code {:type :int :unique? true :upsert? true}
+   :badge {:type :int :unique? true}
+   :score {:type :int}
+   :boss {:type :ref}
+   :peers {:type :ref :many? true}})
+
+(def ^:private keyed-reference
+  #js {"label" #js {":db/cardinality" ":db.cardinality/many"}
+       "email" #js {":db/unique" ":db.unique/identity"}
+       "code" #js {":db/unique" ":db.unique/identity"}
+       "badge" #js {":db/unique" ":db.unique/value"}
+       "boss" #js {":db/valueType" ":db.type/ref"}
+       "peers" #js {":db/valueType" ":db.type/ref" ":db/cardinality" ":db.cardinality/many"}})
+
+(def ^:private keyed-base
+  [{:db/id 1 :label ["one"] :email "e1" :code 1 :badge 1 :score 10}
+   {:db/id 2 :label ["two"] :email "e2" :code 2 :badge 2 :boss 1}
+   {:db/id 3 :label ["three"] :email "e3" :peers [1 2]}])
+
+(defn- keyed-part [x]
+  (cond
+    (keyword? x) (name x)
+    (or (vector? x) (set? x)) (into-array (map keyed-part x))
+    :else x))
+
+(defn- keyed-form [form]
+  (if (map? form)
+    (let [out (js-obj)]
+      (doseq [[k v] form]
+        (unchecked-set out (if (= :db/id k) ":db/id" (name k)) (keyed-part v)))
+      out)
+    (into-array (cons (str (first form)) (map keyed-part (rest form))))))
+
+(defn- fresh-ids [low facts tempids]
+  (sort (into #{} (filter #(<= low %))
+              (concat (map first facts) (vals tempids)
+                      (keep (fn [[_ a v]] (when (#{:boss :peers} a) v)) facts)))))
+
+(defn- renamed [id facts tempids]
+  [(into #{} (map (fn [[e a v]] [(id e) a (if (#{:boss :peers} a) (id v) v)])) facts)
+   (into {} (map (fn [[t e]] [t (id e)])) tempids)])
+
+(defn- renumbered
+  "Facts and temporary IDs with each new entity ID replaced by its rank
+   among the new IDs. The two libraries can leave different gaps."
+  [facts tempids]
+  (let [rank (into {} (map-indexed (fn [i id] [id (+ 1000 i)])) (fresh-ids 4 facts tempids))]
+    (renamed #(get rank % %) facts tempids)))
+
+(defn- orderings [xs]
+  (if (empty? xs)
+    [[]]
+    (for [x xs, more (orderings (remove #{x} xs))] (cons x more))))
+
+(defn- same-but-for-ids?
+  "Whether two renumbered results are one result under some renaming of
+   the new entities. DataScript numbers a new entity that a map refers to
+   before the entity of the map when the reference is the first entry of
+   the map it reads. EvaCol always numbers the entity of the map first."
+  [[facts tempids] other]
+  (let [fresh (fresh-ids 1000 facts tempids)]
+    (boolean (some (fn [order]
+                     (let [id (zipmap fresh order)]
+                       (= other (renamed #(get id % %) facts tempids))))
+                   (orderings fresh)))))
+
+(defn- outcome
+  "The result of running f: its value, or the message it threw."
+  [f]
+  (try [:ok (f)] (catch :default error [:error (ex-message error)])))
+
+(defn- random-transactions
+  "A lazy supply of small transactions that mix maps, temporary IDs,
+   upsert values, lookup refs and retractions. Most of the lookup refs
+   name an entity. A few name one that only an earlier operation of the
+   transaction can have made, or none at all."
+  [seed]
+  (let [state (volatile! seed)
+        roll (fn [n]
+               (vswap! state #(mod (* % 48271) 2147483647))
+               (mod @state n))
+        pick (fn [xs] (nth xs (roll (count xs))))
+        counter (volatile! 0)
+        label #(str "L" (vswap! counter inc))
+        refs [1 2 3 1 2 3 -1 -2 -1 [:email "e1"] [:code 2] [:badge 1] [:email "e2"] [:email "e3"]
+              [:email "e4"]]
+        fixed [1 2 3 1 2 3 [:email "e1"] [:badge 2] [:email "e3"] [:code 1] [:email "e4"] [:email "e5"]]
+        subjects [-1 -2 -3 -1 -2 -1 1 2 3 [:email "e2"] [:code 2] [:badge 1] [:email "e4"]]
+        fact (fn []
+               (case (roll 9)
+                 (0 1) [:label (label)]
+                 (2 3) [:email (str "e" (inc (roll 5)))]
+                 4 [:code (inc (roll 5))]
+                 5 [:badge (inc (roll 5))]
+                 6 [:score (roll 100)]
+                 7 [:boss (pick refs)]
+                 8 [:peers (pick refs)]))
+        entity-map (fn []
+                     (let [id (if (zero? (roll 3)) nil (pick subjects))
+                           row (reduce (fn [m _]
+                                         (let [[a v] (fact)]
+                                           (assoc m a (cond (= :label a) [v]
+                                                            (= :peers a) [v (pick refs)]
+                                                            :else v))))
+                                       {} (range (inc (roll 3))))]
+                       (cond-> row (some? id) (assoc :db/id id))))
+        operation (fn []
+                    (case (roll 8)
+                      (0 1 2 3) (entity-map)
+                      (4 5) (let [[a v] (fact)] [:db/add (pick subjects) a v])
+                      6 (let [[a v] (fact)]
+                          (if (zero? (roll 2))
+                            [:db/retract (pick fixed) a (if (#{:boss :peers} a) (pick fixed) v)]
+                            [:db/retract (pick fixed) a]))
+                      7 [:db/retractEntity (pick fixed)]))]
+    (repeatedly #(vec (repeatedly (inc (roll 5)) operation)))))
+
+(deftest lookup-refs-and-upserts-agree-on-random-transactions
+  (let [db (d/db-with (d/empty-db keyed) keyed-base)
+        stored #(into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms % a)))) (keys keyed))
+        ours (fn [tx]
+               (let [report (d/with db tx)]
+                 (renumbered (stored (:db-after report)) (:tempids report))))
+        theirs (fn [tx]
+                 (let [conn (ref/create_conn keyed-reference)]
+                   (ref/transact conn (into-array (map keyed-form keyed-base)))
+                   (let [report (ref/transact conn (into-array (map keyed-form tx)))]
+                     (renumbered (reference-facts (ref/db conn))
+                                 (into {} (map (fn [[k v]] [(js/parseInt k) v])) (reported report))))))
+        tally (volatile! {:same 0 :renumbered 0 :both-refuse 0 :ours-refuses 0 :theirs-refuses 0})]
+    (doseq [tx (take 6000 (random-transactions 20261228))]
+      (let [[mine a] (outcome #(ours tx))
+            [other b] (outcome #(theirs tx))]
+        (cond
+          (and (= :ok mine) (= :ok other))
+          (if (= a b)
+            (vswap! tally update :same inc)
+            (do (vswap! tally update :renumbered inc)
+                (is (same-but-for-ids? a b) (pr-str tx))))
+          (= :error mine other) (vswap! tally update :both-refuse inc)
+          ;; EvaCol alone refuses a new entity that is left with no fact.
+          (= :error mine)
+          (do (vswap! tally update :ours-refuses inc)
+              (is (= "A new entity needs at least one fact" a) (pr-str tx)))
+          ;; DataScript checks a unique value as each operation is applied,
+          ;; EvaCol once the transaction has been read. DataScript also gives
+          ;; up on a temporary ID that is found to be an entity twice over.
+          :else
+          (do (vswap! tally update :theirs-refuses inc)
+              (is (re-find #"(?i)unique constraint|conflicting upsert" (str b)) (pr-str tx))))))
+    ;; The supply has to reach every outcome to be worth running.
+    (is (< 3000 (:same @tally)) (pr-str @tally))
+    (is (< 500 (:both-refuse @tally)) (pr-str @tally))
+    (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))))
