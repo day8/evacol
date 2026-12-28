@@ -72,8 +72,27 @@
     {:find elements
      :shape (cond-> {:form form} names (assoc :names names))}))
 
-(defn- as-map [names row]
-  (zipmap names row))
+(defn as-map
+  "A row as a map. The names are distinct, so a short row goes straight
+   into the array that an array map keeps."
+  [names row]
+  (let [n (count names)]
+    (if (< 8 n)
+      (zipmap names row)
+      (let [pairs (js/Array. (* 2 n))]
+        (dotimes [i n]
+          (aset pairs (* 2 i) (nth names i))
+          (aset pairs (inc (* 2 i)) (nth row i)))
+        (PersistentArrayMap. nil n pairs nil)))))
+
+(defn- firsts
+  "The first value of each row, as a vector."
+  [rows]
+  (if (instance? PersistentHashSet rows)
+    ;; The map inside a set walks its nodes without making a sequence.
+    (persistent! (reduce-kv (fn [out row _] (conj! out (nth row 0)))
+                            (transient []) (.-hash-map rows)))
+    (into [] (map #(nth % 0)) rows)))
 
 (defn blank
   "What a form gives for no rows."
@@ -96,7 +115,7 @@
   [{:keys [form names] :as shape} rows]
   (case form
     :relation (into #{} (map #(as-map names %)) rows)
-    :collection (into [] (map #(nth % 0)) rows)
+    :collection (firsts rows)
     (when-some [row (first rows)] (of-row shape row))))
 
 (defn present
@@ -126,7 +145,7 @@
                                 (if (pos? w) (conj maps (as-map names row)) (disj maps (as-map names row))))
                               (:shown plan) delta)
                    (into #{} (map #(as-map names %)) rows)))
-          :collection (assoc plan :shown (into [] (map #(nth % 0)) rows))
+          :collection (assoc plan :shown (firsts rows))
           (let [row (:shown-row plan)]
             (if (and (some? row) (contains? rows row))
               plan

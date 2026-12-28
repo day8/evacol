@@ -160,7 +160,7 @@
                       ids (js/Set.)]
                   (reduce (fn [_ row] (.add ids (root spec (nth row 0))) nil) nil rows)
                   (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)))))
-    :relation (fill db pulls rows #(zipmap names %))
+    :relation (fill db pulls rows #(shape/as-map names %))
     (when-some [row (first rows)]
       (shape/of-row kind (one db pulls row)))))
 

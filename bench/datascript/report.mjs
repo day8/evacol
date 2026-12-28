@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -158,6 +158,27 @@ const labels = {
     'pull-view-flat-edit+view': 'Change an Ivan\'s age and read the view of flat maps',
     'pull-view-team-edit+view': 'Change the age of someone an Ivan leads and read the view of teams'
   },
+  'forms': {
+    'scalar-count': 'Count the Ivans, as one number',
+    'tuple-range': 'Count the Ivans with their lowest and highest age, as one row',
+    'collection-ids': 'Return the IDs of the Ivans, as a vector',
+    'keyed-rows': 'Return each Ivan\'s ID and age, as a map for each row',
+    'collection-maps': 'Return a map for each Ivan, as a vector',
+    'rows-of-maps': 'Return a map for each Ivan, as rows',
+    'maps-by-hand': 'Query the Ivans, then pull their maps in a second call',
+    'count-edit+fresh': 'Name one more person Ivan and count again',
+    'count-edit+view': 'Name one more person Ivan and read the maintained count',
+    'ids-edit+fresh': 'Name one more person Ivan and return the vector of IDs again',
+    'ids-edit+view': 'Name one more person Ivan and read the maintained vector of IDs',
+    'maps-edit+fresh': 'Change an Ivan\'s age and return the vector of maps again',
+    'maps-edit+view': 'Change an Ivan\'s age and read the maintained vector of maps',
+    'order-edit+fresh': 'Change an age, query every age, sort and take 20',
+    'order-build': 'Build the view of every age and ID',
+    'order-edit+view': 'Change an age, read that view, sort and take 20',
+    'order-edit+view+maps': 'The same, then pull the maps of those 20',
+    'order-maps-build': 'Build the view of every age and map',
+    'order-maps-edit+view': 'Change an age, read the view of maps, sort and take 20'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -176,7 +197,8 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
   'in-names-build', 'in-names-edit+view', 'or-build', 'or-edit+view',
   'pull-where-by-hand', 'pull-view-build', 'pull-view-own-edit+view', 'pull-view-leader-edit+view',
   'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view',
-  'pull-view-team-edit+view'])
+  'pull-view-team-edit+view', 'count-edit+view', 'ids-edit+view', 'maps-edit+view', 'order-build',
+  'order-edit+view', 'order-edit+view+maps', 'order-maps-build', 'order-maps-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -267,6 +289,15 @@ function sections(rows, info) {
       'pull-view-leader-edit+fresh', 'pull-view-leader-edit+view', 'pull-view-enter-edit+fresh',
       'pull-view-enter-edit+view', 'pull-view-leave-edit+fresh', 'pull-view-leave-edit+view',
       'pull-view-flat-edit+fresh', 'pull-view-flat-edit+view', 'pull-view-team-edit+view']),
+    forms: comparison('forms', ['scalar-count', 'tuple-range', 'collection-ids', 'keyed-rows',
+      'collection-maps', 'rows-of-maps', 'maps-by-hand'], 'Rows'),
+    formViews: comparison('forms', ['count-edit+fresh', 'count-edit+view', 'ids-edit+fresh', 'ids-edit+view',
+      'maps-edit+fresh', 'maps-edit+view']),
+    ordering: table(['Operation', '2,000 people', '20,000 people'],
+      ['order-edit+fresh', 'order-build', 'order-edit+view', 'order-edit+view+maps', 'order-maps-build',
+        'order-maps-edit+view'].map(op => [labels.forms[op],
+        ...suites.forms.map(n => ms(get('forms', op, n).a))])),
+    orderingFresh: comparison('forms', ['order-edit+fresh']),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

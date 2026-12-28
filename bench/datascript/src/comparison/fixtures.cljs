@@ -188,3 +188,19 @@
   '[:find (pull ?e [:db/id :name {:_leader [:db/id :name]}]) :where [?e :name "Ivan"]])
 (def ivan-nested-cards
   '[:find (pull ?e [:db/id :name :age {:leader [:db/id :name :age]}]) :where [?e :name "Ivan"]])
+
+;; The other forms of :find, over the people of the optional values.
+;; DataScript has each form, so every fresh row here is like for like.
+(def ivan-count '[:find (count ?e) . :where [?e :name "Ivan"]])
+(def ivan-range '[:find [(count ?e) (min ?a) (max ?a)] :where [?e :name "Ivan"] [?e :age ?a]])
+(def ivan-collection '[:find [?e ...] :where [?e :name "Ivan"]])
+(def ivan-keyed '[:find ?e ?a :keys id age :where [?e :name "Ivan"] [?e :age ?a]])
+(def ivan-card-collection
+  '[:find [(pull ?e [:db/id :name :age :salary]) ...] :where [?e :name "Ivan"]])
+
+;; A list in an order. No query sorts, so the caller sorts what it reads.
+;; The rows carry the key beside the ID, or beside the map itself.
+(def by-age '[:find ?a ?e :where [?e :age ?a]])
+(def cards-by-age '[:find ?a (pull ?e [:db/id :name :age :salary]) :where [?e :age ?a]])
+(def page-cards
+  '[:find [(pull ?e [:db/id :name :age :salary]) ...] :in $ [?e ...] :where [?e :name _]])
