@@ -190,13 +190,14 @@ earlier database value is how an edit is undone.
 
 </details>
 
-## EvaCol stores each fact once and scans a column { #evacol-indexes }
+## EvaCol keeps one complete copy and scans a column { #evacol-indexes }
 
-EvaCol makes a different trade. It stores each fact once, in a
-layout that is compact and quick to read in bulk. A lookup that
-follows the layout's order is a direct read. A lookup that goes
+EvaCol makes a different trade. It keeps one complete copy of the
+facts, in a layout that is compact and quick to read in bulk. A lookup
+that follows the layout's order is a direct read. A lookup that goes
 against it becomes a scan of one column. Two smaller structures
-handle the cases where a scan is the wrong tool.
+handle the cases where a scan is the wrong tool. One of them, the
+reverse index, holds an attribute's facts a second time.
 
 A pattern in an EvaCol query always names its attribute, so every
 lookup begins by choosing a table. The table below sets the two
