@@ -65,33 +65,72 @@
         negative? (anti-right before after step base dr)
         :else (from-right step base dr)))))
 
+(declare advance-steps)
+
+(defn- advance-or
+  "Send the same changes through every branch and add what comes out. A
+   binding that two branches accept leaves with weight two. Projection's
+   support count turns that back into one row, which stays until the last
+   branch lets go."
+  [before after {:keys [branches] :as step} delta changes]
+  (reduce
+   (fn [[step out] i]
+     (let [{:keys [steps locals] :as branch} (nth branches i)
+           [active reached] (advance-steps before after steps delta changes false)
+           ;; A variable local to a branch of or-join ends with the branch.
+           reached (if locals
+                     (reduce-kv (fn [m b w] (emit m (reduce dissoc b locals) w)) {} reached)
+                     reached)]
+       [(if (identical? active steps) step (assoc-in step [:branches i :steps] active))
+        (if (zero? (count out)) reached (reduce-kv emit out reached))]))
+   [step {}] (range (count branches))))
+
+(defn- advance-steps
+  "Carry a batch of changes through a list of steps. Return the steps with
+   their new left indexes, the changes that left the last step, and the
+   number that left each step."
+  [before after steps delta changes top?]
+  (loop [i 0 active steps delta delta work []]
+    (if (= i (count steps))
+      [active delta work]
+      (let [step (nth steps i)
+            left? (pos? (count delta))]
+        (if (= :or (:kind step))
+          ;; A branch can hold a source that changed, even with no input.
+          (if (and (not left?) (not-any? #(contains? changes %) (:deps step)))
+            (recur (inc i) active delta (conj work 0))
+            (let [[next-step out] (advance-or before after step delta changes)
+                  next-delta (prune step out)]
+              (recur (inc i)
+                     (if (identical? next-step step) active (assoc active i next-step))
+                     next-delta (conj work (count next-delta)))))
+          (let [dr (get changes (:source step))]
+            ;; An idle stage has no work, but a later source can still change.
+            (if (and (not left?) (zero? (count dr)))
+              (recur (inc i) active delta (conj work 0))
+              (let [;; The initial column scan already evaluated its guard.
+                    raw (if (and top? (nil? before) (= i 1) (:scan-filter (first steps)))
+                          delta
+                          (advance-step before after step delta dr))
+                    next-delta (prune step raw)
+                    ;; Only a join with a changed left input needs a new index.
+                    ;; The rows of an input never change, so it needs none.
+                    active (if (and left? (:source step))
+                             (assoc active i (update step :left left-index (:left-key step) delta))
+                             active)]
+                (recur (inc i) active next-delta (conj work (count next-delta)))))))))))
+
 (defn- join-pipeline
   "Seed a new plan with one empty (or parameter) binding. On every subsequent
    call only the input changes and each stage's previous left index are needed."
-  [before after {:keys [steps projection seed] :as plan} changes]
-  (loop [i 0 active steps delta (if before {} {seed 1}) work []]
-    (if (= i (count steps))
-      (let [[projected output] (project/advance projection delta)]
-        [(cond-> plan
-           (not (identical? active steps)) (assoc :steps active)
-           (not (identical? projected projection)) (assoc :projection projected))
-         output {:stage-deltas work :output-count (count output)}])
-      (let [step (nth steps i)
-            dr (get changes (:source step))
-            left? (pos? (count delta))]
-        ;; An idle stage has no work, but a later source can still change.
-        (if (and (not left?) (zero? (count dr)))
-          (recur (inc i) active delta (conj work 0))
-          (let [;; The initial column scan already evaluated its guard.
-                raw (if (and (nil? before) (= i 1) (:scan-filter (first steps)))
-                      delta
-                      (advance-step before after step delta dr))
-                next-delta (prune step raw)
-                ;; Only a join with a changed left input needs a new index.
-                active (if (and left? (:left-key step))
-                         (assoc active i (update step :left left-index (:left-key step) delta))
-                         active)]
-            (recur (inc i) active next-delta (conj work (count next-delta)))))))))
+  [before after {:keys [steps projection seed void?] :as plan} changes]
+  (let [[active delta work] (advance-steps before after steps
+                                           (if (or before void?) {} {seed 1}) changes true)
+        [projected output] (project/advance projection delta)]
+    [(cond-> plan
+       (not (identical? active steps)) (assoc :steps active)
+       (not (identical? projected projection)) (assoc :projection projected))
+     output {:stage-deltas work :output-count (count output)}]))
 
 (defn advance [before after plan changes]
   (if (:histogram plan)

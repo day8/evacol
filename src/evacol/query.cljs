@@ -98,13 +98,147 @@
      :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
      :right-key (fn [row] (binding/pick row cols))}))
 
-(defn- compile-clause [db params bound clause]
+(defn- live-variables [terms]
+  (into #{} (filter variable?) (tree-seq sequential? seq terms)))
+
+(defn all-steps
+  "Every step that reads or tests, including those inside the branches of an or."
+  [steps]
+  (mapcat (fn [step]
+            (if (= :or (:kind step))
+              (all-steps (mapcat :steps (:branches step)))
+              [step]))
+          steps))
+
+(defn- rename [form f]
   (cond
+    (variable? form) (f form)
+    (vector? form) (mapv #(rename % f) form)
+    (seq? form) (apply list (map #(rename % f) form))
+    :else form))
+
+(declare compile-clause)
+
+(defn- compile-or
+  "A step that holds one list of steps for each branch. Every branch starts
+   from the bindings that reach the or, and the step's output is the union.
+   The branches of or bind the same new variables. In or-join the listed
+   variables are the ones shared with the rest of the query, and every
+   other variable is local to its branch: it is renamed to a symbol that
+   cannot be written, so that it cannot meet a variable outside."
+  [{:keys [ids] :as env} bound [op & args :as clause]]
+  (let [join? (= 'or-join op)
+        shared (when join? (first args))
+        branches (if join? (rest args) args)]
+    (when (empty? branches)
+      (fail "Expected at least one branch" clause))
+    (when (and join? (not (and (vector? shared) (seq shared) (every? variable? shared)
+                               (apply distinct? shared))))
+      (fail "Expected (or-join [?variable …] branch …)" clause))
+    (let [compiled
+          (mapv
+           (fn [branch]
+             (let [id (when join? (vswap! ids inc))
+                   local (fn [v] (if (some #{v} shared) v (symbol (str (name v) " " id))))
+                   branch (if join? (rename branch local) branch)
+                   clauses (if (and (seq? branch) (= 'and (first branch))) (rest branch) [branch])
+                   _ (when (empty? clauses) (fail "Expected (and clause …)" clause))
+                   steps (reduce (fn [steps c]
+                                   (conj steps (compile-clause env (or (:next-bound (peek steps)) bound) c)))
+                                 [] clauses)
+                   fresh (into #{} (remove bound) (:next-bound (peek steps)))]
+               {:steps steps :fresh fresh :locals (when join? (not-empty (vec (remove (set shared) fresh))))}))
+           branches)
+          fresh (if join? (into #{} (remove bound) shared) (:fresh (first compiled)))]
+      (when-not (every? #(if join? (every? (:fresh %) fresh) (= fresh (:fresh %))) compiled)
+        (fail (if join?
+                "Every branch of or-join must bind each listed variable that is not yet bound"
+                "Every branch of or must bind the same variables")
+              clause))
+      {:kind :or
+       :branches (mapv #(dissoc % :fresh) compiled)
+       :deps (into #{} (keep :source) (all-steps (mapcat :steps compiled)))
+       :next-bound (into bound fresh)})))
+
+(defn- compile-clause [{:keys [db params] :as env} bound clause]
+  (cond
+    (and (seq? clause) (#{'or 'or-join} (first clause)))
+    (compile-or env bound clause)
+    (and (seq? clause) (= 'and (first clause)))
+    (fail "An (and …) group is only a branch of or" clause)
     (and (seq? clause) (= 'not (first clause)) (= 2 (count clause)))
     (pattern db params bound (second clause) true)
     (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
     (expression bound clause)
     :else (pattern db params bound clause false)))
+
+(defn- tuple-form? [form]
+  (and (vector? form) (some variable? form)
+       (every? #(or (variable? %) (= '_ %)) form)))
+
+(defn- bind-input
+  "Read one :in binding with its argument. A scalar or a tuple extends the
+   seed, the one binding that every match starts from. A collection or a
+   relation is a constant set of rows, which a step of its own joins."
+  [form value]
+  ;; The arguments are immutable values, so none holds a nil.
+  (let [row (fn [tuple value]
+              (when-not (and (sequential? value) (<= (count tuple) (count value)))
+                (fail "A tuple input must be a vector or list with a value for each position" form))
+              (into [] (keep-indexed #(when (variable? %2) (nth value %1))) tuple))
+        relation (fn [tuple rows]
+                   (when-not (coll? value)
+                     (fail "A collection input must be a vector, list, set or map" form))
+                   {:terms (filterv variable? tuple) :rows (into #{} (map rows) value)})]
+    (cond
+      (variable? form) {:seed {form value}}
+      (and (vector? form) (= 2 (count form)) (variable? (first form)) (= '... (second form)))
+      (relation [(first form)] vector)
+      (and (vector? form) (= 1 (count form)) (tuple-form? (first form)))
+      (relation (first form) #(row (first form) %))
+      (tuple-form? form)
+      {:seed (zipmap (filter variable? form) (row form value))}
+      :else (fail "Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]" form))))
+
+(defn- input-step
+  "Join the rows of a collection or relation input. They never change, so
+   the lookup on the positions already bound is built here, once."
+  [bound {:keys [terms rows]}]
+  (let [cols (vec (keep-indexed #(when (contains? bound %2) %1) terms))
+        key-terms (mapv terms cols)]
+    {:kind :input :access :given :terms terms :cols cols :elements (count rows)
+     :given (group-by #(binding/pick % cols) rows)
+     :next-bound (into bound terms)
+     :left-key (fn [b] (binding/pick #(get b %) key-terms))}))
+
+(defn- compile-where
+  "One step for each clause, in the order written, and one for each
+   collection or relation input. An input joins just before the first
+   clause that names one of its variables, so that the clause finds them
+   bound. The exception is a pattern that can already look its value up by
+   entity: the input follows it, and tests the value instead of supplying it."
+  [env given relations where]
+  (let [bound-of (fn [acc] (or (:next-bound (peek (:steps acc))) given))
+        add (fn [acc form step] (-> acc (update :steps conj step) (update :forms conj form)))
+        join (fn [acc input] (add acc (:terms input) (input-step (bound-of acc) input)))
+        acc (reduce
+             (fn [acc clause]
+               (let [used (live-variables clause)
+                     named? (fn [input] (some used (:terms input)))
+                     [e _ v] (when (and (vector? clause) (= 3 (count clause))) clause)
+                     tests? (fn [input]
+                              (and (variable? v) (some #{v} (:terms input))
+                                   (not (some #{e} (:terms input)))))
+                     due (filter named? (:pending acc))
+                     acc (reduce join (update acc :pending #(remove named? %)) (remove tests? due))
+                     late (first (filter tests? due))
+                     looked-up? (and late (not (seq? e)) (not= '_ e)
+                                     (or (not (variable? e)) (contains? (bound-of acc) e)))
+                     acc (if (and late (not looked-up?)) (join acc late) acc)
+                     acc (add acc clause (compile-clause env (bound-of acc) clause))]
+                 (if looked-up? (join acc late) acc)))
+             {:steps [] :forms [] :pending relations} where)]
+    (reduce join acc (:pending acc))))
 
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
@@ -120,9 +254,6 @@
       (assoc-in steps [0 :scan-filter] [op c])
       steps)))
 
-(defn- live-variables [terms]
-  (into #{} (filter variable?) (tree-seq sequential? seq terms)))
-
 (defn- prune-bindings [steps clauses find with]
   ;; A discarded variable may have several witnesses. The edge still carries
   ;; their weight, so a later retraction cannot erase a surviving answer.
@@ -136,12 +267,12 @@
                    (assoc-in out [i :retain] keep-vars)))))))
 
 (defn- realise-form [form]
-  ;; Query operators are lists of at most three items. Copy computed forms
+  ;; A list holds an operator or the branches of an or. Copy computed forms
   ;; before retaining them and bound the read even for a lazy infinite seq.
   (cond
     (vector? form) (mapv realise-form form)
     (seq? form) (do
-                  (when (and (not (list? form)) (> (bounded-count 4 form) 3))
+                  (when (and (not (list? form)) (> (bounded-count 1025 form) 1024))
                     (fail "Invalid computed query form" :query))
                   (apply list (map realise-form form)))
     :else form))
@@ -159,23 +290,27 @@
     (fail "Queries and inputs must use immutable finite values" :query))
   (let [query (data-query query)
         {:keys [find where in with]} (sections query)
-        params (vec (rest in))]
+        forms (vec (rest in))]
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
-                   (every? variable? params) (= (count inputs) (count params) (count (set params)))
-                   (not-any? nil? inputs))
-      (fail "Expected :find, :where and matching scalar :in arguments" query))
-    (let [given (set params)
-          steps (reduce (fn [steps clause]
-                          (let [bound (or (:next-bound (peek steps)) given)]
-                            (conj steps (compile-clause db given bound clause))))
-                        [] where)
-          seed (zipmap params inputs)
+                   (= (count inputs) (count forms)))
+      (fail "Expected :find, :where and one argument for each :in binding" query))
+    (let [bindings (mapv bind-input forms inputs)
+          seed (into {} (keep :seed) bindings)
+          relations (filterv :terms bindings)
+          names (filter variable? (flatten forms))
+          _ (when-not (= (count names) (count (set names)))
+              (fail "An :in variable is bound twice" query))
+          given (set (keys seed))
+          {:keys [steps forms]} (compile-where {:db db :params given :ids (volatile! 0)}
+                                               given relations where)
           {:keys [source access terms negative?]} (first steps)
           [e v] terms
-          plan {:query query :seed seed :width (count find)
-                :steps (prune-bindings (select-scan db seed steps) where find with)
-                :deps (into #{} (keep :source) steps)
-                :projection (project/compile-find find (or with []) (:next-bound (peek steps)))}]
+          plan (cond-> {:query query :seed seed :width (count find)
+                        :steps (prune-bindings (select-scan db seed steps) forms find with)
+                        :deps (into #{} (keep :source) (all-steps steps))
+                        :projection (project/compile-find find (or with []) (:next-bound (peek steps)))}
+                 ;; No element, so no match can ever start.
+                 (some #(empty? (:rows %)) relations) (assoc :void? true))]
       (if (and (= 1 (count steps)) (= access :scan) (not negative?)
                (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
                (histogram/fits? find e v))
@@ -225,7 +360,7 @@
                                (index-rows right-key (rows d source)))]
                  (assoc-in d [:arrangements source cols] index))
                d))
-           db steps)))
+           db (all-steps steps))))
 
 (defn maintain
   ([db source delta] (maintain db source delta nil))
@@ -240,10 +375,11 @@
                 {} indexes))
      db)))
 
-(defn candidates [db {:keys [source access cols scan-filter]} key]
+(defn candidates [db {:keys [source access cols scan-filter given]} key]
   (let [t (get-in db [:tables source])
         x (first key)]
     (case access
+      :given (get given key)
       :scan (if scan-filter
               (storage/scan t (first scan-filter) (second scan-filter))
               (rows db source))
@@ -360,31 +496,38 @@
                                (storage/entries table))))))
       nil)))
 
+(defn- run-steps [db prepared bindings steps]
+  (reduce
+   (fn [bs {:keys [kind run access source terms cols negative?] :as step}]
+     (let [table (get-in db [:tables source])
+           many? (get-in db [:schema source :many?])
+           ;; An eduction keeps no collection between two steps.
+           join (fn [index rows]
+                  (when (and table (not negative?))
+                    (some-> (table-join table step many? index) (eduction rows))))]
+       (cond
+         (= kind :expression) (keep run bs)
+         ;; Each branch reads the same bindings. One that two branches
+         ;; accept arrives twice, and the result is a set.
+         (= kind :or)
+         (let [rows (into [] bs)]
+           (when (seq rows)
+             (mapcat #(run-steps db prepared rows (:steps %)) (:branches step))))
+         (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
+         (= access :arranged)
+         (when-let [rows (seq bs)]
+           ;; One incoming key needs just a single scan.
+           (if (and table (nil? (next rows)))
+             (extend-row db (assoc step :access :literal) (first rows))
+             (let [indexed (vswap! prepared arrange [step])]
+               (or (join (get-in indexed [:arrangements source cols]) rows)
+                   (mapcat #(extend-row indexed step %) rows)))))
+         :else (or (join nil bs) (mapcat #(extend-row db step %) bs)))))
+   bindings steps))
+
 (defn- run-tail [db seed-rows steps projection]
-  (let [prepared (volatile! (assoc db :arrangements {}))
-        results
-        (reduce
-         (fn [bs {:keys [kind run access source terms cols negative?] :as step}]
-           (let [table (get-in db [:tables source])
-                 many? (get-in db [:schema source :many?])
-                 ;; An eduction keeps no collection between two steps.
-                 join (fn [index rows]
-                        (when (and table (not negative?))
-                          (some-> (table-join table step many? index) (eduction rows))))]
-             (cond
-               (= kind :expression) (keep run bs)
-               (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
-               (= access :arranged)
-               (when-let [rows (seq bs)]
-                 ;; One incoming key needs just a single scan.
-                 (if (and table (nil? (next rows)))
-                   (extend-row db (assoc step :access :literal) (first rows))
-                   (let [indexed (vswap! prepared arrange [step])]
-                     (or (join (get-in indexed [:arrangements source cols]) rows)
-                         (mapcat #(extend-row indexed step %) rows)))))
-               :else (or (join nil bs) (mapcat #(extend-row db step %) bs)))))
-         seed-rows steps)]
-    (project/batch projection results)))
+  (project/batch projection
+                 (run-steps db (volatile! (assoc db :arrangements {})) seed-rows steps)))
 
 (defn- grouped-scan [db seed entity tail terms]
   ;; Permit one EV pair to supply the group key anywhere among independent
@@ -603,7 +746,8 @@
                             steps)
                 projection))))
 
-(defn batch [db {:keys [histogram projection] :as plan}]
-  (if histogram
-    (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
-    (scan-batch db plan)))
+(defn batch [db {:keys [histogram projection void?] :as plan}]
+  (cond
+    void? #{}
+    histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
+    :else (scan-batch db plan)))
