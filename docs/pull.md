@@ -163,6 +163,45 @@ gives Maya one skill and Bob two. Nora has none.
 Maya's single skill is still a set. Nora's map has no `:skill` key. It
 doesn't hold an empty set.
 
+### A lookup ref can stand for the ID { #lookup-refs }
+
+The third argument of `d/pull` names an entity, and an entity can be
+named by a value as well as by its ID. A
+[lookup ref](values.md#lookup-refs) is a vector of a unique attribute
+and a value, such as `[:email "bob@example.com"]`. It stands for the
+entity that holds that value, and `d/pull` accepts one in place of the
+ID.
+
+The result is the same map that the ID would give, with the entity's
+own ID under `:db/id`. When no entity holds the value the result is
+`nil`, as it is for an ID with no facts. The pattern is checked in
+either case. [`d/pull-many`](#pull-many) accepts lookup refs among its
+IDs, and `(d/entid db ref)` returns the ID alone.
+
+The staff schema has no unique attribute, so the example below uses a
+second database in which each person has an email address that nobody
+else has.
+
+```clojure
+(def contacts
+  (-> (d/empty-db {:name  {:type :string}
+                   :email {:type :string :unique? true}})
+      (d/db-with [{:db/id 101 :name "Maya" :email "maya@example.com"}
+                  {:db/id 102 :name "Bob"  :email "bob@example.com"}])))
+
+(d/pull contacts [:name] [:email "bob@example.com"])
+;; => {:db/id 102 :name "Bob"}
+(d/pull contacts [:name] [:email "zed@example.com"]) ;; => nil
+(d/entid contacts [:email "bob@example.com"]) ;; => 102
+
+(d/pull-many contacts [:name] [[:email "maya@example.com"] 102 [:email "zed@example.com"]])
+;; => [{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"} nil]
+```
+
+Bob is found by his address. Nobody has the address `zed@example.com`,
+so that pull returns `nil`, and the batch has `nil` in its third
+position.
+
 ## A map in the pattern follows a reference { #nested }
 
 A reference names another entity, and a plain attribute in the pattern
@@ -408,7 +447,9 @@ view that each transaction updates.
 IDs. It returns a vector with one result for each ID, in
 the order the IDs were given. Each result follows the rules of
 `d/pull`. An ID that appears twice produces two results, and an ID
-with no entity produces `nil` at its position. The result therefore
+with no entity produces `nil` at its position. A
+[lookup ref](#lookup-refs) may stand in place of any ID, and one that
+names no entity also produces `nil`. The result therefore
 lines up with the request, position for position.
 
 The request below repeats `102` and includes `999`, which no entity

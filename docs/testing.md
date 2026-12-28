@@ -201,6 +201,20 @@ agree. A last check pins the
 with no facts, an explicit ID that meets an allocated one, a reference
 above every entity ID and a string as a temporary ID.
 
+[Lookup refs](values.md#lookup-refs) and
+[upserts](values.md#upsert) are compared on 6,000 random transactions.
+Each is a handful of edits over three people that mixes entity maps,
+temporary IDs, lookup refs, upsert values and retractions. The two
+libraries must leave the same facts and report the same temporary IDs,
+or both refuse the transaction. New entities may be numbered in a
+different order. A transaction that only one library refuses must be
+one of the [documented differences](datascript.md#lookup-refs), and a
+further check pins each of those differences with a transaction of
+its own. The additions of the same random transactions are also
+loaded into an empty database twice, by the
+[loader](values.md#load-an-initial-batch) and by the ordered path, and
+the two results must agree.
+
 `npm run test:datascript` checks the native ClojureScript APIs in
 Chromium. The
 [browser suite](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/verify.cljs)
@@ -216,7 +230,10 @@ it. Six transactions that create entities also run in both libraries,
 the first of them 40 people who refer to each other by temporary IDs.
 The IDs reported and all stored facts must agree after each, and
 EvaCol's loader of an empty database must allocate as its ordered
-transaction does.
+transaction does. Five transactions of lookup refs and upserts run in
+both libraries on 40 people who each have a unique email address. The
+temporary IDs and the stored facts must agree after each, and so must
+pulls by lookup ref and the transactions that both libraries refuse.
 
 A separate history in the browser suite runs 12 queries on an initial
 database and 48 transactions, branching from an earlier database every

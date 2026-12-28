@@ -1,41 +1,41 @@
 # Differences from DataScript: what carries over and what changes
 
 EvaCol and [DataScript](https://github.com/tonsky/datascript) share
-seven function names, and each of the seven behaves differently in
+eight function names, and seven of the eight behave differently in
 EvaCol. What carries over is the model. A database is an immutable
 value, a transaction returns a new one, and a Datalog query returns a
 set of rows. The schema, the transaction forms and the shapes of
 several results do not carry over.
 
-EvaCol has no connection, no lookup refs, no rules and no
-transaction IDs or history. A program that builds database values
-and runs queries against them has to change its schema and its
-transactions. A program that passes a connection around or uses
-lookup refs in transactions needs new application code as well.
+EvaCol has no connection, no rules and no transaction IDs or
+history. A program that builds database values and runs queries
+against them has to change its schema and its transactions. A program
+that passes a connection around needs new application code as well.
 
-## The seven shared names { #shared-names }
+## The eight shared names { #shared-names }
 
 The shared names are `empty-db`, `db-with`, `with`, `q`, `pull`,
-`pull-many` and `datoms`. Each takes arguments of a familiar shape.
-What it accepts and what it returns are different, and `datoms` is a
-different operation altogether.
+`pull-many`, `datoms` and `entid`. Each takes arguments of a familiar
+shape. For every one but `entid`, what it accepts and what it returns
+are different, and `datoms` is a different operation altogether.
 
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
-`data-readers` map leaves 42 documented ClojureScript functions. Seven
+`data-readers` map leaves 42 documented ClojureScript functions. Eight
 of them have names in common with `evacol.core`. The count
 measures names alone. One of the names, `q`, covers a whole query
 language.
 
 | Call in EvaCol | How it differs from DataScript |
 | --- | --- |
-| `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. A transaction, a pull or a query that names an undeclared attribute throws. |
-| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](values.md#new-entities) and a negative integer is a [temporary ID](values.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). There are no string tempids, lookup refs, nested entity maps, identity upserts, transaction functions or `:db/current-tx`. |
+| `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. `:unique?` stands for `:db.unique/value`, and `:unique?` with `:upsert?` for `:db.unique/identity`. A transaction, a pull or a query that names an undeclared attribute throws. |
+| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](values.md#new-entities) and a negative integer is a [temporary ID](values.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). A [lookup ref](values.md#lookup-refs) names an entity by a unique value and an [upsert attribute](values.md#upsert) lets a map name an existing entity, as in DataScript, and again [the edges differ](#lookup-refs). There are no string tempids, nested entity maps, transaction functions or `:db/current-tx`. |
 | `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. Its `:tempids` holds the negative temporary IDs and no `:db/current-tx`. |
 | `(d/q query db & inputs)` | The result is always a set of rows, each a vector. Only [part of the query language](#queries) is accepted. |
-| `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested), [references read backwards](pull.md#reverse) and [recursion](pull.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID unless a map follows it, a many-valued attribute as a set and a missing entity as `nil`. |
+| `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested), [references read backwards](pull.md#reverse) and [recursion](pull.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID unless a map follows it, a many-valued attribute as a set and a missing entity as `nil`. The ID may be a [lookup ref](pull.md#lookup-refs). |
 | `(d/pull-many db attrs ids)` | [`d/pull-many`](pull.md#pull-many) applies the same pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
 | `(d/datoms db attr)` | A different operation. [`d/datoms`](storage.md#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
+| `(d/entid db id)` | Returns the ID that an ID or a [lookup ref](values.md#lookup-refs) names, and `nil` for a lookup ref that names no entity, as in DataScript. The lookup ref must be a vector, and its value is checked against the type of its attribute. |
 
 For example, the block below builds the three employees used across
 this site and gives Bob a reference to his manager. The schema names
@@ -115,8 +115,10 @@ a negative temporary ID. Both resolve a temporary ID that is the value
 of a reference attribute, give out IDs in order of first mention, and
 report the result under `:tempids`. Both remember the highest ID used,
 so an ID is not given out again after its entity is retracted. A
-transaction that stays within those features gets the same IDs from
-both libraries when the two databases start from the same highest ID.
+transaction that stays within those features leaves the same facts in
+both libraries, and the same IDs when the two databases start from the
+same highest ID and no new entity is first mentioned as a reference
+held by another new entity.
 
 The cases below are where they part. The DataScript column describes
 version 1.8.1.
@@ -129,7 +131,45 @@ version 1.8.1.
 | A new entity with no facts, as `{}` or `{:db/id -1}` | Does nothing, and `-1` gets no entry in `:tempids`. | Throws. An entity exists only through its facts, so the map would name nothing. |
 | A temporary ID used only as a reference value | Throws. | Throws, with a different message. |
 | An explicit ID later in the transaction that equals an ID just allocated | Both edits land on one entity. | Cannot happen. Allocation starts above every explicit ID that the transaction names, in an addition or in a retraction. |
+| Two new entities, one of which refers to the other before either has another fact | Numbers the entity referred to first. In a map this depends on which entry DataScript reads first. | Numbers the entity that holds the reference first. |
 | A reference to an ID above every entity ID | Does not move the next ID, so a later new entity can take the ID that the reference names. | Raises the [allocation mark](values.md#new-entities), so a new entity never takes that ID. |
+
+### Lookup refs and upserts differ at the edges { #lookup-refs }
+
+Both libraries let a pair of a unique attribute and a value stand for
+the entity that holds the value. Both accept the pair as the entity of
+a transaction edit, as the value of a reference and as the ID given to
+`pull`, `pull-many` and `entid`. Both resolve it against the
+transaction so far, so it finds an entity that an earlier edit of the
+same transaction created. A pair that names no entity makes an
+addition throw, leaves a retraction with nothing to do and makes a
+pull return `nil`, in both.
+
+Both libraries also let an entity map or a temporary ID that carries
+an identity value name the entity that holds it, and both report that
+entity under `:tempids`. In both, a reference to such a temporary ID
+follows it to the entity, and two new maps with one new value are one
+new entity.
+
+The cases below are where they part. The DataScript column describes
+version 1.8.1.
+
+| Case | DataScript | EvaCol |
+| --- | --- | --- |
+| Declaring the attribute | `:db/unique :db.unique/value` allows a lookup ref. `:db.unique/identity` allows an upsert as well. | `:unique? true` allows a lookup ref. `:upsert? true` beside it allows an upsert as well. |
+| The form of a lookup ref | Any sequential collection of two elements. | A vector of two elements. |
+| A lookup ref whose value is `nil` or of another type than the attribute | Names no entity. | Throws. Every value is checked against the attribute's `:type`. |
+| A pair under a many-valued reference attribute in an entity map | One lookup ref when its attribute is `:db.unique/identity`. Otherwise two references. | One lookup ref whenever it is a vector of two elements that begins with a keyword. |
+| When a unique value is checked | As each edit is applied. A transaction in which two entities exchange their values throws. | Once, [on the result](values.md#uniqueness), so the exchange succeeds. |
+| A lookup ref or an upsert value while two entities hold the value | Cannot happen. | Throws, because the value names neither entity. |
+| An explicit ID given an identity value that another entity holds | Throws at that edit, as a conflicting upsert. | Throws when the transaction ends, as a value in use, unless a later edit takes the value from the other entity. |
+| A new entity that a later edit of the transaction leaves with no facts | Stores nothing and reports an ID for it. | Throws. An entity exists only through its facts. |
+| `[:db/retract e a]` on an identity attribute of an entity that the same transaction named by an upsert value | Can throw, as a conflicting upsert. Naming the value in the retraction avoids it. | Removes the values. |
+| A lookup ref as a query input or in a pattern | Resolved to the entity's ID. | [Plain data](queries.md#limits), which matches nothing. `d/entid` resolves it before the query runs. |
+
+New entities are numbered as [the section above](#temporary-ids)
+describes, whether or not the transaction also uses a lookup ref or an
+upsert value.
 
 ## Which queries port { #queries }
 
@@ -139,7 +179,8 @@ joined by shared variables, with scalar inputs, predicates and
 aggregates. EvaCol rejects a section or a clause form outside that
 part with an error. It does not interpret a constant, so a lookup ref
 or a nested call written where a value belongs is accepted as plain
-data and is not resolved or evaluated.
+data and is not resolved or evaluated. `d/entid` resolves a lookup ref
+to an ID that the query can take as an input.
 [The limits of the query language](queries.md#limits) lists what is
 left out.
 

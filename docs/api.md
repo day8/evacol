@@ -25,6 +25,7 @@ value and leaves its argument as it was.
 | [`d/with`](#with) | Applies a transaction and returns a report of what changed. |
 | [`d/pull`](#pull) | Returns one entity as a map. |
 | [`d/pull-many`](#pull-many) | Returns one map per entity ID, in the order given. |
+| [`d/entid`](#entid) | Returns the entity ID that an ID or a lookup ref names. |
 | [`d/datoms`](#datoms) | Returns the `[entity value]` pairs of one attribute. |
 | [`d/q`](#q) | Runs a Datalog query from scratch. |
 | [`d/materialise`](#materialise) | Registers a named query whose result is kept current. |
@@ -59,13 +60,14 @@ keyword to a map of options.
 | `:type` | One of `:int`, `:long`, `:double`, `:boolean`, `:string`, `:keyword`, `:ref`, `:any`. Required. | |
 | `:many?` | `true` if an entity may hold several values. | `false` |
 | `:unique?` | `true` if no two entities may hold the same value. | `false` |
+| `:upsert?` | `true`, on a `:unique?` attribute, if a map or a temporary ID that carries a value names the entity that holds it. | `false` |
 | `:index?` | `true` to keep a reverse index. Always on for `:ref` and for `:unique?`. | `false` |
 | `:block-size` | The target number of rows in each block, a positive integer. | `512` |
 
 Throws when `schema` is not a map, when an attribute is not a keyword
 or is `:db/id`, when `:type` is missing or unknown, when an option has
-another name, when a flag is not a boolean, or when `:block-size` is
-not a positive integer.
+another name, when a flag is not a boolean, when `:upsert?` is set
+without `:unique?`, or when `:block-size` is not a positive integer.
 
 Explained in [Database values](values.md#schema).
 
@@ -83,6 +85,8 @@ straight into blocks.
 | `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. Without `:db/id`, the entity is new and the database [allocates its ID](values.md#new-entities). |
 | `[:db/add e a v]` | Adds one value. On a single-valued attribute it replaces the current value. |
 | A negative integer as `e` in either form above | A [temporary ID](values.md#temporary-ids). Each use of it in the transaction names the same new entity. It may also be the value of a `:ref` attribute. |
+| A vector `[attribute value]` as `e` in any form | A [lookup ref](values.md#lookup-refs): the entity that holds that value of a `:unique?` attribute. It may also be the value of a `:ref` attribute. When no entity holds the value, an addition throws and a retraction changes nothing. |
+| A value of an `:upsert?` attribute, in a map with no `:db/id` or under a temporary ID | The map or the temporary ID [names the entity that holds the value](values.md#upsert), if there is one, in place of a new entity. |
 | `[:db/retract e a v]` | Removes that value if the entity holds it. |
 | `[:db/retract e a]` | Removes every value of attribute `a` from entity `e`. |
 | `[:db/retractEntity e]` | Removes every fact about `e` and every reference to `e` held by another entity. |
@@ -106,7 +110,7 @@ Applies the transaction and returns a report.
 | `:changes` | A map from attribute to its net changes. Each change maps an `[entity value]` pair to `1` (now present) or `-1` (no longer present). Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
 | `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
-| `:tempids` | A map from each [temporary ID](values.md#temporary-ids) in `tx` to the real ID allocated for it. A map without `:db/id` has no entry. |
+| `:tempids` | A map from each [temporary ID](values.md#temporary-ids) in `tx` to the real ID allocated for it, or to the ID of the entity that an [upsert value](values.md#upsert) showed it to be. A map without `:db/id` has no entry. |
 
 Explained in [Database values](values.md#transaction-report). The
 counts are explained in
@@ -117,10 +121,12 @@ counts are explained in
 ### `(d/pull db attrs id)` { #pull }
 
 Returns the entity `id` as a map from attribute to value, with the ID
-under `:db/id`. `attrs` is a pattern: a vector of attribute keywords,
+under `:db/id`. `id` is an entity ID or a
+[lookup ref](pull.md#lookup-refs). `attrs` is a pattern: a vector of attribute keywords,
 in which the symbol `*` stands for every attribute the entity has. An
 attribute the entity lacks is left out. A many-valued attribute comes
-back as a set. An entity with no facts gives `nil`.
+back as a set. An entity with no facts gives `nil`, and so does a lookup ref that
+names no entity.
 
 A map in the pattern, such as `{:manager [:name]}`, follows a
 reference. Its key is a reference attribute and its value is the
@@ -141,7 +147,8 @@ entity already on the path, comes back as a map of its ID alone.
 Throws when `attrs` is not a vector, when it names an attribute that is
 not in the schema, when a map's key or an attribute read backwards is
 not a reference, when a map's value is not a pattern, `...` or a
-positive integer, or when `id` is not a valid entity ID.
+positive integer, or when `id` is neither a valid entity ID nor a
+lookup ref on a unique attribute.
 
 Explained in [Pull](pull.md#pull),
 [A map in the pattern follows a reference](pull.md#nested),
@@ -150,12 +157,25 @@ Explained in [Pull](pull.md#pull),
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 
-Returns a vector with one `d/pull` result for each ID in `ids`, in the
-order given. A repeated ID gives a repeated map, and an entity with no
-facts gives `nil` at its position. Throws as `d/pull` does, and checks
+Returns a vector with one `d/pull` result for each ID or lookup ref in
+`ids`, in the order given. A repeated ID gives a repeated map, and an
+entity with no facts gives `nil` at its position. Throws as `d/pull` does, and checks
 `attrs` even when `ids` is empty.
 
 Explained in [Pull](pull.md#pull-many).
+
+### `(d/entid db id)` { #entid }
+
+Returns the entity ID that `id` names. An entity ID is returned as it
+is, whether or not the entity has any facts. A lookup ref, a vector of
+a `:unique?` attribute and a value, gives the ID of the entity that
+holds the value, or `nil` when no entity does.
+
+Throws when `id` is neither an entity ID nor a vector of two elements,
+when the attribute is unknown or not unique, or when the value does not
+fit the attribute's type.
+
+Explained in [Database values](values.md#lookup-refs).
 
 ### `(d/datoms db attr)` { #datoms }
 
@@ -211,8 +231,9 @@ Explained in [Materialised views](views.md#reading-a-view).
 Does what `d/materialise` does and also stores the result as a
 read-only attribute called `name`. The query must return two columns,
 an entity ID and a value. `spec` is a schema entry for the new
-attribute, as given to `d/empty-db`. Throws when `spec` is not a map or
-the query does not have exactly two `:find` terms.
+attribute, as given to `d/empty-db`, without `:upsert?`. Throws when
+`spec` is not a map, when it sets `:upsert?`, or when the query does
+not have exactly two `:find` terms.
 
 The attribute can be pulled, queried and read with `d/view`. A
 transaction cannot edit it. A transaction that would give the attribute
