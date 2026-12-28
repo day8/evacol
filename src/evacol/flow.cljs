@@ -4,7 +4,8 @@
             [evacol.histogram :as histogram]
             [evacol.query :as q]
             [evacol.project :as project]
-            [evacol.pulled :as pulled]))
+            [evacol.pulled :as pulled]
+            [evacol.shape :as shape]))
 
 (defn- emit [weights tuple change]
   (if (nil? tuple)
@@ -154,14 +155,19 @@
   "Pull every entity of a plan again, after a change that no transaction
    reports. Return the plan and the rows that entered and left."
   [db {:keys [pulls projection] :as plan}]
-  (let [[stage output] (pulled/advance nil db pulls projection {} {} true)]
-    [(if (identical? stage projection) plan (assoc plan :projection stage)) output]))
+  (let [[stage output] (pulled/advance nil db pulls projection {} {} true)
+        plan (if (identical? stage projection) plan (assoc plan :projection stage))]
+    [(if (:shape plan) (shape/present plan output) plan) output]))
 
 (defn advance [before after plan changes]
-  (cond
-    (:pulls plan) (pulled-pipeline before after plan changes)
-    (:histogram plan) (histogram/advance before after plan changes)
-    :else (join-pipeline before after plan changes)))
+  (let [moved (cond
+                (:pulls plan) (pulled-pipeline before after plan changes)
+                (:histogram plan) (histogram/advance before after plan changes)
+                :else (join-pipeline before after plan changes))]
+    ;; A form other than plain rows shows the rows, once they have moved.
+    (if (:shape plan)
+      (assoc moved 0 (shape/present (nth moved 0) (nth moved 1)))
+      moved)))
 
 (defn prepare
   "Compile and seed one query against this snapshot, with its right-side indexes."

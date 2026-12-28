@@ -8,6 +8,7 @@
             [evacol.histogram :as histogram]
             [evacol.project :as project]
             [evacol.pulled :as pulled]
+            [evacol.shape :as shape]
             [evacol.storage :as storage]))
 
 (defn- fail [reason form]
@@ -26,7 +27,7 @@
     (fn [[part parts] x]
       (if (keyword? x)
         (do
-          (when (or (not (#{:find :with :in :where} x)) (contains? parts x))
+          (when (or (not (#{:find :with :in :where :keys :strs :syms} x)) (contains? parts x))
             (fail "Unexpected or duplicate query section" x))
           [x (assoc parts x [])])
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
@@ -418,7 +419,7 @@
 
 (defn compile-query [db query inputs]
   (let [query (data-query query)
-        {:keys [find where in with]} (sections query)
+        {:keys [find where in with strs syms] named :keys} (sections query)
         forms (vec (rest in))]
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
                    (= (count inputs) (count forms)))
@@ -435,6 +436,9 @@
           _ (when-not (or (nil? (next names)) (apply distinct? names))
               (fail "An :in variable is bound twice" query))
           given (if scalar? (set forms) (set (keys seed)))
+          ;; A form other than plain rows is a way to show the rows found.
+          shown (when (shape/marked? find named strs syms) (shape/compile find named strs syms query))
+          find (if shown (:find shown) find)
           ;; A pulled column is found as the ID of its entity.
           pulls (when (pulled/present? find) (pulled/compile db seed find))
           find (if pulls (:find pulls) find)
@@ -478,7 +482,16 @@
                (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
                (histogram/fits? find e v))
           (assoc :histogram source)))]
-      (if pulls (pulled/attach db plan (:pulls pulls)) plan))))
+      (cond-> (if pulls (pulled/attach db plan (:pulls pulls)) plan)
+        shown (assoc :shape (:shape shown))))))
+
+(defn blank
+  "What a query gives when it finds nothing, read from its :find alone."
+  [query]
+  (let [{:keys [find strs syms] named :keys} (sections (data-query query))]
+    (if (shape/marked? find named strs syms)
+      (shape/blank (:shape (shape/compile find named strs syms query)))
+      #{})))
 
 (defn unify [terms binding row]
   (loop [b binding i 0]
@@ -1068,9 +1081,12 @@
   (or (when (:each? plan) (each-element db plan))
       (scan-all db plan nil)))
 
-(defn batch [db {:keys [histogram projection void? pulls] :as plan}]
+(defn batch [db {:keys [histogram projection void? pulls shape] :as plan}]
   (let [rows (cond
                void? #{}
                histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
                :else (scan-batch db plan))]
-    (if pulls (pulled/fill db pulls rows) rows)))
+    (cond
+      (nil? shape) (if pulls (pulled/fill db pulls rows) rows)
+      pulls (pulled/shaped db pulls shape rows)
+      :else (shape/fresh shape rows))))

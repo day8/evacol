@@ -74,15 +74,22 @@
         plan))))
 
 (defn q
-  "Run a fresh Datalog query. Returns a set of tuples."
+  "Run a fresh Datalog query. Returns a set of rows, or what the form of
+   :find asks for: a vector of values for [:find [?x ...]], one row or nil
+   for [:find [?x ?y]], one value or nil for [:find ?x .]. With :keys,
+   :strs or :syms a row is a map."
   [query db & inputs]
   (query/batch db (plan-for db query inputs)))
 
 (defn view
-  "Read a materialised relation. Its identity survives net-zero result changes."
+  "Read a materialised view: its rows, or the value that the form of its
+   :find asks for. Its identity survives net-zero result changes."
   [db k]
-  (or (get-in db [:views k])
-      (throw (ex-info "Unknown view" {:view k}))))
+  (let [plan (get-in db [:plans k])]
+    (if (some? (:shape plan))
+      (:shown plan)
+      (or (get-in db [:views k])
+          (throw (ex-info "Unknown view" {:view k}))))))
 
 (defn- check-name [db k]
   (when (or (not (keyword? k)) (= k :db/id)
@@ -110,6 +117,11 @@
 (defn- install [db k spec plan tuples]
   (let [db (if spec
              (do
+               (when (:shape plan)
+                 (throw (ex-info (str "A derived attribute is made of [entity value] rows. Write :find "
+                                      "?entity ?value, with no collection, tuple or scalar form and no "
+                                      ":keys, :strs or :syms")
+                                 {:view k})))
                (when-not (= 2 (:width plan))
                  (throw (ex-info "Derived attributes require [entity value] results" {:view k})))
                (when (:pulls plan)
@@ -262,8 +274,12 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps histogram projection pulls base]} (get-in db [:plans k])]
-    (cond-> {:dependencies deps :rows (count (view db k))}
+  (let [{:keys [deps source reach steps histogram projection pulls base shape]} (get-in db [:plans k])]
+    (cond-> {:dependencies deps
+             :rows (count (or (get-in db [:views k]) (throw (ex-info "Unknown view" {:view k}))))}
+      ;; The rows are counted whatever the form: a scalar shows one of them.
+      shape (assoc :form (:form shape))
+      (:names shape) (assoc :names (:names shape))
       pulls (assoc :pulls (mapv (fn [{:keys [variable attrs]} {:keys [maps readers]}]
                                   {:variable variable :pattern attrs :entities (count maps)
                                    :entities-read (if (seq readers) (count readers) (count maps))})

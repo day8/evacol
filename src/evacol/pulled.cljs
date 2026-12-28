@@ -4,7 +4,8 @@
    of a view current from the facts that a transaction changed."
   (:refer-clojure :exclude [compile])
   (:require [evacol.facts :as facts]
-            [evacol.pull :as pull]))
+            [evacol.pull :as pull]
+            [evacol.shape :as shape]))
 
 (defn element? [term]
   (and (seq? term) (= 'pull (first term))))
@@ -108,8 +109,10 @@
 
 (defn fill
   "The rows of a fresh query with each pulled position replaced by the map
-   of its entity. Each entity is pulled once, in one batch for each element."
-  [db pulls rows]
+   of its entity. Each entity is pulled once, in one batch for each element.
+   finish, when given, makes of each row what the set is to hold."
+  ([db pulls rows] (fill db pulls rows nil))
+  ([db pulls rows finish]
   (if (zero? (count rows))
     rows
     (guarded
@@ -132,9 +135,34 @@
                (persistent! out)
                (let [row (aget all i)]
                  (recur (inc i)
-                        (conj! out (if lone?
-                                     [(.get (aget maps 0) (nth row 0))]
-                                     (shown positions find row)))))))))))))
+                        (conj! out (let [row (if lone?
+                                               [(.get (aget maps 0) (nth row 0))]
+                                               (shown positions find row))]
+                                     (if (nil? finish) row (finish row)))))))))))))))
+
+(defn- one
+  "A row of IDs with each pulled position replaced by its map, pulled for
+   this row alone."
+  [db pulls row]
+  (reduce (fn [row {:keys [pos attrs] :as spec}]
+            (assoc row pos (aget (pull/each db attrs (array (root spec (nth row pos)))) 0)))
+          row pulls))
+
+(defn shaped
+  "The value of a fresh query whose form is not plain rows, from its rows
+   of IDs. A collection of maps is read off the distinct IDs, and a single
+   row is filled alone. Neither builds a set of maps, so no map is hashed
+   or compared, and a map may nest as deep as d/pull allows. Rows as maps
+   are a set, as plain rows are."
+  [db pulls {:keys [form names] :as kind} rows]
+  (case form
+    :collection (let [spec (nth pulls 0)
+                      ids (js/Set.)]
+                  (reduce (fn [_ row] (.add ids (root spec (nth row 0))) nil) nil rows)
+                  (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)))))
+    :relation (fill db pulls rows #(zipmap names %))
+    (when-some [row (first rows)]
+      (shape/of-row kind (one db pulls row)))))
 
 ;; What a view keeps for one element. maps holds the map of each entity
 ;; that some row pulls, and rows the rows that show it. For a pattern that

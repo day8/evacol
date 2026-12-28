@@ -14,7 +14,16 @@
       (throw (ex-info "Expected at least one :find term" {})))
     (run! (fn [t]
             (when-not (or (known? t) (aggregate? t))
-              (throw (ex-info "Invalid :find term or unbound variable" {:term t}))))
+              ;; The marks of the other forms, where no form has them.
+              (throw (ex-info (cond
+                                (= '. t) (str "A dot ends the scalar form, which is one element "
+                                              "and then the dot, as in [:find ?name . :where …]")
+                                (= '... t) (str "... ends the collection form, which is a vector of one "
+                                                "element and then ..., as in [:find [?name ...] :where …]")
+                                (vector? t) (str "A collection form such as [?name ...] or a tuple form "
+                                                 "such as [?name ?age] is the whole of :find")
+                                :else "Invalid :find term or unbound variable")
+                              {:term t}))))
           terms)
     (run! (fn [v]
             (when-not (known? v)
