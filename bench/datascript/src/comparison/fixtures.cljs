@@ -58,6 +58,11 @@
   (assoc reference :follows {:db/valueType :db.type/ref
                              :db/cardinality :db.cardinality/many}))
 
+;; The same people, each also known by an email. The address is unique,
+;; and a map that carries one is about the person who holds it.
+(def keyed-schema (assoc follow-schema :email {:type :string :unique? true :upsert? true}))
+(def keyed-reference (assoc follow-reference :email {:db/unique :db.unique/identity}))
+
 (defn follower [n i]
   (assoc (person i) :follows
          (filterv #(<= % n) (range (dec (* 3 i)) (+ 2 (* 3 i))))))

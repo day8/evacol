@@ -84,4 +84,5 @@
                      "nested" (workloads/nested n pass)
                      "writes" (workloads/writes n pass)
                      "create" (workloads/creates n pass)
+                     "keyed" (workloads/keyed n pass)
                      "graphs" (workloads/graphs pass))))))

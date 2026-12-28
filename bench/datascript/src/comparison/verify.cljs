@@ -194,6 +194,70 @@
                                                [[:explicit [{:db/id 900 :name "G"}]]
                                                 [:above [{:name "H"} {:db/id -5 :name "I"}]]])))))))
 
+(defn- named-entities []
+  ;; Lookup refs and upserts. The native API takes the same transaction
+  ;; data as EvaCol, with the email as a :db.unique/identity attribute.
+  (let [n 40
+        attrs (keys f/keyed-schema)
+        ours #(set (for [a attrs [e v] (d/datoms % a)] [e a v]))
+        theirs #(into #{} (map (juxt :e :a :v)) (ds/datoms % :eavt))
+        email #(str "p" % "@example.com")
+        people (range 1 (inc n))
+        known (mapv #(assoc (f/follower n %) :db/id (- %) :email (email %)) people)
+        known (mapv (fn [row] (update row :follows #(mapv - %))) known)
+        empty-d (d/empty-db f/keyed-schema)
+        step (fn [[db ref] [label tx]]
+               (let [report (d/with db tx)
+                     other (ds/with ref tx)]
+                 (check [label :tempids] (dissoc (:tempids other) :db/current-tx) (:tempids report))
+                 (check [label :facts] (theirs (:db-after other)) (ours (:db-after report)))
+                 [(:db-after report) (:db-after other)]))
+        start (step [empty-d (ds/empty-db f/keyed-reference)] [:load known])
+        [db ref]
+        (reduce step start
+                [;; Maps keyed by email, with and without a temporary ID. One
+                 ;; is referred to before the map that shows who it is.
+                 [:upsert [{:email (email 1) :age 31}
+                           {:db/id -1 :email (email 2) :follows [-2]}
+                           {:db/id -2 :email (email 3) :name "Known"}
+                           {:db/id -3 :email "new@example.com" :name "New" :follows [-1]}
+                           [:db/add -4 :email (email 4)]
+                           [:db/add -4 :salary 4]]]
+                 ;; Lookup refs as the entity and as the value of a reference,
+                 ;; in additions and in retractions. The last two name nobody.
+                 [:lookup [[:db/add [:email (email 1)] :age 40]
+                           {:db/id [:email (email 2)] :salary 5}
+                           [:db/add [:email (email 3)] :follows [:email (email 1)]]
+                           {:db/id 5 :follows [[:email (email 6)] 7 [:email "new@example.com"]]}
+                           [:db/retract [:email (email 2)] :follows [:email (email 3)]]
+                           [:db/retract [:email (email 8)] :alias]
+                           [:db/retractEntity [:email (email 9)]]
+                           [:db/retract [:email "nobody@example.com"] :age]
+                           [:db/retractEntity [:email "nobody@example.com"]]]]
+                 ;; An entity is found by a value that the same transaction gave it.
+                 [:same-transaction [{:db/id -1 :email "fresh@example.com" :name "Fresh"}
+                                     [:db/add [:email "fresh@example.com"] :age 9]
+                                     {:email "fresh@example.com" :salary 1}
+                                     {:db/id -2 :email "fresh@example.com" :follows [[:email (email 1)]]}]]
+                 ;; Two new maps with one new address are one entity.
+                 [:twice [{:email "twin@example.com" :name "Twin"}
+                          {:email "twin@example.com" :age 2}]]])
+        pattern [:db/id :name :age :salary]]
+    ;; The loader of an empty database stores what the ordered editor does.
+    (check :loader (ours (first start)) (ours (d/db-with empty-d known)))
+    (doseq [id [[:email (email 1)] [:email "new@example.com"] [:email "nobody@example.com"]]]
+      (check [:pull id] (ds/pull ref pattern id) (d/pull db pattern id))
+      (check [:entid id] (ds/entid ref id) (d/entid db id)))
+    (let [ids [[:email (email 3)] 4 [:email "twin@example.com"] [:email (email 3)]]]
+      (check :pull-many (ds/pull-many ref pattern ids) (d/pull-many db pattern ids)))
+    ;; Both refuse an addition to an entity that a lookup ref does not find.
+    (doseq [tx [[[:db/add [:email "nobody@example.com"] :age 1]]
+                [[:db/add 1 :follows [:email "nobody@example.com"]]]
+                [{:db/id -1 :email (email 1)} {:db/id -1 :email (email 2)}]]]
+      (check [:refused tx] [true true]
+             [(try (d/with db tx) false (catch :default _ true))
+              (try (ds/with ref tx) false (catch :default _ true))]))))
+
 (def history-queries
   (into f/queries
         [[:pairs '[:find ?x ?y :where [?x :alias ?a] [?y :alias ?a]]]
@@ -256,4 +320,5 @@
   (snapshots)
   (nested-pulls)
   (new-entities)
+  (named-entities)
   {:versions (history) :queries (count history-queries)})
