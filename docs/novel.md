@@ -59,8 +59,8 @@ given modern JavaScript engines, typed arrays and WebAssembly SIMD.
 Eventually, I built this library, aimed at re-frame2 (my other love).
 I pitted it against the wonderful DataScript (which is a work of art)
 and found it to be
-[much faster at queries](datascript-benchmarks.md), in fewer lines of
-code. As a proof of concept, I think it is a win.
+[much faster at queries](datascript-benchmarks.md). As a proof of
+concept, I think it is a win.
 
 ## Prior art
 
