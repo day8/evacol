@@ -28,7 +28,7 @@ Datalog views.
   these views can act as the substrate for re-frame2 subscriptions.
 * **Small implementation and bundle.** Approximately 4,100 lines of
   ClojureScript. Adding EvaCol to our sample application costs just
-  21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
+  22.2 KiB of gzipped JavaScript, or 25.6 KiB with live queries.
 
 ## Columnar indexes?
 

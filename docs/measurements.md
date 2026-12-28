@@ -5,7 +5,7 @@ A fresh count over 65,536 employees with a salary predicate took
 took 3.2 ms. With one [materialised view](views.md) active, 128 edits
 in one transaction took between 0.5 ms and 1.0 ms. A database of
 81,920 facts about 32,768 entities retained about 0.62 MiB. In a small
-re-frame2 app, the database and a fresh query added 21,761 bytes
+re-frame2 app, the database and a fresh query added 22,779 bytes
 gzipped.
 
 These figures come from EvaCol's own benchmarks, which measure the
@@ -14,10 +14,11 @@ library by itself.
 **Measurement conditions.** The timings use
 [b7ff9ff](https://github.com/day8/evacol/tree/b7ff9ff).
 The app and playground sizes use
-[9478f6a](https://github.com/day8/evacol/tree/9478f6a),
-which has the same library source. All runs used Windows on
-27 December 2026, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15 and
-Node 26.13.0. Each timing is the median of five runs of its benchmark,
+[7979f47](https://github.com/day8/evacol/tree/7979f47),
+a later commit whose library also has nested pulls and ID allocation.
+All runs used Windows, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15
+and Node 26.13.0. The timings were taken on 27 December 2026 and the
+sizes on 28 December. Each timing is the median of five runs of its benchmark,
 or of three for the storage benchmark. A run was repeated when a short
 control benchmark, taken before and after it, showed the machine
 running slower than usual. Timings are in milliseconds. Each benchmark
@@ -373,14 +374,14 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size { #browser-bundle-size }
 
 In this [small re-frame2 app](https://github.com/day8/evacol/tree/main/integration/src/size), the database
-and a fresh query add **21,761 bytes gzipped** to a plain app using maps.
-The database with a live query adds **25,204 bytes gzipped**.
+and a fresh query add **22,779 bytes gzipped** to a plain app using maps.
+The database with a live query adds **26,206 bytes gzipped**.
 
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 489,376 | 141,591 | 117,302 |
-| App with database and live query | 499,354 | 145,034 | 120,181 |
+| App with database and fresh query | 492,028 | 142,609 | 118,325 |
+| App with database and live query | 501,981 | 146,036 | 121,101 |
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -389,10 +390,10 @@ and HTML. The compiler removes unused code, so the cost in your app
 depends on the features it already uses and the entry points you call.
 
 The standalone playground includes the runtime and demo UI.
-It ships 250,515 bytes of JavaScript, 62,404 bytes
-with gzip 9 and 52,721 bytes with Brotli 11. The offline HTML totals
-271,085 bytes before compression. The measurements use Node 26.13.0,
-EvaCol `9478f6a` and the pinned re-frame2 revision in the integration setup.
+It ships 262,171 bytes of JavaScript, 66,910 bytes
+with gzip 9 and 56,550 bytes with Brotli 11. The offline HTML totals
+282,666 bytes before compression. The measurements use Node 26.13.0,
+EvaCol `7979f47` and the pinned re-frame2 revision in the integration setup.
 
 `npm run size` produces these figures. It needs the same integration
 setup as the subscription benchmark, and `npx playwright install chromium`.
