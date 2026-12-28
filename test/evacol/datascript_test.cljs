@@ -125,3 +125,94 @@
     (is (= {"team" "A" "mentor" {"team" "B"}} (read-ref "[\"team\" {\"mentor\" 1}]" 1)))
     (is (= {:db/id 1 :team "A" :mentor {:db/id 2 :team "B" :mentor {:db/id 3}}}
            (d/pull db [:team {:mentor 1}] 1)))))
+
+(def ^:private linked (assoc schema :friend {:type :ref :many? true}))
+
+(def ^:private linked-reference
+  #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+       "mentor" #js {":db/valueType" ":db.type/ref"}
+       "friend" #js {":db/valueType" ":db.type/ref" ":db/cardinality" ":db.cardinality/many"}})
+
+(defn- reference-form
+  "An entity map or an operation as the JavaScript API takes it."
+  [form]
+  (if (map? form)
+    (let [out (js-obj)]
+      (doseq [[k v] form]
+        (unchecked-set out (if (= :db/id k) ":db/id" (name k)) (if (vector? v) (into-array v) v)))
+      out)
+    (into-array (cons (str (first form)) (map #(if (keyword? %) (name %) %) (rest form))))))
+
+(defn- reference-facts [ref-db]
+  (into #{} (map (fn [datom] [(unchecked-get datom "e") (keyword (unchecked-get datom "a"))
+                              (unchecked-get datom "v")]))
+        (array-seq (ref/datoms ref-db ":eavt"))))
+
+(defn- stored [db]
+  (into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms db a)))) (keys linked)))
+
+(defn- reported [report]
+  (dissoc (js->clj (unchecked-get report "tempids")) ":db/current-tx"))
+
+(deftest new-entities-get-the-same-ids
+  ;; Both libraries give a new entity the next ID above the highest entity
+  ;; ID used, in order of first mention, and report temporary IDs alike.
+  (let [conn (ref/create_conn linked-reference)]
+    (reduce
+     (fn [db tx]
+       (let [report (d/with db tx)
+             other (ref/transact conn (into-array (map reference-form tx)))]
+         (is (= (reported other) (into {} (map (fn [[k v]] [(str k) v])) (:tempids report)))
+             (pr-str tx))
+         (is (= (reference-facts (ref/db conn)) (stored (:db-after report))) (pr-str tx))
+         (:db-after report)))
+     (d/empty-db linked)
+     [[{:db/id 101 :team "Engineering" :pay 100} {:db/id 102 :team "Sales" :mentor 101}]
+      ;; Maps with no ID.
+      [{:team "Sales" :pay 90} {:team "Support" :tag ["oncall" "lead"] :mentor 101}]
+      ;; Temporary IDs, two of them referred to before their entities appear.
+      [{:db/id -1 :team "Engineering" :mentor -2 :friend [-3 101]}
+       {:db/id -2 :team "Sales"}
+       [:db/add -3 :team "Support"]
+       [:db/add 102 :friend -1]
+       [:db/add -2 :pay -5]]
+      ;; The highest ID is retracted and is not given out again.
+      [[:db/retractEntity 107]]
+      [{:db/id -7 :team "Late"} {:team "Later" :friend [-7]}]
+      ;; An explicit entity ID above the rest moves the next one.
+      [{:db/id 500 :team "High"}]
+      [{:db/id -1 :team "Above" :mentor -1}]])))
+
+(deftest new-entity-boundaries
+  ;; Where the two libraries part over a new entity.
+  (let [base [{:db/id 101 :team "Engineering"} {:db/id 102 :team "Sales" :mentor 101}]
+        db (d/db-with (d/empty-db linked) base)
+        before (stored db)
+        theirs (fn [tx]
+                 (let [conn (ref/create_conn linked-reference)]
+                   (ref/transact conn (into-array (map reference-form base)))
+                   (let [report (ref/transact conn (into-array (map reference-form tx)))]
+                     [(reported report) (set (remove before (reference-facts (ref/db conn))))])))
+        ours (fn [tx]
+               (let [report (d/with db tx)]
+                 [(:tempids report) (set (remove before (stored (:db-after report))))]))]
+    ;; A new entity with no facts: DataScript does nothing and EvaCol throws.
+    (is (= [{} #{}] (theirs [{}]) (theirs [{:db/id -1}])))
+    (is (thrown-with-msg? js/Error #"needs at least one fact" (ours [{}])))
+    (is (thrown-with-msg? js/Error #"needs at least one fact" (ours [{:db/id -1}])))
+    ;; Both refuse a temporary ID that is only ever a value, or is retracted.
+    (is (thrown-with-msg? js/Error #"only as value" (theirs [[:db/add 101 :mentor -1]])))
+    (is (thrown-with-msg? js/Error #"needs at least one fact" (ours [[:db/add 101 :mentor -1]])))
+    (is (thrown? js/Error (theirs [[:db/retractEntity -1]])))
+    (is (thrown-with-msg? js/Error #"cannot be retracted" (ours [[:db/retractEntity -1]])))
+    ;; DataScript lets an explicit ID land on the one it has just given out.
+    (let [tx [{:team "New"} {:db/id 103 :team "Taken"}]]
+      (is (= [{} #{[103 :team "Taken"]}] (theirs tx)))
+      (is (= [{} #{[104 :team "New"] [103 :team "Taken"]}] (ours tx))))
+    ;; A reference above every entity ID moves the next ID in EvaCol alone.
+    (let [tx [[:db/add 101 :mentor 500] {:db/id -1 :team "New"}]]
+      (is (= [{"-1" 103} #{[101 :mentor 500] [103 :team "New"]}] (theirs tx)))
+      (is (= [{-1 501} #{[101 :mentor 500] [501 :team "New"]}] (ours tx))))
+    ;; DataScript also takes a string as a temporary ID.
+    (is (= [{"nora" 103} #{[103 :team "New"]}] (theirs [{:db/id "nora" :team "New"}])))
+    (is (thrown-with-msg? js/Error #"positive uint32" (ours [{:db/id "nora" :team "New"}])))))

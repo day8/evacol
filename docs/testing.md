@@ -193,6 +193,13 @@ numeric predicate, reference traversal, a self-join, negation and
 checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
 and the [differences in a nested pull](datascript.md#nested-pull).
+Seven transactions that create entities, from maps with no ID and from
+[temporary IDs](values.md#temporary-ids), are applied to both
+libraries. After each one the IDs reported and every stored fact must
+agree. A last check pins the
+[cases where the two part](datascript.md#temporary-ids): a new entity
+with no facts, an explicit ID that meets an allocated one, a reference
+above every entity ID and a string as a temporary ID.
 
 `npm run test:datascript` checks the native ClojureScript APIs in
 Chromium. The
@@ -205,7 +212,11 @@ run in both libraries on 40 people: references followed forwards and
 backwards, several levels deep, and recursion along references that
 have no cycle. DataScript's vectors are compared as sets, and its
 pattern names `:db/id` at every level, since EvaCol always returns
-it.
+it. Six transactions that create entities also run in both libraries,
+the first of them 40 people who refer to each other by temporary IDs.
+The IDs reported and all stored facts must agree after each, and
+EvaCol's loader of an empty database must allocate as its ordered
+transaction does.
 
 A separate history in the browser suite runs 12 queries on an initial
 database and 48 transactions, branching from an earlier database every
