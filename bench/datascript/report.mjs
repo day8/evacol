@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -82,6 +82,17 @@ const labels = {
     'add-person-block64': 'One transaction per person, 64-row blocks',
     'retract-scattered-block64': 'Scattered removals, 64-row blocks'
   },
+  'create': {
+    'temp-all': 'Create people with temporary IDs in one transaction',
+    'auto-all': 'Create people from maps with no ID in one transaction',
+    'temp-person': 'Create people with temporary IDs, one transaction per person',
+    'temp-follows': 'Create people who follow each other in one transaction',
+    'temp-existing': 'Create as many again in a database that holds them',
+    'explicit-all': 'Add the same people with explicit IDs in one transaction',
+    'explicit-person': 'Add the same people with explicit IDs, one transaction per person',
+    'explicit-follows': 'Add people who follow each other, with explicit IDs',
+    'explicit-existing': 'Add as many again with explicit IDs'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -94,7 +105,8 @@ for (const shape of shapes) {
   labels.graphs[`${shape}-cut+view`] = `${shapeName(shape)} • cut a root edge`
 }
 const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain', 'q4-read',
-  'q4-edit+view', 'add-person-block64', 'retract-scattered-block64', 'leader-1024-by-hand'])
+  'q4-edit+view', 'add-person-block64', 'retract-scattered-block64', 'leader-1024-by-hand',
+  'explicit-all', 'explicit-person', 'explicit-follows', 'explicit-existing'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -115,7 +127,7 @@ export function summarise(csv) {
     const calls = x => positive(x) && Number.isInteger(+x)
     assert(item && parts.length === 11 && /^[123]$/.test(page) && !item.pages.has(page), line)
     assert(calls(ac) && positive(a) && (solo.has(op) ? bc === '' && b === '' : calls(bc) && positive(b)), line)
-    assert.equal(+samples, s === 'writes' || s === 'graphs' || op === 'load' || op === 'q4-build' ? 7 : 21)
+    assert.equal(+samples, s === 'writes' || s === 'create' || s === 'graphs' || op === 'load' || op === 'q4-build' ? 7 : 21)
     const signature = [rows, facts, ac, bc].join()
     if (item.pages.size) assert.equal(item.signature, signature, line)
     item.signature = signature
@@ -177,6 +189,10 @@ function sections(rows, info) {
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),
     groups: comparison('employees', ['count-by-dept', 'count-by-dept-filtered', 'count-unindexed-16', 'count-unindexed-1024']),
     writes: comparison('writes', ['add-fact', 'add-person', 'add-64-people', 'add-all', 'retract-ordered', 'retract-scattered', 'retract-batch']),
+    create: comparison('create', ['temp-all', 'auto-all', 'temp-person', 'temp-follows', 'temp-existing']),
+    explicit: table(['EvaCol alone', 'IDs from the database', 'Explicit IDs'],
+      ['all', 'person', 'follows', 'existing'].map(op => [labels.create['temp-' + op],
+        ms(get('create', 'temp-' + op).a), ms(get('create', 'explicit-' + op).a)])),
     blocks: table(['One transaction per person', '512 rows per block', '64 rows per block'],
       ['add-person','retract-scattered'].map(op => [labels.writes[op], ms(get('writes', op).a), ms(get('writes', op+'-block64').a)])),
     views: table(['Operation', '4,096 employees', '16,384 employees'],

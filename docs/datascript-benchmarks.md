@@ -469,6 +469,30 @@ edit. It can also mean visiting more blocks during a scan, which this
 table does not time. A choice of block size needs both workloads
 measured.
 
+### Creating entities whose IDs the database allocates { #new-entities }
+
+A transaction can leave the choice of an ID to the database, with a
+[map that has no `:db/id`](values.md#new-entities) or with a
+[temporary ID](values.md#temporary-ids). Both libraries accept the
+same transactions here and allocate the same IDs. The people are those
+of the write cases above, as entity maps of five facts each. In the
+last two rows each person also follows up to three others, named by
+their temporary IDs. The last row starts from a database that already
+holds 1,024 such people, and the others start from an empty one. The
+final facts of both libraries are compared before either is timed.
+
+<!-- results:create -->
+
+<!-- /results:create -->
+
+The next table is EvaCol alone. It sets each case beside the same
+people added with IDs chosen in advance, so the difference in a row is
+what allocation costs.
+
+<!-- results:explicit -->
+
+<!-- /results:explicit -->
+
 ## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
 At 16,384 employees, building a [materialised view](views.md) of the
@@ -590,10 +614,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all six suites in one optimised
+`npm run bench:datascript` runs all seven suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`nested`, `writes` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+`nested`, `writes`, `create` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
@@ -651,14 +675,14 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 * The [timing loop](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/timing.cljs)
   alternates which library runs first. Short calls run in batches. Each
   size uses three fresh pages. Each page uses five warmups and 21 samples,
-  or two warmups and seven samples for employee loads, writes,
+  or two warmups and seven samples for employee loads, writes, new entities,
   three-attribute view builds and graphs. The tables use the median of
   the three page medians. Ratios use those times before display rounding.
 * The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
-  The page pulls, the nested pulls and the block-size controls are
-  specific to this comparison.
+  The page pulls, the nested pulls, the new entities and the block-size
+  controls are specific to this comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,
