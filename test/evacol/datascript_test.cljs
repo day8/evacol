@@ -400,3 +400,117 @@
           (vswap! tally update :both-refuse inc))))
     (is (< 1000 (:same @tally)) (pr-str @tally))
     (is (< 500 (:both-refuse @tally)) (pr-str @tally))))
+
+(deftest lookup-ref-and-upsert-boundaries
+  ;; Where the two libraries agree and where they part over a lookup ref
+  ;; or an upsert. Each outcome is [temporary IDs, facts added, facts
+  ;; removed], or the message that was thrown.
+  (let [db (d/db-with (d/empty-db keyed) keyed-base)
+        stored #(into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms % a)))) (keys keyed))
+        before (stored db)
+        change (fn [tempids after] [tempids (set (remove before after)) (set (remove after before))])
+        ours (fn [tx] (let [report (d/with db tx)]
+                        (change (:tempids report) (stored (:db-after report)))))
+        theirs (fn [tx]
+                 (let [conn (ref/create_conn keyed-reference)]
+                   (ref/transact conn (into-array (map keyed-form keyed-base)))
+                   (let [report (ref/transact conn (into-array (map keyed-form tx)))]
+                     (change (into {} (map (fn [[k v]] [(js/parseInt k) v])) (reported report))
+                             (reference-facts (ref/db conn))))))
+        both (fn [tx] (let [a (ours tx)] (is (= a (theirs tx)) (pr-str tx)) a))
+        refuse (fn [mine other tx]
+                 (is (thrown-with-msg? js/Error mine (ours tx)) (pr-str tx))
+                 (is (thrown-with-msg? js/Error other (theirs tx)) (pr-str tx)))
+        other (ref/db_with (ref/empty_db keyed-reference) (into-array (map keyed-form keyed-base)))
+        read-ref (fn [id] (js->clj (ref/pull other "[\"score\"]" id)))]
+    ;; A lookup ref finds an entity by a unique attribute of either kind.
+    (is (= [{} #{[2 :score 5]} #{}] (both [[:db/add [:badge 2] :score 5]])))
+    (is (= [{} #{[2 :score 5] [3 :boss 1]} #{[2 :boss 1]}]
+           (both [{:db/id [:email "e2"] :score 5} [:db/add [:code 1] :score 10]
+                  [:db/retract [:email "e2"] :boss [:email "e1"]]
+                  [:db/add [:alias "a3"] :boss [:alias "a2"]]])))
+    ;; It is resolved against the transaction so far.
+    (is (= [{-1 4} #{[4 :email "new"] [4 :score 2]} #{}]
+           (both [{:db/id -1 :email "new" :score 1} [:db/add [:email "new"] :score 2]])))
+    (refuse #"names no entity" #"Nothing found"
+            [[:db/retract 1 :email "e1"] [:db/add [:email "e1"] :score 5]])
+    ;; One that names no entity: both refuse an addition and a reference,
+    ;; and both let a retraction pass.
+    (refuse #"names no entity" #"Nothing found" [[:db/add [:email "zz"] :score 5]])
+    (refuse #"names no entity" #"Nothing found" [{:db/id [:email "zz"] :score 5}])
+    (refuse #"names no entity" #"Nothing found" [[:db/add 1 :boss [:email "zz"]]])
+    (refuse #"names no entity" #"Nothing found" [[:db/retract 2 :boss [:email "zz"]]])
+    (is (= [{} #{} #{}]
+           (both [[:db/retractEntity [:email "zz"]] [:db/retract [:email "zz"] :score]
+                  [:db/retract [:email "zz"] :score 10]])))
+    (refuse #"needs a unique attribute" #"(?i)unique" [[:db/add [:score 10] :label "x"]])
+    ;; A pull by lookup ref, and by one that names no entity.
+    (is (= {:db/id 1 :score 10} (d/pull db [:score] [:email "e1"])))
+    (is (= {"score" 10} (read-ref #js ["email" "e1"])))
+    (is (nil? (d/pull db [:score] [:email "zz"])))
+    (is (nil? (read-ref #js ["email" "zz"])))
+    ;; DataScript has no types, so a value of the wrong kind finds nothing.
+    (is (nil? (read-ref #js ["email" 7])))
+    (is (nil? (read-ref #js ["email" nil])))
+    (is (thrown-with-msg? js/Error #"does not match the attribute type" (d/pull db [:score] [:email 7])))
+    (is (thrown-with-msg? js/Error #"does not match the attribute type" (d/pull db [:score] [:email nil])))
+    ;; A pair under a many-valued reference in a map: DataScript reads it
+    ;; as one lookup ref only for an identity attribute.
+    (is (= [{} #{[2 :peers 1]} #{}] (both [{:db/id 2 :peers [:email "e1"]}])))
+    (is (= [{} #{[2 :peers 1]} #{}] (ours [{:db/id 2 :peers [:badge 1]}])))
+    (is (thrown? js/Error (theirs [{:db/id 2 :peers [:badge 1]}])))
+    ;; A map or a temporary ID that carries an identity value is the
+    ;; entity that holds it. A reference to the temporary ID follows.
+    (is (= [{-1 1 -2 3} #{[2 :score 5] [1 :boss 3] [3 :score 6]} #{}]
+           (both [{:email "e2" :score 5} {:db/id -1 :code 1 :boss -2} {:db/id -2 :email "e3" :score 6}])))
+    (is (= [{-1 2} #{[2 :score 7] [1 :boss 2]} #{}]
+           (both [[:db/add 1 :boss -1] [:db/add -1 :score 7] [:db/add -1 :email "e2"]])))
+    ;; Two new maps with one new value are one entity.
+    (is (= [{} #{[4 :email "new"] [4 :score 2]} #{}]
+           (both [{:email "new" :score 1} {:email "new" :score 2}])))
+    ;; A unique attribute that is not an identity does not redirect.
+    (refuse #"already in use" #"unique constraint" [{:badge 1 :score 5}])
+    ;; Values that belong to two entities, and an explicit ID that is given
+    ;; a value another entity holds.
+    (refuse #"name two entities" #"Conflicting upsert" [{:email "e1" :code 2}])
+    (refuse #"name two entities" #"Conflicting upsert"
+            [{:db/id -1 :email "e1"} {:db/id -1 :email "e2"}])
+    (refuse #"already in use" #"Conflicting upsert" [{:db/id 3 :email "e1"}])
+    ;; DataScript checks a unique value as each operation is applied, and
+    ;; EvaCol once the transaction has been read. Two entities can swap.
+    (let [swap [{:db/id 1 :email "e2"} {:db/id 2 :email "e1"}]]
+      (is (= [{} #{[1 :email "e2"] [2 :email "e1"]} #{[1 :email "e1"] [2 :email "e2"]}] (ours swap)))
+      (is (thrown-with-msg? js/Error #"Conflicting upsert" (theirs swap))))
+    (let [swap [[:db/add 1 :badge 2] [:db/add 2 :badge 1]]]
+      (is (= [{} #{[1 :badge 2] [2 :badge 1]} #{[1 :badge 1] [2 :badge 2]}] (ours swap)))
+      (is (thrown-with-msg? js/Error #"unique constraint" (theirs swap))))
+    ;; While two entities hold a value, EvaCol finds neither by it.
+    (refuse #"already in use" #"unique constraint"
+            [[:db/add 1 :badge 2] [:db/add [:badge 2] :score 5] [:db/add 2 :badge 9]])
+    ;; EvaCol refuses a new entity that the transaction leaves with no fact.
+    (let [tx [{:db/id -1 :email "new"} [:db/retractEntity [:email "new"]]]]
+      (is (thrown-with-msg? js/Error #"needs at least one fact" (ours tx)))
+      (is (= [{-1 4} #{} #{}] (theirs tx))))
+    ;; DataScript 1.8.1 can refuse [:db/retract e a] on an identity attribute
+    ;; of an entity that the transaction found by an upsert. Naming the
+    ;; value lets it through.
+    (let [tx [{:email "e2" :score 5} [:db/retract 2 :email]]]
+      (is (= [{} #{[2 :score 5]} #{[2 :email "e2"]}] (ours tx)))
+      (is (thrown-with-msg? js/Error #"Conflicting upsert" (theirs tx))))
+    (is (= [{} #{[2 :score 5]} #{[2 :email "e2"]}]
+           (both [{:email "e2" :score 5} [:db/retract 2 :email "e2"]])))
+    ;; Two new entities, one of which refers to the other. EvaCol numbers
+    ;; the entity of the fact first. DataScript numbers the one referred
+    ;; to first when the reference is the first fact it reads.
+    (let [tx [[:db/add -2 :boss -1] [:db/add -1 :score 5] [:db/add -2 :score 6]]]
+      (is (= {-2 4 -1 5} (first (ours tx))))
+      (is (= {-1 4 -2 5} (first (theirs tx)))))
+    (let [tx [{:db/id -2 :boss -1 :score 6} {:db/id -1 :score 5}]]
+      (is (= {-2 4 -1 5} (first (ours tx))))
+      (is (= {-1 4 -2 5} (first (theirs tx)))))
+    (is (= {-2 4 -1 5} (first (both [{:db/id -2 :score 6 :boss -1} {:db/id -1 :score 5}]))))
+    ;; DataScript resolves a lookup ref in a query. To EvaCol it is plain
+    ;; data, and d/entid resolves it first.
+    (is (= [[10]] (js->clj (ref/q "[:find ?v :where [[\"email\" \"e1\"] \"score\" ?v]]" other))))
+    (is (= #{} (d/q '[:find ?v :where [[:email "e1"] :score ?v]] db)))
+    (is (= #{[10]} (d/q '[:find ?v :in $ ?e :where [?e :score ?v]] db (d/entid db [:email "e1"]))))))

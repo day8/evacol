@@ -587,3 +587,20 @@
   (let [report (d/with (staff) [[:db/retract 5000 :score] [:db/add 101 :members -1]
                                 {:db/id -1 :email "bob@x.com"} {:db/id -2 :name "Nora"}])]
     (is (= {-1 102 -2 5001} (:tempids report)))))
+
+(deftest a-batch-of-lookup-refs-is-checked-ref-by-ref
+  ;; d/pull-many keeps the table of the last attribute it resolved. Every
+  ;; ref is still checked, whatever came before it.
+  (let [db (staff)]
+    (is (= [102 101 101 102 nil 101]
+           (mapv :db/id (d/pull-many db [:name] [[:badge 2] [:email "maya@x.com"] [:badge 1] [:badge 2]
+                                                 [:badge 3] [:alias :boss]]))))
+    (is (= "Value does not match the attribute type"
+           (message #(d/pull-many db [:name] [[:badge 2] [:badge "2"]]))))
+    (is (= "Value does not match the attribute type"
+           (message #(d/pull-many db [:name] [[:email "bob@x.com"] [:email nil]]))))
+    (is (= "A lookup ref is a vector of an attribute and a value"
+           (message #(d/pull-many db [:name] [[:badge 2] [:badge 2 3]]))))
+    (is (= "A lookup ref needs a unique attribute"
+           (message #(d/pull-many db [:name] [[:badge 2] [:score 2]]))))
+    (is (= "Unknown attribute" (message #(d/pull-many db [:name] [[:badge 2] [:nope 2]]))))))
