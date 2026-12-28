@@ -4,11 +4,11 @@ hide:
   - path
 ---
 
-# EAV and Datalog: facts as triples, queries as patterns
+# Facts as triples, queries as patterns
 
 !!! warning
-    This section is an introduction to EAV and Datalog. If you already
-    know them, skip the whole section.
+    This page is a quick introduction to EAV and Datalog. If you already
+    know them, skip it.
 
 **EAV** stores information as individual **facts**. Each fact says one
 thing about one entity, in three parts: the entity, an attribute and a
@@ -44,8 +44,8 @@ facts that share an entity. A column gathers the facts that share an
 attribute. A cell is one fact: its entity is the row's ID, its
 attribute is the column heading and its value is the cell's content.
 
-The table below holds three employees. Selecting a name, department or
-salary shows the fact behind that cell.
+The table below holds three employees. Click on a cell in the table to
+see the `fact` it represents.
 
 <div id="staff" markdown="1">
 
