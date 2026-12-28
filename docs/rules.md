@@ -1,4 +1,11 @@
-# A rules engine in 30 lines: a view for each rule and a loop that settles
+# A rules engine in 30 lines
+
+Using EvaCol's [materialised views](views.md), you can write a rules
+engine in 30 lines of ClojureScript. It is a small engine of the same
+kind as [Clara](https://www.clara-rules.org/) and
+[O'Doyle Rules](https://github.com/oakes/odoyle-rules): you give it
+rules and facts, and it acts whenever the facts come to satisfy a
+rule. This page shows the 30 lines and explains why so few are enough.
 
 A **rule** pairs a condition with an action: *when an item's stock
 falls below its minimum, order more*. A **rules engine** watches the
@@ -7,17 +14,24 @@ condition becomes true. An action usually adds facts, those facts can
 make another rule's condition true, and the engine keeps going until
 no rule has anything left to do.
 
-The expensive part of an engine is the matching. After every change
-it must know which rules have new matches, and it should not test
-every condition against every fact to find out. A
-[materialised view](views.md) already does that work. Its query is the
-condition, and after each transaction the database reports the rows
-that entered the view, which are the new matches, and the rows that
-left it, which are the matches that have gone. An engine built on
-EvaCol therefore needs only the loop around the views.
+Most of an engine's work is the matching. After every change it must
+know which rules have new matches, and it should not test every
+condition against every fact to find out. Clara and O'Doyle each do
+this with the Rete algorithm, which keeps the partial matches of every
+rule in a network of nodes.
+
+In EvaCol a view does the matching. The view's query is the condition,
+and the view
+[keeps its own partial matches](differential.md#what-a-step-retains)
+between transactions. After each transaction the database reports the
+rows that entered the view, which are the new matches, and the rows
+that left it, which are the matches that have gone. Only the loop
+around the views is left to write.
 
 The code below is that engine, complete. It is an example of what
 views make possible and is not part of the library.
+[What the engine leaves out](#limits) lists what a complete engine
+does that this one does not.
 
 ```clojure
 (require '[evacol.core :as d])
@@ -348,8 +362,8 @@ holds the stock it was installed with.
 
 ## What the engine leaves out { #limits }
 
-The engine above is a demonstration. A rules engine that an
-application could depend on does more.
+The engine above is a demonstration. An engine that an application
+could depend on, as Clara and O'Doyle are, does more.
 
 * **Withdrawing what a rule added.** A fact that an action added
   outlives its match unless `:undo` removes it. Clara removes it
@@ -368,10 +382,3 @@ application could depend on does more.
   developer needs when the rules do not settle.
 * **A notation for rules.** A rule here is a map holding a quoted
   query and a function.
-
-[Clara](https://www.clara-rules.org/) and
-[O'Doyle](https://github.com/oakes/odoyle-rules) are complete rules
-engines for Clojure and ClojureScript. Each does its own matching with
-the Rete algorithm, which keeps the partial matches of every rule in a
-network of nodes. A view keeps the same kind of state for the same
-reason, and [How a view is maintained](differential.md) describes it.
