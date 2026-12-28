@@ -35,7 +35,11 @@
   (let [[prepared plan] (flow/prepare (assoc db :arrangements {}) query inputs
                                       (shared/lookup db))
         prior (result (:plan old))
-        plan (if (and prior (= prior (result plan)))
+        ;; Equality descends a map on the call stack. Maps that a recursive
+        ;; pattern nested too deep for that count as a new result.
+        plan (if (and prior (if (some :recursive? (:pulls plan))
+                              (try (= prior (result plan)) (catch :default _ false))
+                              (= prior (result plan))))
                (assoc-in plan [:projection :result] prior)
                plan)]
     {:db db :plan plan :arrangements (:arrangements prepared)

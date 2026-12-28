@@ -297,6 +297,105 @@ other queries need makes that more likely. A single query is better
 left whole, because the extra view also takes time and memory to build
 and update.
 
+## A pulled column follows every fact its pull read { #pulled-columns }
+
+The `:find` of a view can hold a
+[pull expression](queries.md#pull-in-find). The view then stores rows
+of maps, and it keeps the maps current as it keeps the rows current.
+**A transaction that changes a fact which a pull read replaces the
+rows that show the map, and no others.** The fact can belong to the
+pulled entity, to an entity that the pattern reaches through a
+reference, or to an entity that refers back to one of those.
+
+The view below holds a card for each engineer, with the name of the
+engineer's manager inside it. The staff here have a `:manager`
+reference: Bob reports to Maya.
+
+```clojure
+(def staff
+  (-> (d/empty-db {:name    {:type :string}
+                   :dept    {:type :keyword}
+                   :salary  {:type :int}
+                   :manager {:type :ref}})
+      (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000 :manager 101}
+                  {:db/id 103 :name "Nora" :dept :sales :salary 105000 :manager 102}])
+      (d/materialise :cards
+        '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :dept :engineering]])))
+
+(d/view staff :cards)
+;; => #{[{:db/id 101 :name "Maya"}] [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}]}
+```
+
+Maya's name is in two of these maps: her own, and Bob's, where she is
+the manager. Renaming her replaces both rows. `:view-changes` reports
+each replaced row as one row that left and one that entered.
+
+```clojure
+(def renamed (d/with staff [{:db/id 101 :name "Maya R."}]))
+
+(d/view (:db-after renamed) :cards)
+;; => #{[{:db/id 101 :name "Maya R."}] [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}]}
+(count (get-in renamed [:view-changes :cards])) ;; => 4
+```
+
+A fact that no pull read changes nothing. The pattern names `:name`
+and `:manager`, so a raise for Bob leaves the view alone, and so does
+anything that happens to Nora, who is in Sales and manages nobody in
+the view. The result
+[keeps its identity](#result-identity) across both.
+
+```clojure
+(def raised (d/db-with staff [{:db/id 102 :salary 99000} {:db/id 103 :name "Nora B."}]))
+
+(identical? (d/view staff :cards) (d/view raised :cards)) ;; => true
+```
+
+Identity holds for a single row too. When one row of a view is
+replaced, every other row is the same vector as before and holds the
+same map, so a reader that compares rows with `identical?` redraws
+only what changed. Below, Bob gets a new manager and Maya's row is
+untouched.
+
+```clojure
+(def moved-up (d/db-with staff [{:db/id 102 :manager 103}]))
+(defn card [db id] (first (filter #(= id (:db/id (first %))) (d/view db :cards))))
+
+(card moved-up 102) ;; => [{:db/id 102 :name "Bob" :manager {:db/id 103 :name "Nora"}}]
+(identical? (card staff 101) (card moved-up 101)) ;; => true
+```
+
+The rows themselves enter and leave as in any view. When an engineer
+moves to Sales, their row leaves with its map, and the view forgets
+the entity.
+
+A pulled column sets three limits on a view.
+
+* **No view clause can read it.** A
+  [view clause](#composing-views) joins on values, and a map is the
+  end of a result. A query that names such a view in a clause is
+  rejected with `A view with a pulled column cannot be read by a view
+  clause`. A view with a pulled column can still read other views.
+* **It cannot be a derived attribute.** [`d/derive`](derive.md#derive)
+  throws `A derived attribute cannot hold a pulled map`.
+* **A pulled variable must be bound to entity IDs**, as in a fresh
+  query. A transaction that would put any other value in the column
+  [throws, and no database is produced](#views-can-reject-a-transaction).
+  A `get-else` default that feeds the variable must be an ID for the
+  same reason: with a default of 0, retracting the attribute from one
+  entity is such a transaction.
+* **A map can nest only as deep as a row can be compared.** A
+  transaction that would make a recursive pattern nest a map some
+  thousands of levels deep is rejected in the same way, as the
+  [fresh query](queries.md#pull-in-find) is.
+
+A view with a pulled column is updated after every other view in a
+transaction, whatever the order of registration. Its maps can show a
+[derived attribute](derive.md), and they then show the value that the
+same transaction gave it.
+[How a pulled column is maintained](differential.md#pulled-columns)
+describes what the view keeps and what a transaction costs.
+
 ## `d/drop-view` removes a view and its state { #drop-view }
 
 `(d/drop-view db name)` returns a database without the view. Its

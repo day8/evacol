@@ -528,6 +528,47 @@ ends. The bindings that differed only in that variable become one
 binding whose weight is the sum of theirs, as when
 [a step drops a variable](#cancellation) that nothing later uses.
 
+## `get-else` is two branches that cannot both hold { #get-else }
+
+An [optional value](queries.md#get-else) compiles to the step that an
+`or` compiles to, with two branches. The first is the pattern
+`[?e :attr ?v]`. The second is the negation `(not [?e :attr _])`
+followed by an expression that binds the default. An entity either has
+the fact or lacks it, so exactly one branch holds for each binding
+that reaches the step, and its weight is never more than 1.
+
+A fact that arrives moves an entity from one branch to the other. In
+the database below Bob reports to Maya, and Nora has no manager.
+Giving Nora her first manager takes the binding with the default out
+of the second branch and puts the binding with the manager into the
+first. Both changes leave the step, and the view reports one row that
+left and one that entered.
+
+```clojure
+(def reporting
+  (-> (d/empty-db {:name    {:type :string}
+                   :salary  {:type :int}
+                   :manager {:type :ref}})
+      (d/db-with [{:db/id 101 :name "Maya" :salary 120000}
+                  {:db/id 102 :name "Bob"  :salary 95000 :manager 101}
+                  {:db/id 103 :name "Nora" :salary 105000}])))
+
+(def bosses
+  (d/materialise reporting :bosses
+    '[:find ?name ?boss
+      :where [?e :name ?name] [(get-else $ ?e :manager 0) ?boss]]))
+
+(d/view bosses :bosses) ;; => #{["Maya" 0] ["Bob" 101] ["Nora" 0]}
+
+(def promoted (d/with bosses [{:db/id 103 :manager 101}]))
+
+(get-in promoted [:work :bosses])         ;; => {:stage-deltas [0 2] :output-count 2}
+(get-in promoted [:view-changes :bosses]) ;; => {["Nora" 0] -1 ["Nora" 101] 1}
+```
+
+[`missing?`](queries.md#missing) is the negated pattern alone, and is
+maintained as [any negation](#negation) is.
+
 ## A collection input is a source that never changes { #inputs }
 
 A [collection or relation input](queries.md#collection-inputs) is
@@ -591,6 +632,124 @@ A [derived attribute](derive.md#derive) is advanced in the same
 way, and its changed rows are also written to its EV table.
 `d/closure` is advanced in the same order by
 [an algorithm of its own](recursion.md#how-closure-is-maintained).
+
+## A pulled column is a last stage that keeps a map for each entity { #pulled-columns }
+
+A view whose `:find` holds a
+[pull expression](queries.md#pull-in-find) runs the pipeline above
+unchanged. The clauses and the projection produce rows in which the
+pulled column holds an entity ID. One more stage follows the
+projection. It turns each row of IDs into the row of maps that the
+view shows, and it is the only part of the view that knows about
+maps.
+
+For each pull expression the stage keeps three things.
+
+* **The map of each entity** that a row pulls. An entity that stands
+  in many rows has one map.
+* **The rows that show each entity**, so that a changed map leads to
+  the rows to replace.
+* **The pulls that read each entity.** A flat pattern reads the pulled
+  entity alone, and keeps nothing here. A pattern that
+  [follows a reference](pull.md#nested) also reads the entities it
+  reached, at any depth, and each of those leads back to the pulled
+  entities whose maps read it. The entities that one pull read are the
+  entities inside its map, since every map holds `:db/id`.
+
+A transaction reaches the stage as two inputs: the rows of IDs that
+entered and left, and the changed facts. The stage does five things
+with them, in this order.
+
+1. A row that left takes its row of maps out of the result.
+2. Each changed fact names the entities whose maps may have changed.
+   A fact `[e a v]` of an attribute that the pattern reads forwards
+   was read by the pulls that read `e`. A fact of an attribute that
+   the pattern reads backwards was read by the pulls that read `v`.
+   The stage looks both up in the third relation above.
+3. Those entities, and the entities of rows that entered, are pulled
+   again in [one batch](pull.md#nested-batches). A new map that equals
+   the old one is dropped and the old object is kept.
+4. Each row that shows a map which did change is replaced: the old row
+   leaves and the new one enters.
+5. A row that entered is added with its maps, and an entity that no
+   row shows any more is forgotten.
+
+The view below, over the database of the
+[`get-else` example](#get-else), shows the second step. It holds a
+card for everyone who has a manager, which is Bob. His map read two
+entities, Bob and Maya. A new salary for Maya changes a fact
+of an attribute that the pattern does not name, so the view is not
+advanced at all. A new name for her finds Bob's map through the
+entities it read.
+
+```clojure
+(def carded
+  (d/materialise reporting :cards
+    '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :manager _]]))
+
+(d/view carded :cards)
+;; => #{[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}]}
+
+(:work (d/with carded [{:db/id 101 :salary 125000}])) ;; => {}
+
+(def new-name (d/with carded [{:db/id 101 :name "Maya R."}]))
+
+(get-in new-name [:work :cards])
+;; => {:stage-deltas [0] :output-count 2 :entities-pulled 1}
+(get-in new-name [:view-changes :cards])
+;; => {[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] -1 [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}] 1}
+```
+
+`:stage-deltas` is all zeros, because no row of IDs changed: the
+clause reads `:manager` and nobody's manager changed. `:output-count`
+counts the rows of maps that entered and left. `:entities-pulled` is
+the number of entities whose map the stage pulled in this transaction:
+here Bob, whose map holds Maya's name.
+
+**The work of the stage follows the change, not the view.** A
+transaction costs one lookup for each changed fact of an attribute
+the pattern reads, one pull for each entity whose map read a changed
+entity, and one replaced row for each row that shows a changed map. A
+view of ten thousand cards in which one name changes pulls the cards
+that show that name. Renaming someone who is the manager in a
+thousand cards pulls a thousand maps, since each of them did change.
+
+Two kinds of pattern wake the view for a change to any attribute of
+the database. They differ in what they then pull.
+
+* **`*` reads every attribute.** The view pulls again the maps that
+  read the changed entity, whatever the attribute. A map that comes
+  out equal is dropped, and the result keeps its identity.
+* **A [reverse reference](pull.md#reverse) depends on whether an
+  entity exists.** `d/pull` shows the references to an entity only
+  when the entity has a fact of its own. So the first fact of an
+  entity, or the retraction of its last, can change a map whatever
+  the attribute of that fact. For a changed fact of an attribute that
+  the pattern does not name, the stage asks whether a map read the
+  fact's entity and, if one did, whether the entity had a fact before
+  the transaction and has one after it. That is at most three lookups
+  for the fact. It pulls only when the answer changed, so an edit to
+  an unrelated attribute of a team's member pulls nothing. A change to
+  an attribute that the pattern names costs what it costs any pattern.
+
+A view with a pulled column is advanced after every other view of the
+transaction, so that a map which shows a
+[derived attribute](derive.md) reads its final value. When a derived
+attribute is registered or dropped later, no transaction reports the
+facts that arrive or go. The views whose pattern holds `*` or a
+reverse reference then pull every map again: `*` names one more
+attribute or one fewer, and an entity whose only facts were of that
+attribute comes into existence or goes out of it.
+
+A row that leaves is not pulled. Its entity is forgotten with the row,
+unless another row still shows it.
+
+[`d/explain`](#explain) reports the stage under `:pulls`.
+
+```clojure
+(:pulls (d/explain carded :cards))
+;; => [{:variable ?e :pattern [:name {:manager [:name]}] :entities 1 :entities-read 2}]
+```
 
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
@@ -664,6 +823,7 @@ throws `Unknown view`.
 | `:steps` | A vector with one map for each step, for a view made with `d/materialise` or `d/derive`. |
 | `:value-counts` | For a view in the value-count form, a map of its `:attribute` and its number of `:groups`. |
 | `:closure` | For a closure, the reference attribute it follows. |
+| `:pulls` | For a view with [pulled columns](#pulled-columns), a vector with one map for each pull expression: its `:variable`, its `:pattern`, the number of `:entities` it holds a map for and the number of `:entities-read` by those pulls. |
 
 Each map in `:steps` has the keys below. A key that doesn't apply to
 the step is absent.
@@ -672,6 +832,7 @@ the step is absent.
 | --- | --- |
 | `:kind` | `:pattern`, `:expression`, `:or` or `:input`. A predicate is an expression. |
 | `:branches` | For an `or`, a vector with one entry for each branch: the vector of that branch's steps, each described by these same keys. |
+| `:get-else` | For the step of a [`get-else`](#get-else), which is described as an `or` of two branches, a map of its `:attribute` and its `:default`. |
 | `:variables` | For an input step, the variables its collection or relation binds. |
 | `:elements` | For an input step, the number of distinct rows it was given. |
 | `:source` | The attribute or view a pattern reads. |

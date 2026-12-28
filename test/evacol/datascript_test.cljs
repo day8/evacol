@@ -830,3 +830,174 @@
     ;; An empty collection gives no rows in both, even for a variable nothing uses.
     (is (= [#{} #{}] (both by-team [])))
     (is (= [#{} #{}] (both '[:find ?e :in $ [?x ...] :where [?e :team "Sales"]] [])))))
+
+(def ^:private optionals
+  ;; get-else, missing? and pull in :find, each with its inputs.
+  [['[:find ?e ?p :where [?e :team _] [(get-else $ ?e :pay 0) ?p]]]
+   ['[:find ?p (count ?e) :where [?e :team _] [(get-else $ ?e :pay -1) ?p]]]
+   ['[:find ?e ?t :where [?e :pay _] [(get-else $ ?e :team "none") ?t]]]
+   ['[:find ?e ?p :in $ ?d :where [?e :team _] [(get-else $ ?e :pay ?d) ?p]] 7]
+   ['[:find ?e ?m ?mp :where [?e :mentor ?m] [(get-else $ ?m :pay 0) ?mp]]]
+   ['[:find ?e ?x :where [?e :team _] [?x :pay ?p] [(get-else $ ?e :pay 100) ?p]]]
+   ['[:find (sum ?p) :with ?e :where [?e :team _] [(get-else $ ?e :pay 5) ?p] [(< ?p 110)]]]
+   ['[:find ?e ?p :where [?e :team _]
+      (or (and [?e :tag "oncall"] [(get-else $ ?e :pay 0) ?p]) (and [?e :mentor 2] [(get-else $ ?e :pay 1) ?p]))]]
+   ['[:find ?e ?p :in $ [?e ...] :where [(get-else $ ?e :pay 0) ?p]] [1 2 3 40]]
+   ['[:find ?e :where [?e :team _] [(missing? $ ?e :pay)]]]
+   ['[:find ?e :where [?e :pay _] [(missing? $ ?e :tag)]]]
+   ['[:find ?e ?m :where [?e :mentor ?m] [(missing? $ ?m :team)]]]
+   ['[:find ?e (pull ?e [:team :pay]) :where [?e :team _]]]
+   ['[:find (pull ?e [:team :tag]) :where [?e :pay ?p] [(> ?p 100)]]]
+   ['[:find (pull ?m [:team {:mentor [:pay]}]) (count ?e) :where [?e :mentor ?m]]]
+   ['[:find ?e (pull ?m [:pay {:_mentor [:team]}]) :where [?e :mentor ?m] [?e :team "Sales"]]]
+   ['[:find (pull ?e [:team]) (pull ?m [:team :pay]) :where [?e :mentor ?m]]]
+   ['[:find (pull ?m [:team]) :with ?e :where [?e :mentor ?m]]]
+   ['[:find (pull ?e [:pay {:mentor [:team {:mentor [:tag]}]}]) :in $ [?e ...]
+      :where [(get-else $ ?e :pay 0) ?p] [(< ?p 1000)]]
+    [1 2 3 40]]
+   ['[:find ?team (pull ?e [:pay {:mentor [:team]}]) :in $ [?team ...] :where [?e :team ?team]
+      (or [?e :tag "oncall"] [?e :mentor 2])]
+    ["Sales" "Legal"]]])
+
+(defn- their-pattern
+  "A pull pattern as DataScript reads it. EvaCol names the entity in every
+   map, and DataScript does so where the pattern asks for :db/id."
+  [pattern]
+  (into [:db/id]
+        (map (fn [x]
+               (cond
+                 (map? x) (into {} (map (fn [[k v]] [(name k) (if (vector? v) (their-pattern v) v)])) x)
+                 (keyword? x) (name x)
+                 :else x)))
+        pattern))
+
+(defn- their-form [query]
+  (walk/postwalk (fn [x]
+                   (cond
+                     (and (seq? x) (= 'pull (first x))) (list 'pull (second x) (their-pattern (nth x 2)))
+                     (contains? schema x) (name x)
+                     :else x))
+                 query))
+
+(defn- our-shape
+  "A pulled map of DataScript's JavaScript API as EvaCol returns it: the
+   keys are keywords and the values of a many-valued attribute are a set."
+  [x]
+  (cond
+    (map? x) (into {} (map (fn [[k v]] [(if (#{"id" ":db/id"} k) :db/id (keyword k)) (our-shape v)])) x)
+    (vector? x) (into #{} (map our-shape) x)
+    :else x))
+
+(defn- their-rows [query ref-db inputs]
+  (into #{} (map (fn [row] (mapv our-shape (js->clj row))))
+        (array-seq (.apply ref/q nil (into-array (into [(pr-str (their-form query)) ref-db]
+                                                     (map clj->js) inputs))))))
+
+(deftest optional-values-and-pulls-agree
+  (let [named (map-indexed (fn [i entry] (into [(keyword (str "o" i))] entry)) optionals)
+        tx-for (fn [tx] (into-array (map (fn [[op e a v]]
+                                           (if (= :db/retractEntity op)
+                                             (array ":db.fn/retractEntity" e)
+                                             (array (str op) e (name a) v)))
+                                         tx)))
+        check (fn [[db ref-db] tx]
+                (let [db (d/db-with db tx)
+                      ref-db (ref/db_with ref-db (tx-for tx))]
+                  (doseq [[k q & inputs] named]
+                    (is (= (their-rows q ref-db inputs) (apply d/q q db inputs) (d/view db k))
+                        (pr-str q inputs)))
+                  [db ref-db]))
+        db (reduce (fn [db [k q & inputs]] (apply d/materialise db k q inputs))
+                   (d/empty-db schema) named)
+        ref-db (ref/empty_db #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+                                  "mentor" #js {":db/valueType" ":db.type/ref"}})
+        root (check [db ref-db]
+                    (vec (mapcat (fn [e] (cond-> [[:db/add e :team (if (< e 5) "Sales" "Engineering")]
+                                                  [:db/add e :tag "oncall"]
+                                                  [:db/add e :mentor (inc (mod e 14))]]
+                                           (odd? e) (conj [:db/add e :pay (+ 90 (* 3 e))])))
+                                 (range 1 13))))]
+    (reduce (fn [parent i]
+              (let [e (inc (mod (* i 7) 12))
+                    other (inc (mod (* i 5) 12))]
+                (check (if (zero? (mod i 23)) root parent)
+                       (case (mod i 4)
+                         0 [[:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                            [:db/add e :mentor (inc (mod i 14))]]
+                         ;; The entity keeps a team and loses its pay.
+                         1 [[:db/retractEntity e]
+                            [:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                            [:db/add other :tag (str "skill-" (mod i 4))]]
+                         2 [[:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                            [:db/add e :tag (str "skill-" (mod i 7))]
+                            [:db/add other :mentor e]]
+                         [[:db/retractEntity other]
+                          [:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                          [:db/add 13 :pay i]]))))
+            root (range 96))))
+
+(deftest optional-value-and-pull-boundaries
+  ;; Pin what each library does at the edge.
+  (let [tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100] [:db/add 1 :tag "b"] [:db/add 1 :tag "a"]
+            [:db/add 2 :team "Legal"] [:db/add 2 :mentor 9]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+                                              "mentor" #js {":db/valueType" ":db.type/ref"}})
+                           (reference-tx tx))
+        theirs (fn [q & inputs] (try (their-rows q other inputs) (catch :default _ :refused)))
+        ours (fn [q & inputs] (try (apply d/q q db inputs) (catch :default _ :refused)))
+        both (fn [q & inputs] [(apply theirs q inputs) (apply ours q inputs)])]
+    ;; DataScript binds the first value of a many-valued attribute. EvaCol refuses.
+    (is (= [#{[1 "a"] [2 "none"]} :refused]
+           (both '[:find ?e ?t :where [?e :team _] [(get-else $ ?e :tag "none") ?t]])))
+    ;; Both refuse nil as the default, and an entity that is not yet bound.
+    (is (= [:refused :refused] (both '[:find ?e ?p :where [?e :team _] [(get-else $ ?e :pay nil) ?p]])))
+    (is (= [:refused :refused] (both '[:find ?e ?p :where [(get-else $ ?e :pay 0) ?p] [?e :team _]])))
+    ;; DataScript gives the default for an attribute that nothing declares.
+    ;; EvaCol refuses the attribute.
+    (is (= [[[1 0] [2 0]] :refused]
+           [(sort (js->clj (ref/q "[:find ?e ?p :where [?e \"team\"] [(get-else $ ?e \"zzz\" 0) ?p]]" other)))
+            (ours '[:find ?e ?p :where [?e :team _] [(get-else $ ?e :zzz 0) ?p]])]))
+    ;; DataScript refuses a value that is no entity ID. EvaCol finds no fact
+    ;; about it and binds the default.
+    (is (= [:refused #{["Sales" 0] ["Legal" 0]}]
+           (both '[:find ?t ?p :where [_ :team ?t] [(get-else $ ?t :pay 0) ?p]])))
+    ;; A number that is no ID gives the default in both.
+    (is (= [#{[1.5 0]} #{[1.5 0]}] (both '[:find ?x ?p :in $ ?x :where [(get-else $ ?x :pay 0) ?p]] 1.5)))
+    ;; missing? takes such a value in both, and it has no fact.
+    (is (= [#{["Sales"] ["Legal"]} #{["Sales"] ["Legal"]}]
+           (both '[:find ?t :where [_ :team ?t] [(missing? $ ?t :pay)]])))
+    ;; DataScript resolves a lookup ref bound to the entity. EvaCol reads the
+    ;; vector as a value that is no entity ID.
+    (let [keyed (ref/db_with (ref/empty_db #js {"team" #js {":db/unique" ":db.unique/identity"}})
+                             (reference-tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100]]))
+          ours (d/db-with (d/empty-db {:team {:type :string :unique? true} :pay {:type :int}})
+                          [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100]])]
+      (is (= [[100]] (js->clj (ref/q "[:find ?p :in $ ?x :where [(get-else $ ?x \"pay\" 0) ?p]]"
+                                     keyed #js ["team" "Sales"]))))
+      (is (= #{[0]} (d/q '[:find ?p :in $ ?x :where [(get-else $ ?x :pay 0) ?p]] ours [:team "Sales"]))))
+    ;; DataScript takes get-else or missing? inside not. EvaCol's not takes a
+    ;; pattern, and the same rows come from a pattern or a predicate.
+    (is (= [#{[1]} :refused]
+           (both '[:find ?e :in $ ?p :where [?e :team _] (not [(get-else $ ?e :pay 0) ?p])] 0)))
+    (is (= [#{[1]} :refused] (both '[:find ?e :where [?e :team _] (not [(missing? $ ?e :pay)])])))
+    (is (= #{[1]}
+           (ours '[:find ?e :in $ ?p :where [?e :team _] [(get-else $ ?e :pay 0) ?q] [(not= ?q ?p)]] 0)
+           (ours '[:find ?e :where [?e :team _] [?e :pay _]])))
+    ;; get-some binds a pair, which EvaCol has no binding for.
+    (is (= [[[1 ["pay" 100]] [2 ["mentor" 9]]] :refused]
+           [(sort (js->clj (ref/q "[:find ?e ?x :where [?e \"team\"] [(get-some $ ?e \"pay\" \"mentor\") ?x]]" other)))
+            (ours '[:find ?e ?x :where [?e :team _] [(get-some $ ?e :pay :mentor) ?x]])]))
+    ;; An entity with no facts pulls as its ID alone in both, where the
+    ;; pattern asks DataScript for :db/id.
+    (is (= [#{[{:db/id 9}]} #{[{:db/id 9}]}] (both '[:find (pull ?m [:team]) :where [_ :mentor ?m]])))
+    ;; Without :db/id DataScript's map is nil when no attribute is found.
+    (is (= [[nil]] (js->clj (ref/q "[:find (pull ?m [\"team\"]) :where [_ \"mentor\" ?m]]" other))))
+    ;; Both refuse to pull a value that is no entity ID.
+    (is (= [:refused :refused] (both '[:find (pull ?t [:pay]) :where [_ :team ?t]])))
+    ;; Both name the database in the element, or leave it out.
+    (is (= (ours '[:find (pull ?e [:team]) :where [?e :pay _]])
+           (ours '[:find (pull $ ?e [:team]) :where [?e :pay _]])
+           (their-rows '[:find (pull ?e [:team]) :where [?e :pay _]] other [])
+           (into #{} (map (fn [row] (mapv our-shape (js->clj row))))
+                 (array-seq (ref/q "[:find (pull $ ?e [:db/id \"team\"]) :where [?e \"pay\"]]" other)))))))

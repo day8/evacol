@@ -7,6 +7,7 @@
             [evacol.facts :as facts]
             [evacol.histogram :as histogram]
             [evacol.project :as project]
+            [evacol.pulled :as pulled]
             [evacol.storage :as storage]))
 
 (defn- fail [reason form]
@@ -34,14 +35,19 @@
 (def ^:private arithmetic
   {'+ (fn [a b] (+ a b)) '- (fn [a b] (- a b)) '* (fn [a b] (* a b)) '/ (fn [a b] (/ a b))})
 
+(defn- known?
+  "Whether a term has a value when its clause runs: a constant, or a
+   variable that an input or an earlier clause bound."
+  [bound t]
+  (and (some? t) (not= '_ t) (or (not (variable? t)) (contains? bound t))))
+
 (defn- expression [bound [expr output :as clause]]
   (let [[op x y] expr
         pred (cmp/predicates op)
         f (or pred (arithmetic op))]
     (when-not (and f (= 3 (count expr)) (= (if pred 1 2) (count clause))
                    (or pred (and (variable? output) (not (contains? bound output))))
-                   (every? #(and (some? %) (not= '_ %)
-                                 (or (not (variable? %)) (contains? bound %))) [x y]))
+                   (every? #(known? bound %) [x y]))
       (fail "Expected a binary predicate or an arithmetic expression with a fresh output" clause))
     (let [text? (cmp/text op)
           numeric? (not (or text? (#{'= 'not=} op)))]
@@ -72,14 +78,15 @@
             (when-not (and (= :view marker) (= 2 (count e)) (get-in db [:plans name])
                            (= (dec (count clause)) (get-in db [:plans name :width])))
               (fail "Unknown view or invalid tuple width" clause))
+            (when (get-in db [:plans name :pulls])
+              (fail "A view with a pulled column cannot be read by a view clause" clause))
             [name (subvec clause 1)])
           (do
             (when-not (and (= 3 (count clause)) (contains? (:schema db) a))
               (fail "Expected [entity known-attribute value]" clause))
             [a [e v]]))
         vars (set (filter variable? terms))
-        known? (fn [t] (and (not= '_ t) (or (not (variable? t)) (contains? bound t))))
-        cols (vec (keep-indexed #(when (known? %2) %1) terms))
+        cols (vec (keep-indexed #(when (known? bound %2) %1) terms))
         key-terms (mapv terms cols)
         access (cond
                  (empty? cols) :scan
@@ -97,6 +104,51 @@
      :negative? negative? :access access :next-bound (into bound vars)
      :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
      :right-key (fn [row] (binding/pick row cols))}))
+
+(defn- optional
+  "[(get-else $ ?e :attribute default) ?v]. The value of a single-valued
+   attribute, or the default for an entity that has none, so the match is
+   kept where a pattern would drop it. A view keeps it as two branches
+   that cannot both hold: the fact, and its absence with the default. A
+   fresh query reads the column once for each binding instead."
+  [db params bound [[_ src e a default :as call] out :as clause]]
+  (do
+    (when-not (and (= 5 (count call)) (= 2 (count clause)) (= '$ src))
+      (fail "Expected [(get-else $ ?entity :attribute default) ?value]" clause))
+    (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
+      (fail "get-else needs a known attribute" clause))
+    (when (get-in db [:schema a :many?])
+      (fail "get-else needs a single-valued attribute. A pattern binds each value of a many-valued one" clause))
+    (when-not (known? bound e)
+      (fail "get-else needs a bound entity" clause))
+    (when-not (known? bound default)
+      (fail "The default of get-else is a value or a bound variable" clause))
+    (when-not (variable? out)
+      (fail "get-else binds a variable" clause))
+    (let [test? (contains? bound out)
+          next-bound (conj bound out)
+          absent (pattern db params bound [e a '_] true)]
+      {:kind :or
+       :optional {:entity e :attribute a :default default :value out :test? test?}
+       :branches [{:steps [(pattern db params bound [e a out] false)]}
+                  {:steps [absent
+                           {:kind :expression :expr (first clause) :next-bound next-bound
+                            :run (if test?
+                                   (fn [b] (when (= (get b out) (resolve-term b default)) b))
+                                   (fn [b] (assoc b out (resolve-term b default))))}]}]
+       :deps #{a}
+       :next-bound next-bound})))
+
+(defn- absent
+  "[(missing? $ ?e :attribute)], the negation of [?e :attribute _]."
+  [db params bound [[_ src e a :as call] :as clause]]
+  (when-not (and (= 4 (count call)) (= 1 (count clause)) (= '$ src))
+    (fail "Expected [(missing? $ ?entity :attribute)]" clause))
+  (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
+    (fail "missing? needs a known attribute" clause))
+  (when-not (known? bound e)
+    (fail "missing? needs a bound entity" clause))
+  (pattern db params bound [e a '_] true))
 
 (defn- live-variables [terms]
   (into #{} (filter variable?) (tree-seq sequential? seq terms)))
@@ -199,10 +251,26 @@
       (cond
         (or (= 'or op) (= 'or-join op)) (compile-or env bound clause)
         (= 'and op) (fail "An (and …) group is only a branch of or" clause)
-        (and (= 'not op) (= 2 (count clause))) (pattern db params bound (second clause) true)
+        (and (= 'not op) (= 2 (count clause)))
+        (let [inner (second clause)]
+          ;; A view clause also begins with a list, and it is a pattern.
+          (when (and (vector? inner) (seq? (first inner)) (not= :view (ffirst inner)))
+            (fail (if (= 'missing? (ffirst inner))
+                    (str "not takes a pattern. The negation of [(missing? $ ?entity :attribute)] "
+                         "is the pattern [?entity :attribute _]")
+                    (str "not takes a pattern, such as (not [?entity :attribute ?value]). "
+                         "A predicate, an arithmetic expression or get-else cannot stand inside it"))
+                  clause))
+          (pattern db params bound inner true))
         :else (pattern db params bound clause false)))
     (if (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
-      (expression bound clause)
+      (case (ffirst clause)
+        get-else (optional db params bound clause)
+        missing? (absent db params bound clause)
+        get-some (fail (str "get-some is not supported. [(get-else $ ?entity :attribute default) ?value] "
+                            "binds the value of one attribute, or a default")
+                       clause)
+        (expression bound clause))
       (pattern db params bound clause false))))
 
 (defn- compile-branch
@@ -367,6 +435,9 @@
           _ (when-not (or (nil? (next names)) (apply distinct? names))
               (fail "An :in variable is bound twice" query))
           given (if scalar? (set forms) (set (keys seed)))
+          ;; A pulled column is found as the ID of its entity.
+          pulls (when (pulled/present? find) (pulled/compile db seed find))
+          find (if pulls (:find pulls) find)
           env {:db db :params given :ids (volatile! 0)}
           {:keys [steps forms]}
           (if relations
@@ -382,7 +453,8 @@
                 :steps (prune-bindings (select-scan db seed steps) forms find with)
                 :deps (into #{} (keep :source)
                             (if (some #(= :or (:kind %)) steps) (all-steps steps) steps))
-                :projection projection}]
+                :projection projection}
+          plan
       (cond
         scalar?
         (if (and (= 1 (count steps)) (= access :scan) (not negative?)
@@ -405,7 +477,8 @@
           (and (= 1 (count steps)) (= access :scan) (not negative?)
                (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
                (histogram/fits? find e v))
-          (assoc :histogram source))))))
+          (assoc :histogram source)))]
+      (if pulls (pulled/attach db plan (:pulls pulls)) plan))))
 
 (defn unify [terms binding row]
   (loop [b binding i 0]
@@ -645,18 +718,30 @@
                     (some-> (table-join table step many? index) (eduction rows))))]
        (cond
          (= kind :expression) (keep run bs)
-         ;; Each branch reads the same bindings. One that two branches
-         ;; accept arrives twice, and the result is a set.
          (= kind :or)
-         (let [rows (into [] bs)]
-           (when (seq rows)
-             (mapcat (fn [branch]
-                       (if (:locals branch)
-                         (eduction (once-each rows branch)
-                                   (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
-                                              (:steps branch)))
-                         (run-steps db prepared rows (:steps branch))))
-                     (:branches step))))
+         (if-some [{:keys [entity attribute default value test?]} (:optional step)]
+           ;; A get-else reads its column once for each binding. Its two
+           ;; branches cannot both hold, so nothing is kept between them.
+           (let [read (storage/column-reader (get-in db [:tables attribute]))]
+             (keep (fn [b]
+                     (let [e (resolve-term b entity)
+                           found (when (number? e) (read e))
+                           v (if (some? found) found (resolve-term b default))]
+                       (if test?
+                         (when (= v (get b value)) b)
+                         (assoc b value v))))
+                   bs))
+           ;; Each branch reads the same bindings. One that two branches
+           ;; accept arrives twice, and the result is a set.
+           (let [rows (into [] bs)]
+             (when (seq rows)
+               (mapcat (fn [branch]
+                         (if (:locals branch)
+                           (eduction (once-each rows branch)
+                                     (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
+                                                (:steps branch)))
+                           (run-steps db prepared rows (:steps branch))))
+                       (:branches step)))))
          (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
          (= access :arranged)
          (when-let [rows (seq bs)]
@@ -756,14 +841,17 @@
 
 (defn- projection-columns
   "Each free value comes from exactly one single-valued column of the
-   same entity. Only total comparisons against constants may move earlier."
+   same entity. Only total comparisons against constants may move earlier.
+   A get-else is a column that gives its default where it has no value.
+   It never comes first, since the first column says which entities there
+   are: the entity of a get-else is bound by a pattern before it."
   [db steps seed]
   (let [entity (first (:terms (first steps)))]
     (when (and (variable? entity) (not (contains? seed entity)))
       (loop [i 0 bound #{entity} filters [] fields []]
         (if (= i (count steps))
           (into filters fields)
-          (let [{:keys [source terms negative?]} (steps i)
+          (let [{:keys [source terms negative?] :as step} (steps i)
                 [e v] terms
                 table (get-in db [:tables source])
                 free? (and (variable? v) (not (contains? seed v)))
@@ -772,9 +860,10 @@
                 guarded? (and free? (= x v)
                               (or (not (variable? y)) (contains? seed y))
                               (cmp/scannable? (:type table) op k))]
-            (when (and table (= entity e) (not negative?)
-                       (not (get-in db [:schema source :many?]))
-                       (not (contains? bound v)))
+            (cond
+              (and table (= entity e) (not negative?)
+                   (not (get-in db [:schema source :many?]))
+                   (not (contains? bound v)))
               (let [column (cond
                              guarded? [table op k v]
                              free? [table nil nil v]
@@ -783,7 +872,15 @@
                     filter? (or guarded? (not free?))]
                 (recur (+ i (if guarded? 2 1)) (if free? (conj bound v) bound)
                        (if filter? (conj filters column) filters)
-                       (if filter? fields (conj fields column)))))))))))
+                       (if filter? fields (conj fields column))))
+              ;; Only a step that reads no source of its own can be a get-else.
+              (nil? table)
+              (when-some [{target :entity :keys [attribute default value test?]} (:optional step)]
+                (when (and (= entity target) (not test?) (not (contains? bound value))
+                           (or (not (variable? default)) (contains? seed default)))
+                  (recur (inc i) (conj bound value) filters
+                         (conj fields [(get-in db [:tables attribute]) nil nil value
+                                       (resolve-term seed default) true])))))))))))
 
 (defn- project-columns
   "Adds the rows to `out`, a transient set, and returns it. Without one the
@@ -793,11 +890,14 @@
   ;; row, including when the output omits that column. False is a value.
   (let [[[table op k] & more] columns
         values (js/Array. (inc (count columns)))
-        readers (into-array (map (fn [[t op k]]
-                                   (let [read (storage/column-reader t)]
-                                     (if-let [pred (cmp/predicates op)]
-                                       (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
-                                       read))) more))
+        readers (into-array (map (fn [[t op k _ default optional?]]
+                                   (let [read (storage/column-reader t)
+                                         pred (cmp/predicates op)]
+                                     (cond
+                                       optional? (fn [e] (let [x (read e)] (if (some? x) x default)))
+                                       pred (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
+                                       :else read)))
+                                 more))
         slots (into {entity 0} (map-indexed (fn [i [_ _ _ v]] [v (inc i)]) columns))
         positions (mapv #(or (get slots %) (dec (.push values (seed %)))) terms)
         slot #(aget values %)
@@ -968,8 +1068,9 @@
   (or (when (:each? plan) (each-element db plan))
       (scan-all db plan nil)))
 
-(defn batch [db {:keys [histogram projection void?] :as plan}]
-  (cond
-    void? #{}
-    histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
-    :else (scan-batch db plan)))
+(defn batch [db {:keys [histogram projection void? pulls] :as plan}]
+  (let [rows (cond
+               void? #{}
+               histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
+               :else (scan-batch db plan))]
+    (if pulls (pulled/fill db pulls rows) rows)))

@@ -3,7 +3,8 @@
   (:require [evacol.binding :as binding]
             [evacol.histogram :as histogram]
             [evacol.query :as q]
-            [evacol.project :as project]))
+            [evacol.project :as project]
+            [evacol.pulled :as pulled]))
 
 (defn- emit [weights tuple change]
   (if (nil? tuple)
@@ -132,10 +133,35 @@
        (not (identical? projected projection)) (assoc :projection projected))
      output {:stage-deltas work :output-count (count output)}]))
 
+(defn- pulled-pipeline
+  "The pipeline of a plan with pulled columns. Its clauses find rows of
+   entity IDs, kept in :base as any projection is. The stage after it
+   holds the rows of maps, which are the result that the view shows."
+  [before after {:keys [pulls base] :as plan} changes]
+  (let [stage (if base (:projection plan) (pulled/start pulls))
+        ;; The clauses run as the plan of any view does, on its own projection.
+        inner (if base (assoc plan :projection base) plan)
+        [found moved stats] (if (:histogram plan)
+                              (histogram/advance before after inner changes)
+                              (join-pipeline before after inner changes))
+        [next-stage output pulled] (pulled/advance before after pulls stage moved changes false)]
+    [(if (and base (identical? found inner) (identical? next-stage stage))
+       plan
+       (assoc found :base (:projection found) :projection next-stage))
+     output (assoc stats :output-count (count output) :entities-pulled pulled)]))
+
+(defn refresh
+  "Pull every entity of a plan again, after a change that no transaction
+   reports. Return the plan and the rows that entered and left."
+  [db {:keys [pulls projection] :as plan}]
+  (let [[stage output] (pulled/advance nil db pulls projection {} {} true)]
+    [(if (identical? stage projection) plan (assoc plan :projection stage)) output]))
+
 (defn advance [before after plan changes]
-  (if (:histogram plan)
-    (histogram/advance before after plan changes)
-    (join-pipeline before after plan changes)))
+  (cond
+    (:pulls plan) (pulled-pipeline before after plan changes)
+    (:histogram plan) (histogram/advance before after plan changes)
+    :else (join-pipeline before after plan changes)))
 
 (defn prepare
   "Compile and seed one query against this snapshot, with its right-side indexes."

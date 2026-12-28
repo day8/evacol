@@ -109,7 +109,7 @@ Applies the transaction and returns a report.
 | `:db-after` | The new database. |
 | `:changes` | A map from attribute to its net changes. Each change maps an `[entity value]` pair to `1` (now present) or `-1` (no longer present). Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
-| `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
+| `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`, and with a [pulled column](differential.md#pulled-columns) also `:entities-pulled`. A closure reports `:roots-visited` and `:roots-recomputed`. |
 | `:tempids` | A map from each [temporary ID](values.md#temporary-ids) in `tx` to the real ID allocated for it, or to the ID of the entity that an [upsert value](values.md#upsert) showed it to be. A map without `:db/id` has no entry. |
 
 Explained in [Database values](values.md#transaction-report). The
@@ -190,7 +190,10 @@ Explained in [EV per A](storage.md#datoms).
 ### `(d/q query db & inputs)` { #q }
 
 Evaluates `query` against `db` and returns a set of rows. Each row is a
-vector with one element for each entry of `:find`. `inputs` supplies
+vector with one element for each entry of `:find`: the value of a
+variable, the result of an aggregate, or the map of an entity for a
+[pull expression](queries.md#pull-in-find) such as
+`(pull ?e [:name])`. `inputs` supplies
 one argument for each [binding](queries.md#inputs) that follows `$` in
 `:in`, in order: a value for a variable, a collection for
 `[?x ...]`, a tuple for `[?x ?y]` and a collection of tuples for
@@ -219,6 +222,10 @@ name of an attribute or a view, and the call throws otherwise. `inputs`
 is as for `d/q`. The query may read a view registered earlier with a
 clause of the form `[(:view :other) ?x …]`.
 
+A [pull expression](views.md#pulled-columns) in `:find` makes a view
+whose rows hold maps. The maps are kept current with every fact that
+their pulls read, and such a view cannot be read by a view clause.
+
 Explained in [Materialised views](views.md#materialise).
 
 ### `(d/view db name)` { #view }
@@ -235,8 +242,9 @@ Does what `d/materialise` does and also stores the result as a
 read-only attribute called `name`. The query must return two columns,
 an entity ID and a value. `spec` is a schema entry for the new
 attribute, as given to `d/empty-db`, without `:upsert?`. Throws when
-`spec` is not a map, when it sets `:upsert?`, or when the query does
-not have exactly two `:find` terms.
+`spec` is not a map, when it sets `:upsert?`, when the query does
+not have exactly two `:find` terms, or when one of them is a pull
+expression.
 
 The attribute can be pulled, queried and read with `d/view`. A
 transaction cannot edit it. A transaction that would give the attribute
@@ -276,6 +284,7 @@ view.
 | `:steps` | For a view defined by a query, one map per step: where it reads from (`:source`), its access path (`:access`) and the number of join keys it retains (`:left-keys`), among others. |
 | `:value-counts` | Present when the view is kept as a count per value. Holds the `:attribute` and the number of `:groups`. |
 | `:closure` | Present for a closure. Holds the source attribute. |
+| `:pulls` | Present for a view with a pulled column. One map per pull expression: its `:variable`, its `:pattern`, the number of `:entities` it holds a map for and the number of `:entities-read`. |
 
 Explained in [How a view is maintained](differential.md#explain).
 
@@ -354,7 +363,9 @@ Wrapping the same adapter twice returns the same wrapped adapter.
 Returns a handler for `rf/reg-sub`. `path` is a vector that locates a
 database in app-db, and `query-form` is a query vector. The call throws
 when either is not a vector. The values that follow the subscription
-ID in a subscription vector become the query's inputs.
+ID in a subscription vector become the query's inputs. The query may
+hold a [pull expression](re-frame2.md#pulled-columns), and the
+subscription's rows then hold maps.
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
 result current from one database to the next. It runs `d/q` each time

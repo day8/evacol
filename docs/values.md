@@ -876,7 +876,9 @@ replaced appears as one removal and one addition.
 that changed. For a view defined by a query the entry holds
 `:stage-deltas`, one count for each step of the query, and
 `:output-count`, the number of rows that entered or left the result.
-One replaced row counts twice.
+One replaced row counts twice. A view with a
+[pulled column](differential.md#pulled-columns) adds
+`:entities-pulled`, the number of entities whose map it pulled.
 [How a view is maintained](differential.md#stage-deltas) explains how
 to read the counts. For a
 [transitive closure](recursion.md#how-closure-is-maintained) the entry

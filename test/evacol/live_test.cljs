@@ -333,3 +333,80 @@
       (close!)
       (is (nil? (team-index last-db)))
       (is (nil? (live/status read!))))))
+
+(deftest a-live-query-follows-a-recursive-pull-of-some-hundred-levels
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
+                      (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 300) (assoc :leader (inc i))))
+                            (range 1 301)))
+        query '[:find (pull ?e [:name {:leader ...}]) :in $ [?e ...] :where [?e :name _]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:up [1]]))
+        far (fn [rows] (loop [m (ffirst rows)] (if-some [above (:leader m)] (recur above) m)))
+        initial (read! db)
+        child (d/db-with db [[:db/add 300 :name "end"]])
+        now (read! child)]
+    (is (= (d/q query db [1]) initial))
+    (is (= "p300" (:name (far initial))))
+    (is (= "end" (:name (far now))))
+    (is (= (d/q query child [1]) now))
+    (is (= 1 (get-in (live/status read!) [:last-work :entities-pulled])))
+    ;; A database that no handoff leads to is read afresh, and an equal
+    ;; result is the object the reaction already gave.
+    (is (identical? now (read! (d/restore (d/snapshot child)))))
+    (close!)))
+
+(deftest a-live-query-with-a-pulled-column-follows-edits-and-lets-go
+  (let [db (example)
+        query '[:find (pull ?e [:team :salary :bonus]) :in $ [?e ...]
+                :where [(get-else $ ?e :salary 0) ?s] [(< ?s 100)]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:cards [1 2 9]]))
+        fresh #(d/q query % [1 2 9])
+        initial (read! db)
+        skipped (d/db-with db [{:db/id 1 :other true}])
+        card (fn [rows e] (ffirst (filter #(= e (:db/id (first %))) rows)))]
+    (is (= #{[{:db/id 1 :team "A" :salary 20 :bonus 2}] [{:db/id 2 :team "A" :salary 40 :bonus 4}]
+             [{:db/id 9}]}
+           initial (fresh db)))
+    ;; No clause and no pattern reads :other, so the reaction does no work.
+    (is (identical? initial (read! skipped)))
+    (is (= 1 (:skips (live/status read!))))
+    (let [last-db (reduce (fn [before tx]
+                            (let [was (read! before)
+                                  child (d/db-with before tx)
+                                  now (read! child)]
+                              (is (= (fresh child) now) (pr-str tx))
+                              ;; The map of an entity that no fact changed is the same object.
+                              (when-not (some #{2} (map second tx))
+                                (is (identical? (card was 2) (card now 2)) (pr-str tx)))
+                              child))
+                          skipped
+                          [[[:db/add 1 :salary 30]]
+                           [[:db/add 9 :team "C"]]
+                           [[:db/add 3 :salary 60]]
+                           [[:db/add 9 :salary 500]]
+                           [[:db/retractEntity 1] [:db/add 9 :salary 50]]
+                           [[:db/add 2 :team "B"]]])]
+      ;; Entity 3 is not among the inputs, but a salary is read by the clauses.
+      (is (= 6 (:advances (live/status read!))))
+      (is (= 1 (:builds (live/status read!))))
+      (close!)
+      (is (nil? (live/status read!))))))
+
+(deftest a-live-pull-of-everything-follows-every-attribute
+  (let [db (example)
+        query '[:find ?e (pull ?e [*]) :in $ ?team :where [?e :team ?team]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:team "A"]))]
+    (is (= (d/q query db "A") (read! db)))
+    (reduce (fn [before tx]
+              (let [child (d/db-with before tx)]
+                (is (= (d/q query child "A") (read! child)) (pr-str tx))
+                child))
+            db
+            [[{:db/id 1 :other true}]
+             [[:db/add 2 :salary 90]]
+             [[:db/add 3 :team "A"]]
+             [[:db/retract 1 :other true] [:db/add 2 :team "B"]]])
+    (is (= 4 (:advances (live/status read!))))
+    (close!)))
