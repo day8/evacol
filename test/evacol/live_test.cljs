@@ -410,3 +410,77 @@
              [[:db/retract 1 :other true] [:db/add 2 :team "B"]]])
     (is (= 4 (:advances (live/status read!))))
     (close!)))
+
+(deftest a-live-query-gives-the-form-that-find-asks-for
+  ;; A subscription sees the value itself: a number, a vector, a row or a
+  ;; set of maps. The rows behind it are followed as for any live query.
+  (let [db (example)
+        rows-of (fn [q child & inputs] (apply d/q q child inputs))
+        cases [['[:find (count ?e) . :where [?e :team "A"]]
+                '[:find (count ?e) :where [?e :team "A"]]
+                (fn [rows shown] (if (empty? rows) (nil? shown) (= rows #{[shown]})))]
+               ['[:find [?e ...] :where [?e :salary ?s] [(> ?s 30)]]
+                '[:find ?e :where [?e :salary ?s] [(> ?s 30)]]
+                (fn [rows shown] (and (vector? shown) (= (count rows) (count shown))
+                                      (= rows (into #{} (map vector) shown))))]
+               ['[:find [?t (sum ?s)] :where [?e :team ?t] [?e :salary ?s] [(> ?s 45)]]
+                '[:find ?t (sum ?s) :where [?e :team ?t] [?e :salary ?s] [(> ?s 45)]]
+                (fn [rows shown] (if (empty? rows) (nil? shown) (contains? rows shown)))]
+               ['[:find ?t (count ?e) :keys team heads :where [?e :team ?t]]
+                '[:find ?t (count ?e) :where [?e :team ?t]]
+                (fn [rows shown] (= shown (into #{} (map #(zipmap [:team :heads] %)) rows)))]
+               ['[:find [(pull ?e [:team :salary]) ...] :where [?e :team "A"]]
+                '[:find (pull ?e [:team :salary]) :where [?e :team "A"]]
+                (fn [rows shown] (and (vector? shown) (= rows (into #{} (map vector) shown))))]]]
+    (doseq [[query plain shows?] cases]
+      (let [handler (live/query [] query)
+            [read! close!] (reaction #(handler % [:lookup]))
+            initial (read! db)
+            skipped (d/db-with db [{:db/id 1 :other true}])]
+        (is (shows? (rows-of plain db) initial) (pr-str query initial))
+        (is (identical? initial (read! skipped)) (pr-str query))
+        (let [last-db (reduce (fn [before tx]
+                                (let [child (d/db-with before tx)
+                                      was (read! before)
+                                      now (read! child)]
+                                  (is (shows? (rows-of plain child) now) (pr-str query tx now))
+                                  ;; Rows that are the same show the identical value.
+                                  (when (= (rows-of plain before) (rows-of plain child))
+                                    (is (identical? was now) (pr-str query tx)))
+                                  child))
+                              skipped
+                              [[{:db/id 1 :team "B" :salary 45} {:db/id 2 :team "C"}]
+                               [{:db/id 3 :other false}]
+                               [[:db/retractEntity 3] [:db/add 2 :team "B"]]
+                               [{:db/id 1 :salary 25 :team "A"} {:db/id 4 :team "A" :salary 60}]
+                               [[:db/retractEntity 1] [:db/retractEntity 2] [:db/retractEntity 4]]
+                               [{:db/id 5 :team "A" :salary 70}]])]
+          (is (= 1 (:builds (live/status read!))))
+          ;; A database that no handoff leads to is read afresh, and the
+          ;; same rows show the value the reaction already gave.
+          (let [answer (read! last-db)]
+            (is (identical? answer (read! (d/restore (d/snapshot last-db)))) (pr-str query))
+            (is (= 2 (:builds (live/status read!)))))
+          ;; With no database there are no rows, and each form says so its own way.
+          (is (= (apply d/q query (d/empty-db {:team {:type :string} :salary {:type :int}}) [])
+                 (read! nil))
+              (pr-str query))
+          (close!)
+          (is (nil? (live/status read!))))))))
+
+(deftest a-live-scalar-keeps-its-row-while-the-row-is-there
+  (let [db (example)
+        query '[:find ?e . :where [?e :team _]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:lookup]))
+        shown (read! db)
+        more (d/db-with db [{:db/id 7 :team "Z"} {:db/id 8 :team "Y"}])
+        ;; Rebuilt from scratch, the row shown before is still among the rows.
+        rebuilt (d/restore (d/snapshot more))
+        left (d/db-with more [[:db/retractEntity shown]])]
+    (is (contains? #{1 2 3} shown))
+    (is (= shown (read! more)))
+    (is (= shown (read! rebuilt)))
+    (is (= shown (read! more)))
+    (is (contains? (disj #{1 2 3 7 8} shown) (read! left)))
+    (close!)))

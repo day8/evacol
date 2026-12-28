@@ -1001,3 +1001,166 @@
            (their-rows '[:find (pull ?e [:team]) :where [?e :pay _]] other [])
            (into #{} (map (fn [row] (mapv our-shape (js->clj row))))
                  (array-seq (ref/q "[:find (pull $ ?e [:db/id \"team\"]) :where [?e \"pay\"]]" other)))))))
+
+(def ^:private forms
+  ;; Each scalar and tuple query here can match one row at most, so both
+  ;; libraries have one answer to give.
+  [['[:find [?team ...] :where [_ :team ?team]]]
+   ['[:find [?e ...] :where [?e :pay ?p] [(> ?p 100)]]]
+   ['[:find [?tag ...] :where [_ :tag ?tag]]]
+   ['[:find (count ?e) . :where [?e :team "Sales"]]]
+   ['[:find (sum ?p) . :with ?e :where [?e :pay ?p]]]
+   ['[:find [(count ?e) (sum ?p) (max ?p)] :where [?e :pay ?p]]]
+   ['[:find [(count ?e) ...] :where [?e :team "Legal"]]]
+   ['[:find ?team . :in $ ?e :where [?e :team ?team]] 3]
+   ['[:find [?team ?p] :in $ ?e :where [?e :team ?team] [?e :pay ?p]] 5]
+   ['[:find ?team (count ?e) :keys team heads :where [?e :team ?team]]]
+   ['[:find ?e ?p :strs id pay :where [?e :pay ?p] [?e :team "Sales"]]]
+   ['[:find [?team (count ?e)] :syms team heads :in $ ?team :where [?e :team ?team]] "Sales"]
+   ['[:find [(pull ?e [:team :pay]) ...] :where [?e :team "Sales"]]]
+   ['[:find (pull ?e [:team {:mentor [:team]}]) . :in $ ?e :where [?e :team _]] 2]
+   ['[:find [(pull ?e [:pay]) ?team] :in $ ?e :where [?e :team ?team]] 4]
+   ['[:find [?e ...] :in $ [?team ...] :where [?e :team ?team] (or [?e :tag "oncall"] [?e :mentor 2])]
+    ["Sales" "Legal"]]
+   ['[:find [?p ...] :in $ [?e ...] :where [(get-else $ ?e :pay 0) ?p]] [1 2 3 40]]])
+
+(defn- find-form [query]
+  (let [find (vec (take-while (complement keyword?) (rest query)))]
+    (cond
+      (= '. (peek find)) :scalar
+      (and (vector? (first find)) (= '... (peek (first find)))) :collection
+      (vector? (first find)) :tuple
+      :else :relation)))
+
+(defn- named-by-strings [m]
+  (when (some? m) (into {} (map (fn [[k v]] [(name k) v])) m)))
+
+(defn- comparable
+  "A result in a form that the two libraries can be compared in. A
+   collection has no order, so it is counted. The keys of a map reach us
+   from DataScript's JavaScript API as strings."
+  [query result]
+  (let [keyed? (some #{:keys :strs :syms} query)]
+    (case (find-form query)
+      :collection (frequencies result)
+      :relation (into #{} (map named-by-strings) result)
+      :tuple (if keyed? (named-by-strings result) result)
+      result)))
+
+(defn- their-value [query ref-db inputs]
+  (let [raw (js->clj (.apply ref/q nil (into-array (into [(pr-str (their-form query)) ref-db]
+                                                         (map clj->js) inputs))))
+        ours #(if (map? %) (our-shape %) %)]
+    (comparable query
+                (case (find-form query)
+                  ;; For a tuple with names and no row, DataScript gives a map
+                  ;; of nils where EvaCol gives nil. find-form-boundaries pins it.
+                  (:collection :tuple) (when (some? raw)
+                                         (if (map? raw)
+                                           (when (some some? (vals raw)) raw)
+                                           (mapv ours raw)))
+                  :scalar (ours raw)
+                  raw))))
+
+(deftest the-forms-of-find-agree
+  (let [named (map-indexed (fn [i entry] (into [(keyword (str "f" i))] entry)) forms)
+        tx-for (fn [tx] (into-array (map (fn [[op e a v]]
+                                           (if (= :db/retractEntity op)
+                                             (array ":db.fn/retractEntity" e)
+                                             (array (str op) e (name a) v)))
+                                         tx)))
+        compared (volatile! 0)
+        check (fn [[db ref-db] tx]
+                (let [db (d/db-with db tx)
+                      ref-db (ref/db_with ref-db (tx-for tx))]
+                  (doseq [[k q & inputs] named]
+                    (vswap! compared inc)
+                    (is (= (their-value q ref-db inputs)
+                           (comparable q (apply d/q q db inputs))
+                           (comparable q (d/view db k)))
+                        (pr-str q inputs)))
+                  [db ref-db]))
+        db (reduce (fn [db [k q & inputs]] (apply d/materialise db k q inputs))
+                   (d/empty-db schema) named)
+        ref-db (ref/empty_db #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+                                  "mentor" #js {":db/valueType" ":db.type/ref"}})
+        ;; The first check is of the empty database: each form with no rows.
+        root (check (check [db ref-db] [])
+                    (vec (mapcat (fn [e] (cond-> [[:db/add e :team (if (< e 5) "Sales" "Engineering")]
+                                                  [:db/add e :tag "oncall"]
+                                                  [:db/add e :mentor (inc (mod e 14))]]
+                                           (odd? e) (conj [:db/add e :pay (+ 90 (* 3 e))])))
+                                 (range 1 13))))]
+    (reduce (fn [parent i]
+              (let [e (inc (mod (* i 7) 12))
+                    other (inc (mod (* i 5) 12))]
+                (check (if (zero? (mod i 23)) root parent)
+                       (case (mod i 4)
+                         0 [[:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                            [:db/add e :mentor (inc (mod i 14))]]
+                         1 [[:db/retractEntity e]
+                            [:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                            [:db/add other :tag (str "skill-" (mod i 4))]]
+                         2 [[:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                            [:db/add e :tag (str "skill-" (mod i 7))]
+                            [:db/add other :mentor e]]
+                         [[:db/retractEntity other]
+                          [:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                          [:db/add 13 :pay i]]))))
+            root (range 96))
+    (is (= (* 98 (count forms)) @compared))))
+
+(deftest find-form-boundaries
+  ;; Pin what each library does at the edge.
+  (let [tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100] [:db/add 2 :team "Legal"] [:db/add 2 :pay 100]
+            [:db/add 3 :team "Sales"] [:db/add 3 :pay 90]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {}) (reference-tx tx))
+        theirs (fn [q] (js->clj (ref/q (pr-str (their-form q)) other)))
+        said (fn [f] (try (f) :accepted (catch :default e (if (instance? ExceptionInfo e) (ex-message e) :raw))))]
+    ;; No rows: nil for one row or one value, an empty vector for a collection.
+    (is (nil? (theirs '[:find ?p . :where [9 :pay ?p]])))
+    (is (nil? (d/q '[:find ?p . :where [9 :pay ?p]] db)))
+    (is (nil? (theirs '[:find [?p ?t] :where [9 :pay ?p] [9 :team ?t]])))
+    (is (nil? (d/q '[:find [?p ?t] :where [9 :pay ?p] [9 :team ?t]] db)))
+    (is (= [] (theirs '[:find [?p ...] :where [9 :pay ?p]])))
+    (is (= [] (d/q '[:find [?p ...] :where [9 :pay ?p]] db)))
+    ;; A count of nothing is no row in both, so the scalar is nil and not 0.
+    (is (nil? (theirs '[:find (count ?e) . :where [?e :team "Absent"]])))
+    (is (nil? (d/q '[:find (count ?e) . :where [?e :team "Absent"]] db)))
+    ;; :with and no aggregate. DataScript keeps a row for each binding, so a
+    ;; value repeats. EvaCol's result is a set, and :with changes nothing.
+    (is (= [[90] [100] [100]] (sort (theirs '[:find ?p :with ?e :where [?e :pay ?p]]))))
+    (is (= #{[90] [100]} (d/q '[:find ?p :with ?e :where [?e :pay ?p]] db)))
+    (is (= [90 100 100] (sort (theirs '[:find [?p ...] :with ?e :where [?e :pay ?p]]))))
+    (is (= [90 100] (sort (d/q '[:find [?p ...] :with ?e :where [?e :pay ?p]] db))))
+    ;; Without :with both give each value once.
+    (is (= [90 100] (sort (theirs '[:find [?p ...] :where [_ :pay ?p]]))))
+    ;; A tuple with :keys and no row: DataScript gives a map of nils.
+    (is (= {"p" nil "t" nil} (theirs '[:find [?p ?t] :keys p t :where [9 :pay ?p] [9 :team ?t]])))
+    (is (nil? (d/q '[:find [?p ?t] :keys p t :where [9 :pay ?p] [9 :team ?t]] db)))
+    ;; A name used twice: DataScript lets the later position win, so rows merge.
+    (is (= #{{"x" "Sales"} {"x" "Legal"}} (set (theirs '[:find ?p ?t :keys x x :where [?e :pay ?p] [?e :team ?t]]))))
+    (is (re-find #":keys names each position once"
+                 (said #(d/q '[:find ?p ?t :keys x x :where [?e :pay ?p] [?e :team ?t]] db))))
+    ;; A name that is no symbol: DataScript returns plain rows.
+    (is (= #{[90] [100]} (set (theirs '[:find ?p :keys "p" :where [_ :pay ?p]]))))
+    (is (re-find #":keys takes a symbol" (said #(d/q '[:find ?p :keys "p" :where [_ :pay ?p]] db))))
+    ;; An empty tuple.
+    (is (= [] (theirs '[:find [] :where [_ :pay ?p]])))
+    (is (re-find #"tuple form holds the elements of one row" (said #(d/q '[:find [] :where [_ :pay ?p]] db))))
+    ;; Both refuse names with a form that gives a value, a wrong count of
+    ;; names, two kinds of names, and a form that is not the whole of :find.
+    (doseq [q ['[:find [?p ...] :keys p :where [_ :pay ?p]]
+               '[:find ?p . :keys p :where [_ :pay ?p]]
+               '[:find ?p ?t :keys p :where [?e :pay ?p] [?e :team ?t]]
+               '[:find ?p :keys p :strs p :where [_ :pay ?p]]
+               '[:find [?p ...] ?t :where [?e :pay ?p] [?e :team ?t]]
+               '[:find ?p . ?t :where [?e :pay ?p] [?e :team ?t]]
+               '[:find ?p ... :where [_ :pay ?p]]
+               '[:find [?p ?t ...] :where [?e :pay ?p] [?e :team ?t]]]]
+      (is (thrown? js/Error (theirs q)) (pr-str q))
+      (is (string? (said #(d/q q db))) (pr-str q)))
+    ;; Both read the sections in any order.
+    (is (= #{{"p" 90} {"p" 100}} (set (theirs '[:keys p :where [_ :pay ?p] :find ?p]))))
+    (is (= #{{:p 90} {:p 100}} (d/q '[:keys p :where [_ :pay ?p] :find ?p] db)))))
