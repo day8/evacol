@@ -148,6 +148,110 @@
     (check :depth {:db/id 30 :leader {:db/id 7 :leader {:db/id 2}}} (d/pull db [{:leader 1}] 30))
     (check :depth-omitted {:db/id 30 :leader {:db/id 7}} (ds/pull ref [:db/id {:leader 1}] 30))))
 
+;; get-else, missing? and pull in :find, as a fresh query and as a view,
+;; against DataScript after each of a run of edits. DataScript's pattern
+;; names :db/id at every depth. Each entry is a key, a query and its inputs,
+;; and an input that is a pull pattern is marked with :pattern.
+(def ^:private optional-queries
+  [[:else '[:find ?e ?s :where [?e :name _] [(get-else $ ?e :salary 0) ?s]]]
+   [:else-count '[:find ?s (count ?e) :where [?e :name _] [(get-else $ ?e :salary -1) ?s] [(< ?s 50000)]]]
+   [:else-text '[:find ?e ?l :where [?e :age _] [(get-else $ ?e :last-name "none") ?l]]]
+   [:else-input '[:find ?e ?s :in $ ?d :where [?e :name _] [(get-else $ ?e :salary ?d) ?s]] 7]
+   [:else-leader '[:find ?e ?l ?s :where [?e :leader ?l] [(get-else $ ?l :salary 0) ?s]]]
+   [:else-test '[:find ?e ?x :where [?e :name "Ivan"] [?x :salary ?s] [(get-else $ ?e :salary 5) ?s]]]
+   [:else-or '[:find ?e ?s :where [?e :name _]
+               (or (and [?e :sex :male] [(get-else $ ?e :salary 0) ?s])
+                   (and [?e :age 35] [(get-else $ ?e :salary 1) ?s]))]]
+   [:else-ids '[:find ?e ?s :in $ [?e ...] :where [(get-else $ ?e :salary 0) ?s]] [1 2 3 4 4000]]
+   [:missing '[:find ?e :where [?e :name _] [(missing? $ ?e :salary)]]]
+   [:missing-many '[:find ?e :where [?e :name _] [(missing? $ ?e :alias)]]]
+   [:missing-leader '[:find ?e ?l :where [?e :leader ?l] [(missing? $ ?l :name)]]]
+   [:pull '[:find ?e (pull ?e [:name :age :salary]) :where [?e :name _]]]
+   [:pull-many '[:find (pull ?e [:name :alias :sex]) :where [?e :sex :male]]]
+   [:pull-nested '[:find (pull ?e [:name {:leader [:name {:leader [:age]}]}]) :where [?e :leader _]]]
+   [:pull-reverse '[:find (pull ?l [:name {:_leader [:name :age]}]) :where [_ :leader ?l] [?l :name _]]]
+   [:pull-chain '[:find (pull ?e [:name {:leader ...}]) :where [?e :name "Ivan"]]]
+   [:pull-count '[:find (pull ?l [:name :salary]) (count ?e) :where [?e :leader ?l]]]
+   [:pull-with '[:find (pull ?l [:name]) :with ?e :where [?e :leader ?l]]]
+   [:pull-two '[:find (pull ?e [:name]) (pull ?l [:name :age]) (pull ?e [:salary]) :where [?e :leader ?l]]]
+   [:pull-input '[:find (pull ?e ?p) :in $ ?p [?e ...] :where [(get-else $ ?e :salary 0) ?s] [(< ?s 90000)]]
+    :pattern [:name :salary {:follows [:name]}] [1 2 3 4 5 6 7 8 4000]]
+   [:pull-or '[:find ?n (pull ?e [:age {:leader [:name]}]) :in $ [?n ...]
+               :where [?e :name ?n] (or [?e :sex :male] [?e :age 35])]
+    ["Ivan" "N3" "nobody"]]])
+
+(defn- reference-query
+  "A query and its inputs as DataScript takes them."
+  [[_ query & args]]
+  (let [form (walk/postwalk #(if (and (seq? %) (= 'pull (first %)) (vector? (last %)))
+                               (concat (butlast %) [(with-ids (last %))])
+                               %)
+                            query)]
+    (loop [args args out [form]]
+      (cond
+        (empty? args) out
+        (= :pattern (first args)) (recur (drop 2 args) (conj out (with-ids (second args))))
+        :else (recur (rest args) (conj out (first args)))))))
+
+(defn- optional-values []
+  (let [n 40
+        rows (conj (mapv #(cond-> (f/follower n %)
+                            (< 1 %) (assoc :leader (inc (quot % 5)))
+                            (zero? (mod % 4)) (dissoc :salary))
+                         (range 1 (inc n)))
+                   [:db/add n :follows 4000] [:db/add 3 :leader 5000])
+        queries (mapv (fn [spec] (into (subvec spec 0 2) (remove #{:pattern}) (subvec spec 2)))
+                      optional-queries)
+        compare (fn [label db ref]
+                  (doseq [[spec [k q & args]] (map vector optional-queries queries)]
+                    (let [[form & inputs] (reference-query spec)
+                          expected (into #{} (map #(mapv as-sets %)) (apply ds/q form ref inputs))]
+                      (check [label k :fresh] expected (apply d/q q db args))
+                      (check [label k :view] expected (d/view db k)))))
+        start (reduce attach (d/empty-db (assoc f/follow-schema :leader {:type :ref})) queries)
+        db (d/db-with start rows)
+        ref (ds/db-with (ds/empty-db (assoc f/follow-reference :leader {:db/valueType :db.type/ref}))
+                        rows)]
+    (compare :loaded db ref)
+    (reduce (fn [[db ref] i]
+              (let [e (inc (mod (* i 7) n))
+                    other (inc (mod (* i 11) n))
+                    tx (case (mod i 6)
+                         ;; A leader has the lower ID, so that no chain of leaders
+                         ;; comes back to where it began. The libraries end a
+                         ;; recursive pull differently there.
+                         0 (cond-> [[:db/add e :salary (* 1000 i)]]
+                             (not= e other) (conj [:db/add (max e other) :leader (min e other)]))
+                         1 [[:db/retractEntity e] [:db/add e :name "Ivan"]]
+                         2 [[:db/add e :name (str "N" (mod i 3))] [:db/add e :age 35] [:db/add other :follows e]]
+                         3 [[:db/retract e :sex :male] [:db/add e :sex :male] [:db/add 4000 :name "Far"]]
+                         4 [[:db/retractEntity other] [:db/add e :alias (str "A" i)] [:db/add e :last-name "L1"]]
+                         [[:db/add e :leader 5000] [:db/add 5000 :age i] [:db/retractEntity 4000]])
+                    db (d/db-with db tx)
+                    ref (ds/db-with ref tx)]
+                (compare [:edit i] db ref)
+                [db ref]))
+            [db ref] (range 60))
+    ;; A view registered on the loaded database starts where the others are.
+    (compare :late (reduce attach (d/db-with (d/empty-db (assoc f/follow-schema :leader {:type :ref})) rows)
+                           queries)
+             ref)
+    ;; DataScript binds the first value of a many-valued attribute, gives
+    ;; the default for an attribute that nothing declares, and returns nil
+    ;; for a pulled entity where the pattern finds nothing.
+    (check :many #{[1 "A14"]} (ds/q '[:find ?e ?a :where [?e :name "Ivan"] [(get-else $ ?e :alias "none") ?a]]
+                                    (ds/db-with (ds/empty-db f/reference)
+                                                [{:db/id 1 :name "Ivan" :alias ["A15" "A14"]}])))
+    (check :undeclared #{[1 0]} (ds/q '[:find ?e ?x :where [?e :name "Ivan"] [(get-else $ ?e :zzz 0) ?x]]
+                                      (ds/db-with (ds/empty-db f/reference) [{:db/id 1 :name "Ivan"}])))
+    (check :nothing-found #{[nil]} (set (ds/q '[:find (pull ?l [:name]) :where [3 :leader ?l]] ref)))
+    (check :id-alone #{[{:db/id 5000}]} (d/q '[:find (pull ?l [:name]) :where [3 :leader ?l]] db))
+    ;; DataScript reads a reference backwards from an ID with no facts.
+    (check :referred-to #{[{:db/id 5000 :_leader [{:db/id 3}]}]}
+           (set (ds/q '[:find (pull ?l [:db/id {:_leader [:db/id]}]) :where [3 :leader ?l]] ref)))
+    (check :not-an-entity #{[{:db/id 5000}]}
+           (d/q '[:find (pull ?l [{:_leader []}]) :where [3 :leader ?l]] db))))
+
 ;; A new entity gets the next ID above the highest entity ID used, in
 ;; order of first mention, in both libraries. Each step compares the IDs
 ;; reported for temporary IDs and every stored fact.
@@ -333,6 +437,7 @@
   (compatibility)
   (snapshots)
   (nested-pulls)
+  (optional-values)
   (new-entities)
   (named-entities)
   {:versions (history) :queries (count history-queries)})

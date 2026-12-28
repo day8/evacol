@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -134,6 +134,29 @@ const labels = {
     'or-build': 'Build the name-or-age result as a view',
     'or-edit+view': 'Edit and read the maintained name-or-age result'
   },
+  'optional': {
+    'get-else': 'Return every person with their salary, or 0',
+    'get-else-count': 'Count people whose salary, or 0, is under $50,000',
+    'missing': 'Find the people with no salary',
+    'pull-flat-40': 'Return a map of three attributes for each of 40 people',
+    'pull-flat-1024': 'The same map for 1,024 scattered people',
+    'pull-nested-40': 'Return a map with the leader inside for each of 40 people',
+    'pull-nested-1024': 'The same nested map for 1,024 scattered people',
+    'pull-where': 'Return a map of three attributes for everyone named Ivan',
+    'pull-where-nested': 'Return a map with the leader inside for everyone named Ivan',
+    'pull-where-by-hand': 'Query the Ivans, then pull their maps in a second call',
+    'pull-view-build': 'Build the nested maps of the Ivans as a view',
+    'pull-view-own-edit+fresh': 'Change an Ivan\'s age and run the query again',
+    'pull-view-own-edit+view': 'Change an Ivan\'s age and read the view',
+    'pull-view-leader-edit+fresh': 'Change a leader\'s age and run the query again',
+    'pull-view-leader-edit+view': 'Change a leader\'s age and read the view',
+    'pull-view-enter-edit+fresh': 'Name one more person Ivan and run the query again',
+    'pull-view-enter-edit+view': 'Name one more person Ivan and read the view',
+    'pull-view-leave-edit+fresh': 'Rename an Ivan and run the query again',
+    'pull-view-leave-edit+view': 'Rename an Ivan and read the view',
+    'pull-view-flat-edit+fresh': 'Change an Ivan\'s age and run the flat query again',
+    'pull-view-flat-edit+view': 'Change an Ivan\'s age and read the view of flat maps'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -149,7 +172,9 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
   'q4-edit+view', 'add-person-block64', 'retract-scattered-block64', 'leader-1024-by-hand',
   'explicit-all', 'explicit-person', 'explicit-follows', 'explicit-existing',
   'id-all', 'id-person', 'id-back', 'id-forward', 'id-set-person', 'id-set-all', 'pull-id',
-  'in-names-build', 'in-names-edit+view', 'or-build', 'or-edit+view'])
+  'in-names-build', 'in-names-edit+view', 'or-build', 'or-edit+view',
+  'pull-where-by-hand', 'pull-view-build', 'pull-view-own-edit+view', 'pull-view-leader-edit+view',
+  'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.

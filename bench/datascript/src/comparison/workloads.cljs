@@ -416,3 +416,79 @@
                      [[:db/add 1 :name "N5"]] (batch :in-names-2)))
          (into (kept pass db ref "or" [f/either]
                      [[:db/add 1 :name "N5"] [:db/add 1 :age 36]] (batch :or-two))))}))
+
+(def ^:private optional-batches
+  {:get-else [4 1] :get-else-count [8 1] :missing [16 1]
+   :pull-flat-40 [128 32] :pull-flat-1024 [8 2] :pull-nested-40 [128 16] :pull-nested-1024 [8 1]
+   :pull-where [2 1] :pull-where-nested [2 1]})
+
+(defn- pulled-view
+  "A view with a pulled column against a fresh query after the same edit."
+  [pass db ref k label q tx batch]
+  (let [view (d/materialise db k q)
+        report (d/with view tx)
+        expected (ds/q q (ds/db-with ref tx))]
+    (verify/relation [label :before] (ds/q q ref) (d/view view k))
+    (verify/relation [label :after] expected (d/view (:db-after report) k))
+    (check [label :changed] true (some? (get-in report [:view-changes k])))
+    [(assoc (measure pass (str label "-edit+fresh") batch
+                     (fn [_] (count (d/q q (d/db-with db tx))))
+                     (fn [_] (count (ds/q q (ds/db-with ref tx)))))
+            :rows (count expected))
+     (assoc (measure pass (str label "-edit+view") 256
+                     (fn [_] (count (d/view (d/db-with view tx) k))) nil)
+            :rows (count expected))]))
+
+(defn optional [n pass]
+  (let [rows (mapv #(f/unsalaried n %) (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/org-schema) rows)
+        ref (ds/db-with (ds/empty-db f/org-reference) rows)
+        scale (if (< n 10000) 8 1)
+        batch (fn [k] (mapv #(* scale %) (optional-batches k)))
+        page (vec (range 1 41))
+        scattered (mapv #(inc (mod (* 521 %) n)) (range 1024))
+        run (fn [k q & args] (apply query-pair pass (name k) (batch k) q db ref args))
+        by-hand #(d/pull-many db f/card (sort (map first (d/q f/ivan-ids db))))
+        ivans (into (sorted-set) (map first) (d/q f/ivan-ids db))
+        ;; An Ivan above the first, whose leader is not an Ivan, and someone
+        ;; who is neither.
+        led (first (filter #(and (< 4 %) (not (ivans (quot (inc %) 3)))) ivans))
+        other (first (remove ivans (range 2 n)))
+        queries [(run :get-else f/salary-or-zero)
+                 (run :get-else-count f/low-paid)
+                 (run :missing f/unpaid)
+                 (run :pull-flat-40 f/cards page)
+                 (run :pull-flat-1024 f/cards scattered)
+                 (run :pull-nested-40 f/nested-cards page)
+                 (run :pull-nested-1024 f/nested-cards scattered)
+                 (run :pull-where f/ivan-cards)
+                 (run :pull-where-nested f/ivan-nested-cards)]
+        result (into {} (map (juxt :op :rows)) queries)]
+    (check :everyone n (result "get-else"))
+    (check :unpaid (quot n 4) (result "missing"))
+    (check :page 40 (result "pull-flat-40"))
+    (check :export 1024 (result "pull-nested-1024"))
+    (check :ivans (count ivans) (result "pull-where"))
+    (check :by-hand (into #{} (map vector) (by-hand)) (d/q f/ivan-cards db))
+    (check :page-maps (into #{} (map vector) (d/pull-many db f/card-with-leader page))
+           (d/q f/nested-cards db page))
+    {:n n :pass pass
+     :operations
+     (-> queries
+         (conj (assoc (measure pass "pull-where-by-hand" (batch :pull-where)
+                               (fn [_] (count (by-hand))) nil)
+                      :rows (count ivans))
+               (assoc (measure pass "pull-view-build" 1
+                               (fn [_] (d/materialise db :cards f/ivan-nested-cards)) nil)
+                      :rows (count ivans)))
+         ;; Person 1 is an Ivan aged 35.
+         (into (pulled-view pass db ref :cards "pull-view-own" f/ivan-nested-cards
+                            [[:db/add 1 :age 36]] (batch :pull-where-nested)))
+         (into (pulled-view pass db ref :cards "pull-view-leader" f/ivan-nested-cards
+                            [[:db/add (quot (inc led) 3) :age 101]] (batch :pull-where-nested)))
+         (into (pulled-view pass db ref :cards "pull-view-enter" f/ivan-nested-cards
+                            [[:db/add other :name "Ivan"]] (batch :pull-where-nested)))
+         (into (pulled-view pass db ref :cards "pull-view-leave" f/ivan-nested-cards
+                            [[:db/add 1 :name "N5"]] (batch :pull-where-nested)))
+         (into (pulled-view pass db ref :flat "pull-view-flat" f/ivan-cards
+                            [[:db/add 1 :age 36]] (batch :pull-where))))}))

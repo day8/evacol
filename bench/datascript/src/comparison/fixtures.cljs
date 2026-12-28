@@ -163,3 +163,24 @@
                      (or [(< ?a 20)] [(> ?s 90000)])]]
    [:or-join '[:find ?e :where [?e :name "Ivan"]
                (or-join [?e] [?e :age 35] (and [?e :alias ?x] [(= ?x "A3")]))]]])
+
+;; Optional values. The people of the nested pulls, where one in four has
+;; no salary. A pattern names :db/id at each depth, since DataScript
+;; returns the ID only where the pattern asks for it.
+(defn unsalaried [n i]
+  (cond-> (member n i) (zero? (mod i 4)) (dissoc :salary)))
+
+(def card [:db/id :name :age :salary])
+(def card-with-leader [:db/id :name :age {:leader [:db/id :name :age]}])
+(def salary-or-zero '[:find ?e ?s :where [?e :name _] [(get-else $ ?e :salary 0) ?s]])
+(def low-paid
+  '[:find (count ?e) :where [?e :name _] [(get-else $ ?e :salary 0) ?s] [(< ?s 50000)]])
+(def unpaid '[:find ?e :where [?e :name _] [(missing? $ ?e :salary)]])
+(def ivan-ids '[:find ?e :where [?e :name "Ivan"]])
+(def cards '[:find (pull ?e [:db/id :name :age :salary]) :in $ [?e ...] :where [?e :name _]])
+(def nested-cards
+  '[:find (pull ?e [:db/id :name :age {:leader [:db/id :name :age]}])
+    :in $ [?e ...] :where [?e :name _]])
+(def ivan-cards '[:find (pull ?e [:db/id :name :age :salary]) :where [?e :name "Ivan"]])
+(def ivan-nested-cards
+  '[:find (pull ?e [:db/id :name :age {:leader [:db/id :name :age]}]) :where [?e :name "Ivan"]])
