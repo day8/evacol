@@ -104,6 +104,58 @@
     (check :clause-order (d/q f/both-ends db) (d/q f/both-ends-reversed db))
     {:n n :pass pass :operations queries}))
 
+(defn- entity-maps [x]
+  (cond
+    (map? x) (reduce + 1 (map entity-maps (vals x)))
+    (coll? x) (reduce + (map entity-maps x))
+    :else 0))
+
+(defn- nested-pull [pass db ref label batch pattern ids]
+  (let [left #(d/pull-many db pattern ids)
+        right #(ds/pull-many ref pattern ids)]
+    (check label (mapv verify/as-sets (right)) (left))
+    (assoc (measure pass label batch (fn [_] (count (left))) (fn [_] (count (right))))
+           :rows (entity-maps (left)))))
+
+(defn- by-hand
+  "A nested pull of each person's leader without a nested pattern: one
+   flat pull for the people, a second for their leaders, then a merge."
+  [db ids]
+  (let [people (d/pull-many db [:name :leader] ids)
+        leaders (vec (into (sorted-set) (keep :leader) people))
+        found (zipmap leaders (d/pull-many db [:name] leaders))]
+    (mapv #(if-some [leader (:leader %)] (assoc % :leader (found leader)) %) people)))
+
+(defn nested [n pass]
+  (let [rows (mapv #(f/member n %) (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/org-schema) rows)
+        ref (ds/db-with (ds/empty-db f/org-reference) rows)
+        page (vec (range 1 41))
+        export (vec (range 1 1025))
+        scattered (mapv #(inc (mod (* 521 %) n)) (range 1024))
+        run (fn [label batch pattern ids] (nested-pull pass db ref label batch pattern ids))
+        stitched #(by-hand db export)]
+    (check :by-hand (d/pull-many db f/with-leader export) (stitched))
+    ;; Person 14 is three follows below the first, so the tree under
+    ;; them holds about one person in 27.
+    (check :singly (d/pull-many db f/with-leader page) (mapv #(d/pull db f/with-leader %) page))
+    (check :singly-reference (mapv #(verify/as-sets (ds/pull ref f/with-leader %)) page)
+           (mapv #(d/pull db f/with-leader %) page))
+    {:n n :pass pass
+     :operations [(run "leader-40" [512 32] f/with-leader page)
+                  (assoc (measure pass "leader-40-singly" [128 32]
+                                  (fn [_] (count (mapv #(d/pull db f/with-leader %) page)))
+                                  (fn [_] (count (mapv #(ds/pull ref f/with-leader %) page))))
+                         :rows (entity-maps (d/pull-many db f/with-leader page)))
+                  (run "leader-1024" [32 2] f/with-leader export)
+                  (run "leader-1024-scattered" [32 2] f/with-leader scattered)
+                  (assoc (measure pass "leader-1024-by-hand" 16 (fn [_] (count (stitched))) nil)
+                         :rows (entity-maps (stitched)))
+                  (run "follows-1024" [16 1] f/with-follows export)
+                  (run "led-1024" [16 1] f/with-led export)
+                  (run "chain-1024" [16 1] f/with-leaders export)
+                  (run "tree" [16 2] f/with-tree [14])]}))
+
 (defn- fact-check [label expected db ref]
   (let [ours (for [a (keys f/schema) [e v] (d/datoms db a)] [e a v])
         theirs (map (juxt :e :a :v) (ds/datoms ref :eavt))]

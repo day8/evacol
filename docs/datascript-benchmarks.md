@@ -222,6 +222,22 @@ Scattered IDs cost it more than consecutive ones at both sizes.
 [Pull many](pull.md#pull-many) describes how EvaCol reads a batch of
 IDs.
 
+### Fetching records with the records they refer to { #nested-pulls }
+
+A [nested pull](pull.md#nested) returns each entity together with the
+entities it refers to. The fixture is the 20,000 people of the
+[joins](#joins-between-entities) with their reference stored in both
+directions. Each person follows three others, and each person's one
+follower is also their single-valued `:leader`. A pull can then go up
+to one leader, down to the three people followed, or along either
+reference to its end. Both libraries get the same pattern, which asks
+for the ID and the name at every level, and the two results must agree
+before either is timed.
+
+<!-- results:nested -->
+
+<!-- /results:nested -->
+
 ## Fresh queries and transactions { #fresh-queries-and-transactions }
 
 On a second fixture of 16,384 employees, EvaCol had the lower median
@@ -520,10 +536,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all five suites in one optimised
+`npm run bench:datascript` runs all six suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`writes` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+`nested`, `writes` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
@@ -587,7 +603,8 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 * The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
-  The page pulls and block-size controls are specific to this comparison.
+  The page pulls, the nested pulls and the block-size controls are
+  specific to this comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,
