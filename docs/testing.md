@@ -120,6 +120,20 @@ ClojureScript build.
   maintain an independent model of ordinary entity maps. Each branch
   checks the facts, the results, the signed changes, the retained
   parent database and the reuse of an unchanged result's identity.
+* **Inputs and disjunction.** The
+  [input tests](https://github.com/day8/evacol/blob/main/test/evacol/inputs_test.cljs)
+  and the
+  [disjunction tests](https://github.com/day8/evacol/blob/main/test/evacol/or_test.cljs)
+  run every binding shape and every kind of branch as a fresh query
+  and as a view, and pin the message of each form that is refused.
+  Each view is followed through a list of transactions: after every
+  one it must equal its query run fresh, and the change it reported
+  must be exactly the difference from its result before. Two
+  generated histories add an answer that uses neither feature. A
+  query with a collection input must equal the union of the same
+  query run with each element as a scalar input, and a query with an
+  `or` must equal the union of the queries that take one branch from
+  each `or`.
 * **Transitive closure.** The
   [closure tests](https://github.com/day8/evacol/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that
@@ -189,7 +203,14 @@ keyword attributes to the JavaScript API's strings. For each of 65
 database states it compares six results from DataScript with both a
 fresh query and a materialised view. The cases cover grouping, a
 numeric predicate, reference traversal, a self-join, negation and
-`:with`. That is 390 comparisons across six query shapes. Separate
+`:with`. That is 390 comparisons across six query shapes. A second
+history of 97 database states compares 24 more queries in the same
+three ways. They take collection, tuple and relation
+[inputs](queries.md#inputs) or use [`or`](queries.md#or) and
+[`or-join`](queries.md#or-join), several with aggregates, and a
+further check pins the
+[forms that only one library accepts](datascript.md#inputs-and-or).
+Separate
 checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
 and the [differences in a nested pull](datascript.md#nested-pull).
@@ -235,9 +256,10 @@ both libraries on 40 people who each have a unique email address. The
 temporary IDs and the stored facts must agree after each, and so must
 pulls by lookup ref and the transactions that both libraries refuse.
 
-A separate history in the browser suite runs 12 queries on an initial
+A separate history in the browser suite runs 17 queries on an initial
 database and 48 transactions, branching from an earlier database every
-fifth transaction. Each transaction gets three answers. DataScript
+fifth transaction. Five of the queries take a collection or a relation
+input or use `or` and `or-join`. Each transaction gets three answers. DataScript
 runs the query, EvaCol runs it on a database with no views, and
 EvaCol reads it from a materialised view. The suite checks the exact
 added and removed rows against the difference between the two

@@ -68,7 +68,23 @@
     (is (= #{["Ann" 7] ["Ann" 8]}
            (d/q '[:find ?name ?x :in $ [?x ...] :where [1 :name ?name]] db [7 8]))))
   (testing "a variable that nothing names"
-    (is (= #{["Ann"]} (d/q '[:find ?name :in $ [?x ...] :where [1 :name ?name]] db [7 8]))))
+    (is (= #{["Ann"]} (d/q '[:find ?name :in $ [?x ...] :where [1 :name ?name]] db [7 8])))
+    ;; It adds no step, and the one clause is still answered from value counts.
+    (let [q '[:find ?dept (count ?e) :in $ [?x ...] :where [?e :dept ?dept]]
+          v (d/materialise db :v q [7 8])]
+      (is (= #{[:eng 2] [:ops 1] [:sales 2]} (d/q q db [7 8]) (d/view v :v)))
+      (is (= {:attribute :dept :groups 3} (:value-counts (d/explain v :v))))
+      (is (= #{} (d/q q db []) (d/view (d/materialise db :v q []) :v)))))
+  (testing "a variable that only an aggregate names"
+    (is (= #{[2 3]}
+           (d/q '[:find (count ?x) (sum ?x) :in $ [?x ...] :where [1 :name _]] db [1 2 2])))
+    (is (= #{["Ann" 2] ["Bob" 2]}
+           (d/q '[:find ?name (count ?x) :in $ [?x ...] :where [?e :dept :eng] [?e :name ?name]]
+                db [1 2]))))
+  (testing "a value of a multi-valued attribute, after the entity is known"
+    (is (= #{["Ann" :a] ["Di" :c]}
+           (d/q '[:find ?name ?tag :in $ [?tag ...] :where [?e :name ?name] [?e :tags ?tag]]
+                db [:a :c :z]))))
   (testing "a set, a list and the entries of a map"
     (is (= #{["Ann"] ["Bob"] ["Cy"]} (d/q in-depts db #{:eng :ops})))
     (is (= #{["Ann"] ["Bob"] ["Cy"]} (d/q in-depts db '(:eng :ops))))
@@ -254,6 +270,12 @@
    [:product '[:find ?name ?x :in $ [?x ...] [?tag ...] :where [?e :tags ?tag] [?e :name ?name]]
     [1 2] [:a :c]]
    [:reports '[:find ?name :in $ [?boss ...] :where [?e :boss ?boss] [?e :name ?name]] [1 3]]
+   [:tagged '[:find ?name ?tag :in $ [?tag ...] :where [?e :name ?name] [?e :tags ?tag]] [:a :c :z]]
+   [:unseen '[:find ?dept (count ?e) :in $ [?x ...] :where [?e :dept ?dept]] [7 8]]
+   [:unseen-pairs '[:find ?name :in $ [?x ...] [[?a ?b]] :where [?e :dept :eng] [?e :name ?name]]
+    [7 8] [[1 2]]]
+   [:shown '[:find ?name (count ?x) :in $ [?x ...] :where [?e :dept :eng] [?e :name ?name]] [1 2]]
+   [:nobody-unseen '[:find ?dept (count ?e) :in $ [?x ...] :where [?e :dept ?dept]] []]
    ;; A view on a view, and one that passes its own collection on.
    [:busy '[:find ?dept :in $ [?n ...] :where [(:view :headcount) ?dept ?n _]] [1 2 3]]
    [:nobody in-depts []]])

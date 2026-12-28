@@ -181,7 +181,7 @@ leaves no gap. Otherwise new entities are numbered as
 
 A query ports unchanged when it uses only the part of Datalog that
 EvaCol implements: patterns whose attribute is a declared keyword,
-joined by shared variables, with scalar inputs, predicates and
+joined by shared variables, with inputs, predicates, disjunctions and
 aggregates. EvaCol rejects a section or a clause form outside that
 part with an error. It does not interpret a constant, so a lookup ref
 or a nested call written where a value belongs is accepted as plain
@@ -213,15 +213,18 @@ to be loaded into a new EvaCol database first.
 Queries fall into three groups.
 
 * **Ports as written.** Patterns with a fixed attribute, joins on
-  repeated variables, constants, the wildcard `_`, scalar `:in`
-  inputs, arithmetic, comparison predicates, `(not [...])` around one
-  pattern, `:with` and the six aggregates. Keep the
+  repeated variables, constants, the wildcard `_`, `:in` inputs in
+  the scalar, collection, tuple and relation forms, arithmetic,
+  comparison predicates, `(not [...])` around one pattern, `or` and
+  `or-join` with `(and …)` groups as branches, `:with` and the six
+  aggregates. Keep the
   [clause order](queries.md#clause-order), so that a variable is bound
   before a predicate or a negation uses it.
 * **Needs rewriting.** Scalar, collection, tuple and map return forms,
   pull expressions inside `:find`, attribute variables, several
-  databases, relation or collection inputs, arbitrary functions,
-  disjunctions, `not-join` and rules. For one recursive rule,
+  databases, a binding nested inside another, arbitrary functions,
+  `not-join`, a `not` around several clauses, required variables in
+  `or-join` and rules. For one recursive rule,
   reachability along a reference attribute,
   [`d/closure`](recursion.md#closure) maintains the transitive
   closure. It does not evaluate arbitrary recursive rules.
@@ -239,6 +242,37 @@ query here.
 (try (d/q '[:find ?e :where [?e :nickname _]] team)
      (catch :default error (ex-message error)))
 ;; => "Expected [entity known-attribute value]"
+```
+
+### Inputs and disjunction differ only in what is accepted { #inputs-and-or }
+
+[Collection, tuple and relation inputs](queries.md#collection-inputs),
+[`or`](queries.md#or) and [`or-join`](queries.md#or-join) give the
+same rows in both libraries. An empty collection gives no rows and a
+repeated element counts once. A tuple may hold items to spare. The
+branches of an `or` must bind the same variables, a group `(and …)`
+is only a branch, and a variable outside the list of an `or-join` is
+local to its branch. A match that two branches accept is one row and
+counts once in an aggregate.
+
+The libraries part in the forms and values they accept. EvaCol
+refuses each of the following with an error.
+
+| Form or value | DataScript 1.8.1 | EvaCol |
+| --- | --- | --- |
+| `nil` as the argument of a collection binding | Reads it as an empty collection and returns no rows | Refused |
+| A lazy sequence or a JavaScript array as that argument | Accepted | Refused. The argument is a vector, list, set or map. |
+| A binding inside a binding, such as `[[?x ?y] ...]` or `[[?x [?y ...]]]` | Accepted | Refused |
+| A lone `_` as a binding | Ignores its argument | Refused |
+| `(or-join [[?x] ?y] …)` | Requires `?x` to be bound before the clause | Refused |
+| `(not …)` around several clauses, or `not-join`, as a branch | Accepted | Refused. A negation holds one pattern. |
+
+For example, `nil` in place of a collection is an error here.
+
+```clojure
+(try (d/q '[:find ?e :in $ [?name ...] :where [?e :name ?name]] team nil)
+     (catch :default error (ex-message error)))
+;; => "Queries and inputs must use immutable finite values"
 ```
 
 The results of the shared part are

@@ -4,15 +4,15 @@ An EvaCol **query** is a vector of plain data with up to four
 sections. `:find` names what to return, `:where` lists the clauses
 that must hold, `:in` names the inputs and `:with` changes how
 aggregates count. A **clause** is one entry of `:where`. There are
-five kinds: a pattern, a predicate, an arithmetic expression, a
-negation and a view clause.
+six kinds: a pattern, a predicate, an arithmetic expression, a
+negation, a disjunction and a view clause.
 
 The language is a subset of the Datalog that DataScript and Datomic
-accept. It covers patterns over declared attributes, joins, scalar
-inputs, comparison predicates, arithmetic, three text predicates, the
-negation of one pattern and six aggregates. It has no attribute
-variables, no disjunction, no rules and no result shape other than a
-set of rows. [What the language omits](#limits) gives the full list.
+accept. It covers patterns over declared attributes, joins, inputs
+that bind one value or many, comparison predicates, arithmetic, three
+text predicates, the negation of one pattern, disjunction with `or`
+and `or-join`, and six aggregates. It has no attribute variables, no
+rules and no result shape other than a set of rows. [What the language omits](#limits) gives the full list.
 
 [EAV and Datalog](eav.md) explains the ideas these forms rest on:
 what a pattern matches, how a shared variable joins two patterns and
@@ -44,7 +44,7 @@ to the end of the vector.
 | --- | --- | --- |
 | `:find` | One **term** for each column of the result. A term is a variable or an [aggregate](aggregates.md) such as `(sum ?pay)`. | Yes |
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
-| `:in` | `$` for the database, then one variable for each [input](#inputs). | No |
+| `:in` | `$` for the database, then one binding for each [input](#inputs). | No |
 | `:where` | One or more clauses. | Yes |
 
 The sections are conventionally written in the order shown. Each may
@@ -146,21 +146,31 @@ that creates it, and a pattern can match it like any other attribute.
 attribute [has no fact for it](values.md#missing-values), and
 [negation](#negation) is the way to ask for such entities.
 
-## `:in` names the database and the scalar inputs { #inputs }
+## `:in` names the database and the inputs { #inputs }
 
 `:in` declares the query's parameters. Its first entry is `$`, which
-stands for the database. Every further entry is a variable, and `d/q`
-takes one extra argument for each, in the same order. An input
-variable is bound before the first clause runs, so any clause can use
-it.
+stands for the database. Every further entry is a **binding**, and
+`d/q` takes one extra argument for each, in the same order. An input
+variable is bound before the clauses that use it, so any clause can
+use it.
 
-An input is a **scalar**: one value bound to one variable. It can
-stand wherever a bound variable can, including the entity or value
-position of a pattern and either side of a predicate.
+A binding has one of four shapes. The shape says how the argument
+supplies values to the variables.
 
-The query below takes a department and a salary threshold. `?dept`
-stands in the value position of a pattern and `?minimum` is an operand
-of a predicate.
+| Binding | Its argument | What it binds |
+| --- | --- | --- |
+| `?x` | One value | `?x` to the value. This is a **scalar** input. |
+| `[?x ...]` | A collection of values | `?x` to each element in turn |
+| `[?x ?y]` | One tuple | `?x` to its first item and `?y` to its second |
+| `[[?x ?y]]` | A collection of tuples | `?x` and `?y` together, to each tuple in turn |
+
+An input variable can stand wherever a bound variable can, including
+the entity or value position of a pattern and either side of a
+predicate.
+
+The query below takes two scalar inputs, a department and a salary
+threshold. `?dept` stands in the value position of a pattern and
+`?minimum` is an operand of a predicate.
 
 ```clojure
 (def paid-in
@@ -183,16 +193,122 @@ of a predicate.
 The same query vector serves every set of arguments. The last query
 passes an entity ID as its input.
 
-The arguments must match `:in` exactly.
+### A collection input binds a variable to each element in turn { #collection-inputs }
 
-* The number of arguments equals the number of input variables. One
-  too few or one too many is an error.
-* A variable is listed in `:in` once.
-* No argument is `nil`.
+A scalar input asks about one value. A **collection input** asks
+about any of several: the people in any of these departments, or the
+names behind these IDs. Its binding is a vector that holds the
+variable and the symbol `...`, such as `[?dept ...]`, and its argument
+is a collection. The variable takes each element in turn, and the
+result is the union of what the query finds for each.
+
+```clojure
+(def in-depts
+  '[:find ?name
+    :in $ [?dept ...]
+    :where [?e :dept ?dept] [?e :name ?name]])
+
+(d/q in-depts db [:engineering :sales]) ;; => #{["Maya"] ["Bob"] ["Nora"]}
+(d/q in-depts db [:sales :legal])       ;; => #{["Nora"]}
+
+(d/q '[:find ?e ?name :in $ [?e ...] :where [?e :name ?name]] db [101 103 999])
+;; => #{[101 "Maya"] [103 "Nora"]}
+```
+
+The second call names a department that nobody is in, and the last
+names an ID that no entity has. An element that matches nothing adds
+nothing.
+
+Four rules cover the edges.
+
+* **The collection is a vector, a list or a set.** A map is accepted
+  too, and its elements are its `[key value]` entries. Any other
+  argument, such as a keyword or a string, is an error. So is a lazy
+  sequence, such as the result of `map` or `filter`: wrap it in `vec`.
+* **An empty collection gives an empty result.** No element means no
+  match can start, whatever the clauses say.
+* **A repeated element counts once.** The collection is read as a set,
+  so `[:sales :sales]` is the same input as `[:sales]`, for the rows
+  and for every [aggregate](aggregates.md).
+* **Two collections give every combination.** With `[?dept ...]` and
+  `[?minimum ...]` the query is asked about each department with each
+  threshold.
+
+The calls below show these rules in order: an argument that is not a
+collection, a lazy sequence and its fix, an empty collection, a count
+over a collection that repeats an element, and two collections.
+
+```clojure
+(try (d/q in-depts db :sales) (catch :default error (ex-message error)))
+;; => "A collection input must be a vector, list, set or map"
+
+(try (d/q in-depts db (map identity [:sales])) (catch :default error (ex-message error)))
+;; => "Queries and inputs must use immutable finite values"
+(d/q in-depts db (vec (map identity [:sales]))) ;; => #{["Nora"]}
+
+(d/q in-depts db []) ;; => #{}
+
+(d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
+     db [:engineering :sales :engineering])
+;; => #{[:engineering 2] [:sales 1]}
+
+(d/q '[:find ?name ?minimum
+       :in $ [?dept ...] [?minimum ...]
+       :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]]
+     db [:engineering :sales] [100000 110000])
+;; => #{["Maya" 100000] ["Maya" 110000] ["Nora" 100000]}
+```
+
+Each element is bound as one value. A vector inside the collection
+is a value like any other, and the query does not look inside it.
+
+### A tuple and a relation bind several variables together { #tuple-and-relation-inputs }
+
+A **tuple input** passes several values in one argument. Its binding
+is a vector of variables, such as `[?dept ?minimum]`, and its argument
+is a vector or a list. Each variable takes the item in its own
+position. A `_` in the binding skips a position, items past the last
+position are ignored, and an argument with too few items is an error.
+Like a scalar, a tuple binds each variable once.
+
+A **relation input** is a collection of such tuples. Its binding
+wraps the tuple in a second vector, `[[?dept ?minimum]]`, and the
+variables take the items of each tuple in turn. Two collection inputs
+would pair every department with every threshold. A relation keeps
+each department with its own threshold.
+
+```clojure
+(def paid-in-pair
+  '[:find ?name
+    :in $ [?dept ?minimum]
+    :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
+
+(d/q paid-in-pair db [:engineering 100000]) ;; => #{["Maya"]}
+
+(def paid-in-any
+  '[:find ?name
+    :in $ [[?dept ?minimum]]
+    :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
+
+(d/q paid-in-any db [[:engineering 100000] [:sales 90000]]) ;; => #{["Maya"] ["Nora"]}
+(d/q paid-in-any db {:engineering 90000 :sales 110000})     ;; => #{["Maya"] ["Bob"]}
+```
+
+The last call passes a map. Its entries are the tuples, so each key
+is a department and each value is that department's threshold. The
+rules for a collection input hold for a relation as well: no tuples
+give no rows, and a repeated tuple counts once.
+
+### The arguments must match `:in` exactly { #arguments }
+
+* The number of arguments equals the number of bindings. One too few
+  or one too many is an error.
+* A variable is named in `:in` once, across all the bindings.
+* No argument is `nil`, and none holds a `nil`.
 * Each argument is a plain immutable value: a finite number, a string,
   a keyword, a boolean, a symbol or a UUID, or a ClojureScript vector,
-  list, set or map of those. `NaN`, an infinity, a JavaScript array
-  and a JavaScript object are rejected.
+  list, set or map of those. `NaN`, an infinity, a JavaScript array,
+  a JavaScript object and a lazy sequence are rejected.
 * A query without `:in` takes no arguments after the database.
 
 The call below leaves out the second argument.
@@ -201,7 +317,7 @@ The call below leaves out the second argument.
 (try
   (d/q paid-in db :sales)
   (catch :default error (ex-message error)))
-;; => "Expected :find, :where and matching scalar :in arguments"
+;; => "Expected :find, :where and one argument for each :in binding"
 ```
 
 `d/materialise` takes inputs in the same way and fixes them for the
@@ -409,6 +525,120 @@ There is no form that negates several clauses as a group.
 A [view maintains a negation](differential.md#negation) as it does
 any other clause.
 
+## `(or …)` keeps a match that satisfies any branch { #or }
+
+The clauses of `:where` are joined by “and”: a match must satisfy
+every one. A **disjunction** joins clauses by “or”. It is a list
+holding the symbol `or` and one or more **branches**, and it keeps a
+match that satisfies at least one of them. A branch is a single
+clause, or a list holding the symbol `and` and several clauses that
+must all hold.
+
+The first query below returns everyone who works in Sales or reports
+to Maya, who is entity 101. In the second, one branch is a group: it
+asks for the people in Engineering who also earn more than 100,000.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or [?e :dept :sales] [?e :manager 101])]
+     db)
+;; => #{["Bob"] ["Nora"]}
+
+(d/q '[:find ?name
+       :where [?e :name ?name] [?e :salary ?pay]
+       (or [?e :dept :sales]
+           (and [?e :dept :engineering] [(> ?pay 100000)]))]
+     db)
+;; => #{["Maya"] ["Nora"]}
+```
+
+**A match that satisfies two branches is kept once.** The result is a
+set, and an aggregate counts the matches, not the branches that
+accepted them. Bob is in Engineering and reports to Maya, so he
+satisfies both branches below, and the count is still two.
+
+```clojure
+(d/q '[:find (count ?e) :where (or [?e :dept :engineering] [?e :manager 101])] db)
+;; => #{[2]}
+```
+
+**A branch can be any clause.** That includes a pattern, a predicate,
+an arithmetic expression, a text predicate, a negation, a view clause
+and another `or`. Inside a group the
+[order of the clauses](#clause-order) matters as it does in `:where`:
+a predicate can use what the query bound before the `or` and what its
+own group bound before it. A group written outside an `or` is
+rejected, because `:where` is already one.
+
+**Every branch must bind the same variables.** A branch may use any
+variable that is bound before the `or`, and it need not use them all.
+A variable that the `or` is the first to bind is different: the
+clauses after the `or` rely on it, so every branch has to bind it.
+In the first query below both branches bind `?a` and `?b`, and it
+returns each pair that is joined by `:manager` in either direction.
+The second fails, because only one branch binds `?boss`.
+
+```clojure
+(d/q '[:find ?a ?b :where (or [?a :manager ?b] [?b :manager ?a])] db)
+;; => #{[102 101] [101 102] [103 102] [102 103]}
+
+(try
+  (d/q '[:find ?name
+         :where [?e :name ?name]
+         (or [?e :dept :sales] [?e :manager ?boss])]
+       db)
+  (catch :default error (ex-message error)))
+;; => "Every branch of or must bind the same variables"
+```
+
+### `or-join` gives each branch variables of its own { #or-join }
+
+A branch often needs a variable that the rest of the query has no use
+for. “In Sales, or managed by someone in Engineering” needs the
+manager in its second branch alone, and `or` rejects that, since the
+first branch does not bind it.
+
+`or-join` lifts the rule. It is a list holding the symbol `or-join`,
+a vector of variables and the branches. The vector names the variables
+that the branches share with the rest of the query. Every other
+variable in a branch is **local** to that branch: it is unrelated to
+a variable of the same name outside the `or-join` or in another
+branch, and it is gone when the branch ends.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [?e]
+                [?e :dept :sales]
+                (and [?e :manager ?boss] [?boss :dept :engineering]))]
+     db)
+;; => #{["Bob"] ["Nora"]}
+```
+
+Bob's manager is Maya, who is in Engineering. Nora is in Sales, and
+her manager is in Engineering as well, so she satisfies both branches
+and is returned once.
+
+The listed variables follow the rule of `or`. One that is not yet
+bound must be bound by every branch. One that is already bound may be
+left out of a branch. The vector lists each variable once and is not
+empty.
+
+A local variable never multiplies a match. However many values it
+takes, the match is kept once, as with any two ways of satisfying an
+`or`. This makes an `or-join` with one branch a way to ask whether
+anything fits without keeping what was found. The query below counts
+the people who have somebody reporting to them.
+
+```clojure
+(d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
+;; => #{[2]}
+```
+
+A [view maintains a disjunction](differential.md#or) as it does any
+other clause.
+
 ## A view clause matches the rows of a view { #view-clauses }
 
 A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
@@ -472,6 +702,8 @@ Each kind of clause has its own requirement.
 | Predicate | Every variable among its operands | Nothing |
 | Arithmetic expression | Every variable among its operands. Its result must not be bound. | Its result |
 | Negation | Every variable in its pattern | Nothing |
+| `or` | What each branch needs, by the rules of its own clauses | The variables its branches bind, which are the same in every branch |
+| `or-join` | What each branch needs among the listed variables | Each listed variable that is not yet bound |
 
 `:find` and `:with` may name only variables that are bound by the end
 of `:where`.
@@ -529,8 +761,10 @@ In `:where`:
 * **Patterns of other lengths.** A pattern has three positions. The
   two-position form `[?e :name]` and a pattern that begins with a
   database, `[$ ?e :name ?n]`, are rejected.
-* **Disjunction.** There is no `or` and no `or-join`. A match must
-  satisfy every clause.
+* **Required variables in `or-join`.** The form
+  `(or-join [[?x] ?y] …)`, which insists that `?x` is bound before
+  the clause, is rejected. So is a group `(and …)` that is not a
+  branch of an `or`.
 * **Negation of several clauses.** `(not …)` holds one pattern or one
   view clause. There is no `not-join` and no `not` around a group of
   clauses.
@@ -546,9 +780,10 @@ In `:where`:
 In `:in`:
 
 * **More than one database.** `:in` names one database, `$`.
-* **Collection, tuple and relation inputs.** Each input binds one
-  variable to one value. The binding forms `[?x ...]`, `[?x ?y]` and
-  `[[?x ?y]]` are rejected, and so is the rules input `%`.
+* **Nested bindings.** A binding has one of the
+  [four shapes](#inputs). A binding inside a binding, such as
+  `[[?x ?y] ...]` or `[?x [?y ...]]`, is rejected. So are a lone `_`,
+  which would ignore its argument, and the rules input `%`.
 
 In `:find`:
 

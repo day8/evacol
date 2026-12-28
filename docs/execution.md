@@ -37,6 +37,16 @@ keeps the steps in the order of the clauses. A
 [materialised view](views.md) compiles its query once, with the same
 compiler, and keeps [the same steps](differential.md#steps).
 
+Two things add to that. An [`or`](queries.md#or) is one step, and it
+holds a list of steps for each of its branches, compiled in the same
+way from what is bound where the `or` stands. A
+[collection or relation input](queries.md#collection-inputs) is a step
+that joins the rows of the input. It stands just before the first
+clause that names one of its variables, so that the clause finds them
+bound. The exception is a pattern that can find its value by entity ID
+without the input: the input step follows that pattern and tests the
+value it found.
+
 `d/q` remembers the steps of each query vector it has compiled, one
 set of steps for each vector. It reuses them when the next call passes
 the same vector object with inputs equal to the last ones, and a
@@ -49,13 +59,17 @@ reusing them never changes a result.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
-[`:in` inputs](queries.md#inputs) if the query has any. A pattern step
-extends each binding with every row that matches it, and drops a
-binding that matches none. A negated pattern keeps a binding only when
-no row matches. A predicate keeps a binding when its test holds, and
-an arithmetic expression adds one variable to each binding. After the
-last step, `:find` turns the bindings into rows, and the result set
-holds each distinct row once.
+scalar and tuple [`:in` inputs](queries.md#inputs) if the query has
+any. A pattern step extends each binding with every row that matches
+it, and drops a binding that matches none. A negated pattern keeps a
+binding only when no row matches. A predicate keeps a binding when its
+test holds, and an arithmetic expression adds one variable to each
+binding. An input step extends each binding with every row of its
+collection, or, when its variables are already bound, keeps the
+bindings whose values are among those rows. An `or` step gives the
+same bindings to every branch and passes on what each branch produces.
+After the last step, `:find` turns the bindings into rows, and the
+result set holds each distinct row once.
 
 The order of the clauses matters in three ways. It fixes what is known
 when each step runs, which decides that step's access path. It fixes
@@ -127,7 +141,11 @@ and so has a reverse index as well. With its first column known the
 clause is `:entity`, and with its second it is `:reverse`.
 
 A predicate or an arithmetic expression reads no table and has no
-access path. A negated pattern gets one by the same rules.
+access path. A negated pattern gets one by the same rules. So does a
+pattern inside a branch of an `or`, from what is known where the `or`
+stands and what its branch has bound so far. An input step reads no
+table either. Its access is `:given`: its rows came with the query,
+and it looks them up by the variables that are already bound.
 
 [`d/explain`](differential.md#explain) reports the access path of each
 step of a view, under `:access`. A fresh query compiles to the same
@@ -155,6 +173,15 @@ shows its `:kind` instead.
 
 (access-paths staff '[:find ?e :where [?e :manager 101]])
 ;; => [:reverse]
+
+(access-paths staff '[:find ?e :in $ [?dept ...] :where [?e :dept ?dept]]
+              [:sales :legal])
+;; => [:given :arranged]
+
+(access-paths staff '[:find ?name :in $ [?dept ...]
+                      :where [?e :manager 101] [?e :dept ?dept] [?e :name ?name]]
+              [:sales :legal])
+;; => [:reverse :entity :given :entity]
 ```
 
 In `engineers` the department pattern comes first and has a constant
@@ -162,8 +189,12 @@ value, so it is `:literal`. When the salary and name patterns run,
 `?e` is bound, so both are `:entity`. In the third query the
 department pattern comes after `?e` is bound, so both of its positions
 are known. In the fourth, the department arrives as an input and
-`:dept` has no reverse index, so the step uses an arrangement. In the last,
+`:dept` has no reverse index, so the step uses an arrangement. In the fifth,
 `:manager` is a reference, and every reference has a reverse index.
+In the sixth, the collection of departments is a step of its own
+before the pattern that names `?dept`. In the last, `?e` is bound when
+the department pattern runs, so the pattern reads the department by
+entity ID and the input step follows it as a test.
 
 A view uses a step's access path when it is built, and afterwards only
 for the changed bindings that reach that step. Changes to the step's
@@ -188,10 +219,13 @@ query.
 * **A fresh query** builds the arrangement while it runs and discards
   it when `d/q` returns. Building it reads every row of the source,
   however few of them the query goes on to use. On an attribute,
-  `d/q` builds one only when several bindings reach the step. For a
-  single binding, one scan of the V column for that value does the
-  job. A fresh query does not use an arrangement that the database
-  keeps for a view.
+  `d/q` rarely builds one. For a single binding, one scan of the V
+  column for that value does the job. For several, it groups the
+  bindings by the value each asks for and reads the column once,
+  handing each row to the bindings that want its value. It builds the
+  arrangement only when more bindings arrive than the attribute has
+  rows, or when the pattern is negated. A fresh query does not use an
+  arrangement that the database keeps for a view.
 * **A materialised view** has its arrangements built by
   `d/materialise` and stored in the database value. Each transaction
   that changes the source applies the same
@@ -262,6 +296,16 @@ clauses that remain and on `:find`.
 | `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](#late-materialisation). |
 | `:find` holds only aggregates of one value. The membership tests, if any, are followed by the one pattern that binds that value from a numeric column. | A [column aggregate](#column-aggregates). |
 | Anything else. | ID intersection over the leading membership tests. Each surviving ID starts one binding, and the remaining steps run step by step. With no leading membership test, the whole query runs step by step. |
+
+A query that begins with a
+[collection input](queries.md#collection-inputs) can use these
+strategies as well. When the collection has at most 64 elements and
+the clauses that follow it start with a membership test, `d/q` runs
+those clauses once for each element, with the element as a constant,
+and unites the answers. It does so when `:find` has no aggregate, or
+when the collection's variable is one of its grouping terms, so that
+no two elements share a group. In every other case the query runs
+step by step from the rows of the collection.
 
 The strategy never changes the result. It changes which columns are
 read, how much of each and in what order. Late materialisation reads
@@ -745,8 +789,8 @@ engineers and looks each of them up in the reverse index on
 `:manager`.
 
 A join through a value that has no reverse index, as in the
-`colleagues` query, costs each fresh query a scan of the column or an
-[arrangement](#arrangements) of all of it. A
+`colleagues` query, costs each fresh query a pass over the whole
+column, as [the section on arrangements](#arrangements) describes. A
 [reverse index](indexes.md#when-to-add) on the joined attribute avoids
 that, and so does a [view](views.md#when-a-view-pays-off).
 

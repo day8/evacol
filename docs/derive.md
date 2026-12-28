@@ -24,8 +24,8 @@ which `name` is both a view and an attribute.
   takes the same options as the entry for a stored attribute.
 * `query` has exactly two `:find` terms. The first column of every row
   is an entity ID and the second is that entity's value.
-* `inputs` are the query's [scalar inputs](queries.md#inputs), fixed
-  when the attribute is defined.
+* `inputs` are the query's [inputs](queries.md#inputs), fixed when
+  the attribute is defined.
 
 For example, the query below divides each annual salary by twelve, and
 `d/derive` stores the result as `:monthly`.
@@ -187,9 +187,9 @@ entity's value is a set.
 (d/pull moved [:colleague] 101) ;; => {:db/id 101 :colleague #{102 103}}
 ```
 
-## Scalar inputs are fixed at definition { #inputs }
+## Inputs are fixed at definition { #inputs }
 
-A derived attribute's query can take scalar inputs, which follow the
+A derived attribute's query can take inputs, which follow the
 query in the call and are
 [fixed at definition](views.md#a-views-inputs-are-fixed), as for any
 view. For example, the divisor `4` below defines a quarterly figure

@@ -79,7 +79,7 @@
 
 (defn query
   "Layer-one handler for rf/reg-sub. Path selects a database in app-db.
-   Arguments following the subscription ID supply the query's scalar inputs.
+   Arguments following the subscription ID supply the query's inputs.
    Outside a managed reaction, use a fresh query."
   [path query-form]
   (when-not (and (vector? path) (vector? query-form))

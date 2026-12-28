@@ -216,8 +216,9 @@
    collection or relation input. An input joins just before the first
    clause that names one of its variables, so that the clause finds them
    bound. The exception is a pattern that can already look its value up by
-   entity: the input follows it, and tests the value instead of supplying it."
-  [env given relations where]
+   entity: the input follows it, and tests the value instead of supplying it.
+   An input that no clause names joins last."
+  [env given relations where shown]
   (let [bound-of (fn [acc] (or (:next-bound (peek (:steps acc))) given))
         add (fn [acc form step] (-> acc (update :steps conj step) (update :forms conj form)))
         join (fn [acc input] (add acc (:terms input) (input-step (bound-of acc) input)))
@@ -238,7 +239,9 @@
                      acc (add acc clause (compile-clause env (bound-of acc) clause))]
                  (if looked-up? (join acc late) acc)))
              {:steps [] :forms [] :pending relations} where)]
-    (reduce join acc (:pending acc))))
+    ;; An input that no clause names multiplies the rows only if :find or
+    ;; :with shows its variables. Unseen, its elements change nothing.
+    (reduce join acc (filter #(some shown (:terms %)) (:pending acc)))))
 
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
@@ -302,7 +305,7 @@
               (fail "An :in variable is bound twice" query))
           given (set (keys seed))
           {:keys [steps forms]} (compile-where {:db db :params given :ids (volatile! 0)}
-                                               given relations where)
+                                               given relations where (live-variables [find with]))
           {:keys [source access terms negative?]} (first steps)
           [e v] terms
           plan (cond-> {:query query :seed seed :width (count find)
@@ -311,7 +314,8 @@
                         :projection (project/compile-find find (or with []) (:next-bound (peek steps)))}
                  ;; No element, so no match can ever start.
                  (some #(empty? (:rows %)) relations) (assoc :void? true))]
-      (if (and (= 1 (count steps)) (= access :scan) (not negative?)
+      ;; A plan with no element has no rows, whatever its one clause finds.
+      (if (and (not (:void? plan)) (= 1 (count steps)) (= access :scan) (not negative?)
                (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
                (histogram/fits? find e v))
         (assoc plan :histogram source)
@@ -744,7 +748,8 @@
     (when (and (= :input kind) (empty? cols) (seq tail) (<= 1 (count rows) 64)
                (or (nil? (:basis projection)) (every? (set (:keys projection)) terms))
                (membership-prefix db tail (seeded (first rows))))
-      (into #{} (mapcat #(scan-batch db (assoc plan :seed (seeded %) :steps tail))) rows))))
+      ;; Each answer is a fresh set, so the first can take the others.
+      (reduce into (map #(scan-batch db (assoc plan :seed (seeded %) :steps tail)) rows)))))
 
 (defn- scan-all [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
