@@ -193,7 +193,7 @@ a row that left. A view whose result kept its identity is absent.
 ;; => {}
 ```
 
-[A rules engine in under 30 lines](rules.md) is built on this report:
+[A rules engine in 30 lines](rules.md) is built on this report:
 a row that entered a view is a rule's cue to act.
 
 </details>

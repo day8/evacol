@@ -1,4 +1,4 @@
-# A rules engine in under 30 lines: a view for each rule and a loop that settles
+# A rules engine in 30 lines: a view for each rule and a loop that settles
 
 A **rule** pairs a condition with an action: *when an item's stock
 falls below its minimum, order more*. A **rules engine** watches the
@@ -12,7 +12,8 @@ it must know which rules have new matches, and it should not test
 every condition against every fact to find out. A
 [materialised view](views.md) already does that work. Its query is the
 condition, and after each transaction the database reports the rows
-that entered the view, which are the new matches. An engine built on
+that entered the view, which are the new matches, and the rows that
+left it, which are the matches that have gone. An engine built on
 EvaCol therefore needs only the loop around the views.
 
 The code below is that engine, complete. It is an example of what
@@ -28,12 +29,13 @@ views make possible and is not part of the library.
           db rules))
 
 (defn- actions
-  "The operations that the rules ask for, given the rows each view gained."
+  "What the rules ask for, given the rows each view gained and lost."
   [db rules changed]
-  (vec (for [{:keys [name then]} rules
-             [row weight] (get changed name)
-             :when (pos? weight)
-             op (then db row)]
+  (vec (for [{:keys [name then undo]} rules
+             [row weight] (sort-by val (get changed name))
+             :let [act (if (pos? weight) then undo)]
+             :when act
+             op (act db row)]
          op)))
 
 (defn fire
@@ -52,7 +54,7 @@ views make possible and is not part of the library.
 
 ## A rule is a query and a function { #rules }
 
-A rule is a map with three entries.
+A rule is a map with up to four entries.
 
 * **`:name`** is a keyword. It becomes the name of the rule's view.
 * **`:query`** is the condition, written as a
@@ -61,6 +63,8 @@ A rule is a map with three entries.
 * **`:then`** is the action. It is a function of the database and one
   match, and it returns [transaction operations](values.md#transactions).
   It changes nothing itself.
+* **`:undo`** is the action for a match that has gone. It is optional,
+  and [`:undo` acts when a row leaves](#undo) describes it.
 
 The two rules below manage the stock of a small warehouse. `reorder`
 says that an item whose stock is below its minimum, and which no order
@@ -171,9 +175,10 @@ No view gained a row, so no rule has anything to do. The database has
 1. **Apply the transaction** with `d/with`, and keep the new database
    and the report.
 2. **Collect the actions.** `actions` goes through the rules in order.
-   For each rule it takes the rows that entered the rule's view, calls
-   `:then` with the new database and each row, and gathers the
-   operations returned. It passes over a row that left.
+   For each rule it takes the rows that the rule's view gained or
+   lost. It calls `:then` with the new database and each row that
+   entered, and `:undo` with each row that left, and gathers the
+   operations returned. A rule that lacks the function is passed over.
 3. **Decide.** With no operations, the database has settled and `fire`
    returns it. Otherwise the operations become the transaction of the
    next round.
@@ -258,6 +263,58 @@ Two consequences follow from acting on rows that enter.
   install the rules on an empty database and load the facts with
   `fire`.
 
+## `:undo` acts when a row leaves { #undo }
+
+A match goes when a fact it rested on is retracted or changed. The
+report lists the row with `-1`, and `actions` calls the rule's `:undo`
+with it. `:undo` is a function of the database and the row, as
+`:then` is, and it returns the operations that should follow.
+
+Neither rule so far has one, so nothing follows when their matches go.
+Suppose the order for nuts, whose approval was granted, is cut from
+100 units to 60. It leaves `:approve`, and its approval stays.
+
+```clojure
+(def approval
+  '[:find ?state :in $ ?order :where [?order :approval ?state]])
+
+(d/q approval (fire granted rules [{:db/id nut-order :qty 60}]) nut-order)
+;; => #{[:granted]}
+```
+
+An approval of 100 units should not carry over to a different order.
+The rule below is `approve` with an `:undo` that removes the mark from
+an order that no longer needs one. A rule is a map, so `assoc` makes
+the variant, and it reads the view that `approve` already has.
+
+```clojure
+(def approve-while-large
+  (assoc approve :undo (fn [_ [order]] [[:db/retract order :approval]])))
+
+(d/q approval
+     (fire granted [reorder approve-while-large] [{:db/id nut-order :qty 60}])
+     nut-order)
+;; => #{}
+```
+
+A fact that changes can take one row out of a view and put another in
+within the same round. After the sale and before any order was placed,
+raising the minimum for nuts from 50 to 60 replaces one row of
+`:reorder` with another.
+
+```clojure
+(:view-changes (d/with (:db-after round-1) [{:db/id 102 :minimum 60}]))
+;; => {:reorder {[102 50] -1 [102 60] 1}}
+```
+
+For each rule, `actions` takes the rows that left before the rows that
+entered. The operations of `:undo` therefore come first in the round's
+transaction, and those of `:then`
+[have the last word](values.md#order-and-atomicity).
+
+`:undo` states what to take back. The engine does not work it out,
+because it keeps no record of which facts an action added.
+
 ## Rules that keep adding facts are stopped { #not-settling }
 
 Nothing guarantees that a set of rules settles. The rule below reads
@@ -294,11 +351,12 @@ holds the stock it was installed with.
 The engine above is a demonstration. A rules engine that an
 application could depend on does more.
 
-* **Rows that leave a view.** `actions` passes over them, so a rule
-  cannot say what should happen when its condition stops being true,
-  and a fact that a rule added stays after the reason for it has gone.
-  For a fact that should hold exactly while a condition holds, a rule
-  is the wrong tool. A [derived attribute](derive.md) is that, and the
+* **Withdrawing what a rule added.** A fact that an action added
+  outlives its match unless `:undo` removes it. Clara removes it
+  without being told, which it calls
+  [truth maintenance](https://www.clara-rules.org/docs/truthmaint/).
+  For a fact that should hold exactly while a condition holds, EvaCol
+  needs no rule. A [derived attribute](derive.md) is that, and the
   database adds and withdraws its facts without a loop.
 * **Priority.** Every rule with a new row acts in the same round. No
   rule can go first, or prevent another from acting.
