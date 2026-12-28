@@ -155,3 +155,153 @@
     ;; Existing entities can still be edited.
     (is (= "renamed" (:name (d/pull (d/db-with full [[:db/add 4294967295 :name "renamed"]])
                                     [:name] 4294967295))))))
+
+;; == temporary IDs
+
+(deftest a-negative-id-is-a-temporary-id
+  (let [db (staff)
+        report (d/with db [{:db/id -1 :name "Nora"}
+                           [:db/add -2 :name "Omar"]
+                           [:db/add -1 :score 7]
+                           {:db/id -2 :skill [:sql]}])
+        after (:db-after report)]
+    (is (= {-1 103 -2 104} (:tempids report)))
+    (is (= {:db/id 103 :name "Nora" :score 7} (d/pull after '[*] 103)))
+    (is (= {:db/id 104 :name "Omar" :skill #{:sql}} (d/pull after '[*] 104)))
+    ;; A temporary ID means something only inside its transaction.
+    (is (= {-1 105} (:tempids (d/with after [{:db/id -1 :name "Pia"}]))))
+    ;; Any negative integer will do, and the order of first appearance
+    ;; decides the IDs.
+    (is (= {-900 103 -5 104 -1 105}
+           (:tempids (d/with db [{:db/id -900 :name "a"} {:db/id -5 :name "b"}
+                                 {:db/id -1 :name "c"} {:db/id -900 :score 1}]))))
+    ;; A map with no ID takes its turn among them and is not reported.
+    (let [report (d/with db [{:db/id -1 :name "a"} {:name "b"} {:db/id -2 :name "c"}])]
+      (is (= {-1 103 -2 105} (:tempids report)))
+      (is (= "b" (:name (d/pull (:db-after report) [:name] 104)))))
+    ;; A new ID never lands on one that the same transaction names.
+    (is (= {-1 106}
+           (:tempids (d/with db [{:db/id -1 :name "Nora"} {:db/id 103 :name "Taken"}
+                                 [:db/add 102 :manager 104] {:db/id 101 :members [105]}]))))
+    (is (= {} (:tempids (d/with db [{:name "Nora"}]))))
+    (is (= {} (:tempids (d/with db [{:db/id 500 :name "x"}]))))
+    (is (= {} (:tempids (d/with db []))))
+    ;; A failed transaction allocates nothing.
+    (is (= "Unknown attribute"
+           (message #(d/with db [{:db/id -1 :name "Nora"} {:db/id -2 :nickname "x"}]))))
+    (is (= {-1 103} (:tempids (d/with db [{:db/id -1 :name "Nora"}]))))))
+
+(deftest a-temporary-id-is-resolved-in-a-reference
+  (let [db (staff)
+        report (d/with db [{:db/id -1 :name "Nora" :manager -2}
+                           {:db/id -2 :name "Omar" :manager 101 :members [-1 102 -3]}
+                           [:db/add 102 :manager -1]
+                           [:db/add -3 :name "Pia"]
+                           [:db/add -3 :members -1]])
+        after (:db-after report)]
+    (is (= {-1 103 -2 104 -3 105} (:tempids report)))
+    (is (= {:db/id 103 :name "Nora" :manager 104} (d/pull after '[*] 103)))
+    (is (= {:db/id 104 :name "Omar" :manager 101 :members #{103 102 105}}
+           (d/pull after '[*] 104)))
+    (is (= 103 (:manager (d/pull after [:manager] 102))))
+    (is (= {:db/id 105 :name "Pia" :members #{103}} (d/pull after '[*] 105)))
+    (is (= #{[102 103] [103 104] [104 101]} (set (d/datoms after :manager))))
+    ;; A reference counts as an appearance, so -3 comes before -2 here.
+    (is (= {-1 103 -3 104 -2 105}
+           (:tempids (d/with db [{:db/id -1 :name "a" :manager -3}
+                                 {:db/id -2 :name "b"}
+                                 {:db/id -3 :name "c"}]))))
+    ;; An entity can refer to itself.
+    (is (= {:db/id 103 :name "Solo" :manager 103}
+           (d/pull (d/db-with db [{:db/id -1 :name "Solo" :manager -1}]) '[*] 103)))
+    ;; Only a reference holds an ID. Elsewhere a negative number is a number.
+    (let [report (d/with db [{:db/id -1 :name "Nora" :score -1}])]
+      (is (= {-1 103} (:tempids report)))
+      (is (= -1 (:score (d/pull (:db-after report) [:score] 103)))))))
+
+(deftest temporary-ids-load-into-an-empty-database
+  (let [tx [{:db/id -1 :name "Nora" :manager -2 :skill [:sql]}
+            {:name "Anon" :members [-1 -2]}
+            {:db/id -2 :name "Omar" :members [-1]}
+            [:db/add -3 :name "Pia"]
+            [:db/add -3 :manager -1]
+            {:db/id 50 :name "Fifty" :manager -3}]
+        empty (d/empty-db schema)
+        loaded (d/db-with empty tx)
+        report (d/with empty tx)]
+    (is (= {-1 51 -2 52 -3 54} (:tempids report)))
+    (is (= (facts loaded) (facts (:db-after report))))
+    (is (= (d/snapshot loaded) (d/snapshot (:db-after report))))
+    (is (= {:db/id 53 :name "Anon" :members #{51 52}} (d/pull loaded '[*] 53)))
+    (is (= {:db/id 50 :name "Fifty" :manager 54} (d/pull loaded '[*] 50)))
+    (is (= 55 (next-id loaded)))))
+
+(deftest a-temporary-id-needs-a-fact
+  (let [db (staff)
+        needs "A new entity needs at least one fact"]
+    (doseq [tx [[{:db/id -1}]
+                [{:db/id -1 :skill []}]
+                ;; Named only by a reference.
+                [{:db/id 101 :manager -1}]
+                [[:db/add 101 :manager -1]]
+                [{:db/id -1 :name "Nora" :members [-2]}]
+                ;; The only fact is taken away later in the transaction.
+                [{:db/id -1 :manager 101} [:db/retractEntity 101]]]]
+      (is (= needs (message #(d/with db tx))) (pr-str tx)))
+    (doseq [tx [[{:db/id -1}] [{:name "ok"} {:db/id -1 :skill []}]
+                [{:db/id 1 :manager -1}] [[:db/add 1 :members -7]]]]
+      (is (= needs (message #(d/db-with (d/empty-db schema) tx))) (pr-str tx)))
+    (is (= {:tempid -1} (data #(d/with db [[:db/add 101 :manager -1]]))))
+    ;; A map that gets its fact from another operation is complete.
+    (is (= {-1 103} (:tempids (d/with db [{:db/id -1} [:db/add -1 :name "Late"]]))))))
+
+(deftest a-temporary-id-cannot-be-retracted
+  (let [db (staff)
+        no "A temporary ID cannot be retracted"]
+    (doseq [tx [[[:db/retract -1 :name "Maya"]]
+                [[:db/retract -1 :name]]
+                [[:db/retractEntity -1]]
+                [[:db/retract 102 :manager -1]]
+                [{:db/id -1 :name "Nora"} [:db/retractEntity -1]]]]
+      (is (= no (message #(d/with db tx))) (pr-str tx)))))
+
+(deftest other-ids-are-still-rejected
+  (let [db (staff)
+        bad "Entity IDs must be positive uint32 integers"]
+    (doseq [id [0 -0 -1.5 1.5 "tmp" :tmp 4294967296 js/NaN js/Infinity
+                (- js/Infinity) -9007199254740993]]
+      (is (= bad (message #(d/with db [{:db/id id :name "x"}]))) (pr-str id))
+      (is (= bad (message #(d/with db [[:db/add id :name "x"]]))) (pr-str id))
+      (is (= bad (message #(d/db-with (d/empty-db schema) [{:db/id id :name "x"}]))) (pr-str id)))
+    ;; Only a map may leave the ID out.
+    (is (= bad (message #(d/with db [[:db/add nil :name "x"]]))))
+    (is (= bad (message #(d/db-with (d/empty-db schema) [[:db/add nil :name "x"]]))))
+    ;; Only a negative integer is a temporary ID in a reference.
+    (is (= "Value does not match the attribute type"
+           (message #(d/with db [[:db/add 101 :manager -1.5]]))))
+    (is (= "Value does not match the attribute type"
+           (message #(d/with db [[:db/add 101 :manager "tmp"]]))))))
+
+(deftest a-saved-fact-names-real-ids
+  ;; A snapshot is read as a transaction of additions. A negative number
+  ;; in it is an error, not a new entity.
+  (let [checkpoint (d/snapshot (staff))]
+    (is (= "Entity IDs must be positive uint32 integers"
+           (message #(d/restore (update-in checkpoint [:facts :name] conj [-1 "x"])))))
+    (is (= "Value does not match the attribute type"
+           (message #(d/restore (update-in checkpoint [:facts :manager] conj [101 -1])))))
+    (is (= "Value does not match the attribute type"
+           (message #(d/restore (update-in checkpoint [:facts :members] conj [101 -1])))))))
+
+(deftest views-see-new-entities
+  (let [db (-> (staff)
+               (d/materialise :managed '[:find ?n ?m :where [?e :name ?n] [?e :manager ?b] [?b :name ?m]])
+               (d/closure :above :manager))
+        report (d/with db [{:db/id -1 :name "Nora" :manager -2}
+                           {:db/id -2 :name "Omar" :manager 102}])
+        after (:db-after report)]
+    (is (= #{["Bob" "Maya"] ["Nora" "Omar"] ["Omar" "Bob"]} (d/view after :managed)))
+    (is (= {["Nora" "Omar"] 1 ["Omar" "Bob"] 1} (get-in report [:view-changes :managed])))
+    (is (= #{104 102 101} (:above (d/pull after [:above] 103))))
+    (is (= (d/view after :managed)
+           (d/q '[:find ?n ?m :where [?e :name ?n] [?e :manager ?b] [?b :name ?m]] after)))))

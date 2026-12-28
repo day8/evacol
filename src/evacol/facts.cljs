@@ -25,7 +25,7 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
-(defn- check-value [spec a v]
+(defn check-value [spec a v]
   (when-not ((valid (:type spec)) v)
     (throw (ex-info "Value does not match the attribute type"
                     {:attribute a :type (:type spec) :value v}))))
@@ -56,14 +56,19 @@
 
 ;; The new entities of one transaction. top is the highest ID that an added
 ;; fact has named, as its entity or as a reference, and starts at the mark
-;; of the parent. named holds the key of each new entity in order of
-;; appearance, with whether a fact has been added for it. A map with no ID
-;; gets a key that no caller can write, a negative half.
-(deftype Alloc [^:mutable top ^:mutable named ^:mutable autos])
+;; of the parent. named holds the key of each new entity in order of first
+;; appearance, as an entity or in a reference, with whether a fact has been
+;; added for it. A temporary ID is its own key. A map with no ID gets a key
+;; that no caller can write, a negative half. refs? says that a reference
+;; still holds a temporary ID.
+(deftype Alloc [^:mutable top ^:mutable named ^:mutable autos ^:mutable refs?])
+
+(defn- temp? [x]
+  (and (js/Number.isSafeInteger x) (neg? x)))
 
 (defn- new! [^Alloc alloc k]
   (let [named (or (.-named alloc) (set! (.-named alloc) (js/Map.)))]
-    (.set named k false)
+    (when-not (.has named k) (.set named k false))
     k))
 
 (defn- entity
@@ -72,39 +77,60 @@
   [^Alloc alloc e map?]
   (cond
     (id? e) e
+    (temp? e) (new! alloc e)
     (and map? (nil? e)) (let [n (.-autos alloc)]
                           (set! (.-autos alloc) (inc n))
                           (new! alloc (- -0.5 n)))
     :else (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
+(defn- existing
+  "An ID that a retraction may name. A new entity has nothing to retract."
+  [e]
+  (when (temp? e)
+    (throw (ex-info "A temporary ID cannot be retracted" {:id e})))
+  (check-id e)
+  e)
+
 (defn- note!
   "Check the value of one added fact and record what the fact means for
-   allocation."
+   allocation. A temporary ID is a value only of a reference."
   [^Alloc alloc spec a e v]
-  (check-value spec a v)
-  (if (neg? e)
-    (.set (.-named alloc) e true)
-    (when (> e (.-top alloc)) (set! (.-top alloc) e)))
-  (when (and (= :ref (:type spec)) (> v (.-top alloc))) (set! (.-top alloc) v)))
+  (let [ok? (valid (:type spec))
+        ref? (identical? ok? id?)]
+    (when-not (ok? v)
+      (if (and ref? (temp? v))
+        (do (set! (.-refs? alloc) true) (new! alloc v))
+        (throw (ex-info "Value does not match the attribute type"
+                        {:attribute a :type (:type spec) :value v}))))
+    (if (neg? e)
+      (.set (.-named alloc) e true)
+      (when (> e (.-top alloc)) (set! (.-top alloc) e)))
+    (when (and ref? (> v (.-top alloc))) (set! (.-top alloc) v))))
 
-(defn- lacking [row]
-  (ex-info "A new entity needs at least one fact" (if row {:entity row} {})))
+(defn- lacking [k row]
+  (ex-info "A new entity needs at least one fact"
+           (cond row {:entity row} (js/Number.isInteger k) {:tempid k} :else {})))
 
 (defn- settle
-  "Give each new entity the next free ID, in order of appearance. Return
-   a map from its key to that ID, or nil when there is none."
+  "Give each new entity the next free ID, in order of first appearance.
+   Return a map from its key to that ID, or nil when there is none."
   [^Alloc alloc]
   (when-some [named (.-named alloc)]
     (let [real (js/Map.)]
       (.forEach named
                 (fn [fact? k]
-                  (when-not fact? (throw (lacking nil)))
+                  (when-not fact? (throw (lacking k nil)))
                   (let [id (inc (.-top alloc))]
                     (when (> id 4294967295)
                       (throw (ex-info "No entity IDs are left" {:max-id (.-top alloc)})))
                     (set! (.-top alloc) id)
                     (.set real k id))))
       real)))
+
+(defn- real-id
+  "The ID behind a reference."
+  [real v]
+  (if (neg? v) (.get real v) v))
 
 (defn- values-at [db pending a e]
   (or (get-in pending [:cells e a])
@@ -119,6 +145,8 @@
                           (if (:many? spec) (conj (values-at db pending a e) v) #{v}))
           (= :ref (:type spec)) (update-in [:inbound v] (fnil conj #{}) [e a])))
       (do
+        (when (and (temp? v) (= :ref (:type spec)))
+          (throw (ex-info "A temporary ID cannot be retracted" {:id v})))
         (check-value spec a v)
         (assoc-in pending [:cells e a] (disj (values-at db pending a e) v))))))
 
@@ -136,12 +164,12 @@
                  :else (add acc e a value)))
              pending row)]
     ;; A map with no ID is the only place its entity can get a fact.
-    (when (and (neg? e) (not (.get (.-named alloc) e)))
-      (throw (lacking row)))
+    (when (and (neg? e) (not (js/Number.isInteger e)) (not (.get (.-named alloc) e)))
+      (throw (lacking e row)))
     out))
 
 (defn- retract-entity [db alloc pending e]
-  (check-id e)
+  (existing e)
   ;; Include both incoming edges in the old indexes and changes earlier in this batch.
   (let [out (remove (:derived db) (get-in db [:directory e]))
         fields (concat out (keys (get-in pending [:cells e])))
@@ -162,9 +190,9 @@
     (let [[op e a v] form]
       (cond
         (and (= 4 (count form)) (= :db/add op)) (edit db alloc pending op (entity alloc e false) a v)
-        (and (= 4 (count form)) (= :db/retract op)) (do (check-id e) (edit db alloc pending op e a v))
+        (and (= 4 (count form)) (= :db/retract op)) (edit db alloc pending op (existing e) a v)
         (and (= 3 (count form)) (= :db/retract op))
-        (do (check-id e) (check-base db a) (assoc-in pending [:cells e a] #{}))
+        (do (existing e) (check-base db a) (assoc-in pending [:cells e a] #{}))
         (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db alloc pending e)
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
@@ -177,8 +205,9 @@
   (or (map? form)
       (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
 
-(defn- load-column [directory needed? real [db changes] a cells]
+(defn- load-column [directory needed? ^Alloc alloc real [db changes] a cells]
   (let [spec (get-in db [:schema a])
+        refs? (and (.-refs? alloc) (= :ref (:type spec)))
         ;; All entities acquire attributes in the same order. Adding a to
         ;; a shared set therefore produces a single new set for the group.
         empty-fields #{}
@@ -190,8 +219,8 @@
                 (let [e (if (neg? e) (.get real e) e)]
                   (directory/extend-page! directory e empty-fields extended a)
                   (if (:many? spec)
-                    (run! #(.push rows [e %]) v)
-                    (.push rows [e v])))))
+                    (run! #(.push rows [e (if refs? (real-id real %) %)]) v)
+                    (.push rows [e (if refs? (real-id real v) v)])))))
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
         (dotimes [i (alength rows)] (check-unique spec a t (second (aget rows i)))))
@@ -217,7 +246,7 @@
    are private to this call."
   [db tx needed?]
   (let [specs (js/Map.)
-        alloc (Alloc. (:max-id db) nil 0)
+        alloc (Alloc. (:max-id db) nil 0 false)
         ;; Check each attribute once per batch. Only a keyword is remembered,
         ;; so any other key fails in check-base as before.
         spec-of (fn [a]
@@ -245,7 +274,7 @@
     (if (empty? staged)
       [db {}]
       (let [directory (js/Map.)
-            [loaded changes] (reduce-kv #(load-column directory needed? real %1 %2 %3)
+            [loaded changes] (reduce-kv #(load-column directory needed? alloc real %1 %2 %3)
                                         [db {}] staged)
             by-id (directory/finish directory)]
         [(assoc loaded :directory by-id :field-sets (field-sets by-id) :max-id (.-top alloc))
@@ -260,18 +289,34 @@
                                  (seq (:plans db)) (into #{} (mapcat :deps) (vals (:plans db)))))))
 
 (defn- resolve-cells
-  "Move the cells of each new entity to its real ID."
-  [real cells]
-  (reduce-kv
-   (fn [out e fields]
-     (if (neg? e)
-       ;; A later operation of the transaction can have taken away
-       ;; every fact that an earlier one gave the entity.
-       (if (some seq (vals fields))
-         (assoc out (.get real e) fields)
-         (throw (lacking nil)))
-       (assoc out e fields)))
-   {} cells))
+  "Move the cells of each new entity to its real ID and put real IDs in
+   the references that hold a temporary one."
+  [db ^Alloc alloc real cells]
+  (let [schema (:schema db)
+        refs? (.-refs? alloc)]
+    (reduce-kv
+     (fn [out e fields]
+       (let [fields (if refs?
+                      (reduce-kv (fn [m a after]
+                                   (if (and (= :ref (get-in schema [a :type])) (some neg? after))
+                                     (assoc m a (into #{} (map #(real-id real %)) after))
+                                     m))
+                                 fields fields)
+                      fields)]
+         (if (neg? e)
+           ;; A later operation of the transaction can have taken away
+           ;; every fact that an earlier one gave the entity.
+           (if (some seq (vals fields))
+             (assoc out (.get real e) fields)
+             (throw (lacking e nil)))
+           (assoc out e fields))))
+     {} cells)))
+
+(defn- reported [real]
+  (let [out (volatile! {})]
+    (when real
+      (.forEach real (fn [id k] (when (js/Number.isInteger k) (vswap! out assoc k id)))))
+    @out))
 
 (defn raise
   "The database with its allocation mark at top or above."
@@ -279,14 +324,15 @@
   (if (> top (:max-id db)) (assoc db :max-id top) db))
 
 (defn transaction
-  "The net changes of an ordered transaction and the highest ID it used."
+  "The net changes of an ordered transaction, the highest ID it used and
+   the real ID of each temporary ID."
   [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (let [alloc (Alloc. (:max-id db) nil 0)
+  (let [alloc (Alloc. (:max-id db) nil 0 false)
         staged (:cells (reduce #(apply-op db alloc %1 %2) {:cells {}} tx))
         real (settle alloc)
-        cells (if real (resolve-cells real staged) staged)]
+        cells (if real (resolve-cells db alloc real staged) staged)]
     [(reduce-kv
       (fn [d e fields]
         (reduce-kv
@@ -306,7 +352,8 @@
                               (some? v) (assoc [e v] 1)))))))
          d fields))
       {} cells)
-     (.-top alloc)]))
+     (.-top alloc)
+     (reported real)]))
 
 (defn- install-fields [db edits]
   ;; Only publish the final field set of each entity. Removing five fields

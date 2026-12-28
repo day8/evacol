@@ -176,8 +176,8 @@ identifies the fault, which `ex-data` returns.
 
 An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
 range of an unsigned 32-bit integer. A transaction either states the
-ID of an entity or leaves it out, and the database then
-[allocates](#new-entities) one. A transaction has no way to name an
+ID of an entity or marks the entity as new, and the database then
+[allocates](#new-entities) its ID. A transaction has no way to name an
 entity by one of its values.
 
 An entity is not declared or created. It exists while at least one
@@ -225,7 +225,8 @@ An edit has one of five forms.
 | `[:db/retractEntity e]` | Removes every fact about entity `e` and every reference to it. |
 
 In every form `e` must be an entity ID, `a` must be an attribute in
-the schema and `v` must fit the attribute's type. A derived attribute
+the schema and `v` must fit the attribute's type. In the two forms
+that assert, `e` may instead be a [temporary ID](#temporary-ids). A derived attribute
 is read-only, and an edit that names one throws. An edit in any other
 form throws.
 
@@ -419,7 +420,88 @@ asserts nothing.
 
 The ID of a new entity can be read from the
 [transaction report](#transaction-report), whose `:changes` hold each
-new fact with its entity.
+new fact with its entity. A temporary ID reports it directly.
+
+### A negative ID is a temporary ID { #temporary-ids }
+
+A map without `:db/id` cannot be mentioned anywhere else in its
+transaction, because it has no ID to be mentioned by. A **temporary
+ID** gives a new entity a name that lasts for one transaction. It is a
+negative integer, written where the entity ID goes: as the `:db/id` of
+an entity map or as the `e` of `[:db/add e a v]`. Real IDs are
+positive, so the sign tells the two apart.
+
+Every use of one temporary ID within a transaction names the same new
+entity. The database allocates one real ID for it, by the rules for
+[a map without `:db/id`](#new-entities), and stores that ID wherever
+the temporary ID stood. The number carries no meaning beyond the
+transaction: `-1` in the next transaction is another entity.
+
+A temporary ID may also be the value of a `:ref` attribute, single or
+many-valued, in a map or in `:db/add`. One transaction can therefore
+create several entities that refer to each other. A reference may come
+before the edit that describes its entity. Under an attribute of any
+other type, a negative number is an ordinary value.
+
+New entities take their IDs in the order in which the transaction
+first mentions them, as an entity or as a reference. A map without
+`:db/id` takes its turn in the same order.
+
+`d/with` returns the allocation in its
+[report](#transaction-report). `:tempids` maps each temporary ID to
+the real ID it received. A map without `:db/id` has no entry there,
+because it has no temporary ID to be listed under. An entity whose ID
+the program needs afterwards should be given a temporary ID.
+
+Three uses throw.
+
+* **A temporary ID with no fact.** Each temporary ID must be the
+  entity of at least one fact that the transaction adds. One that
+  appears only as a reference, or only as the `:db/id` of a map with
+  no attributes, throws.
+* **A temporary ID in a retraction.** A new entity has nothing to
+  retract. `:db/retract` and `:db/retractEntity` reject a temporary
+  ID as the entity and as the value.
+* **A value that is neither kind of ID.** Zero, a fraction, a string
+  and a number outside the range are errors as before. Only a map may
+  leave the ID out, and `[:db/add nil a v]` throws.
+
+For example, the transaction below creates two employees. Rae reports
+to Sam, who is also made Nora's manager.
+
+```clojure
+(def hiring
+  (d/with team [{:db/id -1 :name "Rae" :dept :sales :manager -2}
+                {:db/id -2 :name "Sam" :dept :sales}
+                [:db/add 103 :manager -2]
+                [:db/add -1 :skill :sql]]))
+
+(:tempids hiring) ;; => {-1 104 -2 105}
+(d/pull (:db-after hiring) [:name :manager :skill] 104)
+;; => {:db/id 104 :name "Rae" :manager 105 :skill #{:sql}}
+(d/pull (:db-after hiring) [:manager] 103) ;; => {:db/id 103 :manager 105}
+```
+
+Rae's map mentions `-1` and then `-2`, so Rae is `104` and Sam is
+`105`. The reference to Sam was written before Sam's own map. The last
+edit adds a skill to Rae by the same temporary ID.
+
+Each of the next three transactions breaks one of the rules.
+
+```clojure
+(error-message #(d/with team [[:db/add 103 :manager -1]]))
+;; => "A new entity needs at least one fact"
+
+(error-message #(d/with team [[:db/retractEntity -1]]))
+;; => "A temporary ID cannot be retracted"
+
+(error-message #(d/with team [{:db/id -1.5 :name "Tia"}]))
+;; => "Entity IDs must be positive uint32 integers"
+```
+
+In the first, `-1` is a manager with no facts of its own. The second
+retracts an entity that does not exist yet. In the third, `-1.5` is
+not an integer.
 
 ## Absent is not nil, zero or false { #missing-values }
 
@@ -552,7 +634,7 @@ The second edit resolves the clash before the check runs.
 ## `d/with` returns a report of what a transaction changed { #transaction-report }
 
 `d/with` applies a transaction as `d/db-with` does and returns a
-**report**, a map with five keys. `d/db-with` returns the database that
+**report**, a map with six keys. `d/db-with` returns the database that
 the report holds under `:db-after`.
 
 | Key | Content |
@@ -562,6 +644,7 @@ the report holds under `:db-after`.
 | `:changes` | A map from attribute to the net changes in its facts. Each change maps an `[entity value]` pair to `1` for a fact added or `-1` for a fact removed. Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the net changes in its result. Each change maps a row to `1` when it entered the result or `-1` when it left. |
 | `:work` | A map from view name to counts of the work done to bring that view up to date. |
+| `:tempids` | A map from each [temporary ID](#temporary-ids) in the transaction to the real ID it received. It is empty when the transaction has none. |
 
 The values in `:changes` and `:view-changes` are
 [signed changes](differential.md#signed-changes). An attribute or a
@@ -625,7 +708,8 @@ The rules of a transaction still hold.
 * On a single-valued attribute a later assertion replaces an earlier
   one. A many-valued attribute accumulates distinct values.
 * Uniqueness is checked on the final table.
-* A map without `:db/id` is a [new entity](#new-entities).
+* A map without `:db/id` and a [temporary ID](#temporary-ids) each
+  name a [new entity](#new-entities).
 * The input need not be in entity ID order.
 
 A vector, a list and the lazy result of `map` or `for` all qualify. A

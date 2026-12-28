@@ -169,13 +169,14 @@
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
-   attribute and view differences, and counts of changes at each active stage.
-   A map with no :db/id is a new entity and is given the next ID."
+   attribute and view differences, counts of changes at each active stage,
+   and the ID given to each temporary ID. A negative :db/id is a temporary
+   ID and names a new entity, as does a map with no :db/id."
   [db tx]
-  (let [[delta top] (facts/transaction db tx)
+  (let [[delta top tempids] (facts/transaction db tx)
         ;; A transaction that changes nothing returns the database it was given.
         base (if (seq delta) (facts/raise db top) db)]
-    (finish db (facts/publish base delta) delta)))
+    (assoc (finish db (facts/publish base delta) delta) :tempids tempids)))
 
 (defn db-with
   "Return a child database. The input remains a usable value."
@@ -270,6 +271,10 @@
     (reduce (fn [out pair]
               (when-not (and (vector? pair) (= 2 (count pair))) (invalid))
               (let [[e v] pair]
+                ;; A saved fact names real IDs. A negative one would be
+                ;; read as a new entity.
+                (facts/check-id e)
+                (when (= :ref (:type spec)) (facts/check-value spec a v))
                 ;; The editor allows overwrites. A saved single-valued
                 ;; column must already have just one pair per numeric ID.
                 (when seen
