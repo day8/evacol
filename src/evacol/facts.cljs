@@ -54,36 +54,93 @@
   (or (get-in db [:schema a])
       (throw (ex-info "Unknown attribute" {:attribute a}))))
 
+;; The new entities of one transaction. top is the highest ID that an added
+;; fact has named, as its entity or as a reference, and starts at the mark
+;; of the parent. named holds the key of each new entity in order of
+;; appearance, with whether a fact has been added for it. A map with no ID
+;; gets a key that no caller can write, a negative half.
+(deftype Alloc [^:mutable top ^:mutable named ^:mutable autos])
+
+(defn- new! [^Alloc alloc k]
+  (let [named (or (.-named alloc) (set! (.-named alloc) (js/Map.)))]
+    (.set named k false)
+    k))
+
+(defn- entity
+  "The key that an addition is staged under: a real ID as it is, or the
+   key of a new entity. Only a map may leave the ID out."
+  [^Alloc alloc e map?]
+  (cond
+    (id? e) e
+    (and map? (nil? e)) (let [n (.-autos alloc)]
+                          (set! (.-autos alloc) (inc n))
+                          (new! alloc (- -0.5 n)))
+    :else (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
+
+(defn- note!
+  "Check the value of one added fact and record what the fact means for
+   allocation."
+  [^Alloc alloc spec a e v]
+  (check-value spec a v)
+  (if (neg? e)
+    (.set (.-named alloc) e true)
+    (when (> e (.-top alloc)) (set! (.-top alloc) e)))
+  (when (and (= :ref (:type spec)) (> v (.-top alloc))) (set! (.-top alloc) v)))
+
+(defn- lacking [row]
+  (ex-info "A new entity needs at least one fact" (if row {:entity row} {})))
+
+(defn- settle
+  "Give each new entity the next free ID, in order of appearance. Return
+   a map from its key to that ID, or nil when there is none."
+  [^Alloc alloc]
+  (when-some [named (.-named alloc)]
+    (let [real (js/Map.)]
+      (.forEach named
+                (fn [fact? k]
+                  (when-not fact? (throw (lacking nil)))
+                  (let [id (inc (.-top alloc))]
+                    (when (> id 4294967295)
+                      (throw (ex-info "No entity IDs are left" {:max-id (.-top alloc)})))
+                    (set! (.-top alloc) id)
+                    (.set real k id))))
+      real)))
+
 (defn- values-at [db pending a e]
-  (or (get-in pending [:cells e a]) (storage/lookup (table db a) e)))
+  (or (get-in pending [:cells e a])
+      (if (neg? e) #{} (storage/lookup (table db a) e))))
 
-(defn- edit [db pending op e a v]
-  (check-id e)
+(defn- edit [db alloc pending op e a v]
   (let [spec (check-base db a)]
-    (check-value spec a v)
-    (let [after (case op
-                  :db/add (if (:many? spec) (conj (values-at db pending a e) v) #{v})
-                  :db/retract (disj (values-at db pending a e) v))]
-      (cond-> (assoc-in pending [:cells e a] after)
-        (and (= op :db/add) (= :ref (:type spec)))
-        (update-in [:inbound v] (fnil conj #{}) [e a])))))
+    (if (= op :db/add)
+      (do
+        (note! alloc spec a e v)
+        (cond-> (assoc-in pending [:cells e a]
+                          (if (:many? spec) (conj (values-at db pending a e) v) #{v}))
+          (= :ref (:type spec)) (update-in [:inbound v] (fnil conj #{}) [e a])))
+      (do
+        (check-value spec a v)
+        (assoc-in pending [:cells e a] (disj (values-at db pending a e) v))))))
 
-(defn- entity-map [spec-of pending row add]
-  (let [e (:db/id row)]
-    (check-id e)
-    (reduce-kv
-     (fn [acc a value]
-       (cond
-         (= :db/id a) acc
-         (:many? (spec-of a))
-         (do
-           (when-not (or (vector? value) (set? value) (list? value))
-             (throw (ex-info "Many-valued map entries require a collection" {:attribute a})))
-           (reduce #(add %1 e a %2) acc value))
-         :else (add acc e a value)))
-     pending row)))
+(defn- entity-map [^Alloc alloc spec-of pending row add]
+  (let [e (entity alloc (:db/id row) true)
+        out (reduce-kv
+             (fn [acc a value]
+               (cond
+                 (= :db/id a) acc
+                 (:many? (spec-of a))
+                 (do
+                   (when-not (or (vector? value) (set? value) (list? value))
+                     (throw (ex-info "Many-valued map entries require a collection" {:attribute a})))
+                   (reduce #(add %1 e a %2) acc value))
+                 :else (add acc e a value)))
+             pending row)]
+    ;; A map with no ID is the only place its entity can get a fact.
+    (when (and (neg? e) (not (.get (.-named alloc) e)))
+      (throw (lacking row)))
+    out))
 
-(defn- retract-entity [db pending e]
+(defn- retract-entity [db alloc pending e]
   (check-id e)
   ;; Include both incoming edges in the old indexes and changes earlier in this batch.
   (let [out (remove (:derived db) (get-in db [:directory e]))
@@ -93,21 +150,22 @@
                        (fn [p a spec]
                          (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
                            (storage/reduce-matches
-                            (table db a) '= e (fn [p id _] (edit db p :db/retract id a e)) p)
+                            (table db a) '= e (fn [p id _] (edit db alloc p :db/retract id a e)) p)
                            p)) initial (:schema db))]
-    (reduce (fn [p [id a]] (edit db p :db/retract id a e))
+    (reduce (fn [p [id a]] (edit db alloc p :db/retract id a e))
             with-incoming (get-in pending [:inbound e]))))
 
-(defn- apply-op [db pending form]
+(defn- apply-op [db alloc pending form]
   (cond
-    (map? form) (entity-map #(check-base db %) pending form #(edit db %1 :db/add %2 %3 %4))
+    (map? form) (entity-map alloc #(check-base db %) pending form #(edit db alloc %1 :db/add %2 %3 %4))
     (vector? form)
     (let [[op e a v] form]
       (cond
-        (and (= 4 (count form)) (#{:db/add :db/retract} op)) (edit db pending op e a v)
+        (and (= 4 (count form)) (= :db/add op)) (edit db alloc pending op (entity alloc e false) a v)
+        (and (= 4 (count form)) (= :db/retract op)) (do (check-id e) (edit db alloc pending op e a v))
         (and (= 3 (count form)) (= :db/retract op))
         (do (check-id e) (check-base db a) (assoc-in pending [:cells e a] #{}))
-        (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db pending e)
+        (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db alloc pending e)
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
 
@@ -119,7 +177,7 @@
   (or (map? form)
       (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
 
-(defn- load-column [directory needed? [db changes] a cells]
+(defn- load-column [directory needed? real [db changes] a cells]
   (let [spec (get-in db [:schema a])
         ;; All entities acquire attributes in the same order. Adding a to
         ;; a shared set therefore produces a single new set for the group.
@@ -128,10 +186,12 @@
         rows (array)]
     (.forEach cells
               (fn [v e]
-                (directory/extend-page! directory e empty-fields extended a)
-                (if (:many? spec)
-                  (run! #(.push rows [e %]) v)
-                  (.push rows [e v]))))
+                ;; A new entity was staged under its key.
+                (let [e (if (neg? e) (.get real e) e)]
+                  (directory/extend-page! directory e empty-fields extended a)
+                  (if (:many? spec)
+                    (run! #(.push rows [e %]) v)
+                    (.push rows [e v])))))
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
         (dotimes [i (alength rows)] (check-unique spec a t (second (aget rows i)))))
@@ -157,6 +217,7 @@
    are private to this call."
   [db tx needed?]
   (let [specs (js/Map.)
+        alloc (Alloc. (:max-id db) nil 0)
         ;; Check each attribute once per batch. Only a keyword is remembered,
         ;; so any other key fails in check-base as before.
         spec-of (fn [a]
@@ -170,22 +231,25 @@
               (let [spec (spec-of a)
                     existing (get columns a)
                     cells (or existing (js/Map.))]
-                (check-value spec a v)
+                (note! alloc spec a e v)
                 ;; Numeric IDs have JS map equality. Values, including :any,
                 ;; use ClojureScript equality for cardinality-many membership.
                 (.set cells e (if (:many? spec) (conj (or (.get cells e) #{}) v) v))
                 (if existing columns (assoc columns a cells))))
         staged (reduce (fn [cols form]
                          (if (map? form)
-                           (entity-map spec-of cols form add)
-                           (let [[_ e a v] form] (check-id e) (add cols e a v))))
-                       {} tx)]
+                           (entity-map alloc spec-of cols form add)
+                           (let [[_ e a v] form] (add cols (entity alloc e false) a v))))
+                       {} tx)
+        real (settle alloc)]
     (if (empty? staged)
       [db {}]
       (let [directory (js/Map.)
-            [loaded changes] (reduce-kv #(load-column directory needed? %1 %2 %3) [db {}] staged)
+            [loaded changes] (reduce-kv #(load-column directory needed? real %1 %2 %3)
+                                        [db {}] staged)
             by-id (directory/finish directory)]
-        [(assoc loaded :directory by-id :field-sets (field-sets by-id)) changes]))))
+        [(assoc loaded :directory by-id :field-sets (field-sets by-id) :max-id (.-top alloc))
+         changes]))))
 
 (defn load-initial
   "Pack additions into an empty database. Return the database and just the
@@ -195,29 +259,54 @@
     (stage-additions db tx (cond observed? (constantly true)
                                  (seq (:plans db)) (into #{} (mapcat :deps) (vals (:plans db)))))))
 
-(defn transaction [db tx]
+(defn- resolve-cells
+  "Move the cells of each new entity to its real ID."
+  [real cells]
+  (reduce-kv
+   (fn [out e fields]
+     (if (neg? e)
+       ;; A later operation of the transaction can have taken away
+       ;; every fact that an earlier one gave the entity.
+       (if (some seq (vals fields))
+         (assoc out (.get real e) fields)
+         (throw (lacking nil)))
+       (assoc out e fields)))
+   {} cells))
+
+(defn raise
+  "The database with its allocation mark at top or above."
+  [db top]
+  (if (> top (:max-id db)) (assoc db :max-id top) db))
+
+(defn transaction
+  "The net changes of an ordered transaction and the highest ID it used."
+  [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (let [cells (:cells (reduce #(apply-op db %1 %2) {:cells {}} tx))]
-    (reduce-kv
-     (fn [d e fields]
-       (reduce-kv
-        (fn [d a after]
-          (if (get-in db [:schema a :many?])
-            (let [before (storage/lookup (table db a) e)]
-              (if (= before after)
-                d
-                (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
-                  (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before))))))
-            (let [before (storage/lookup-one (table db a) e)
-                  v (first after)]
-              (if (= before v)
-                d
-                (assoc d a (cond-> (get d a {})
-                             (some? before) (assoc [e before] -1)
-                             (some? v) (assoc [e v] 1)))))))
-        d fields))
-     {} cells)))
+  (let [alloc (Alloc. (:max-id db) nil 0)
+        staged (:cells (reduce #(apply-op db alloc %1 %2) {:cells {}} tx))
+        real (settle alloc)
+        cells (if real (resolve-cells real staged) staged)]
+    [(reduce-kv
+      (fn [d e fields]
+        (reduce-kv
+         (fn [d a after]
+           (if (get-in db [:schema a :many?])
+             (let [before (storage/lookup (table db a) e)]
+               (if (= before after)
+                 d
+                 (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
+                   (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before))))))
+             (let [before (storage/lookup-one (table db a) e)
+                   v (first after)]
+               (if (= before v)
+                 d
+                 (assoc d a (cond-> (get d a {})
+                              (some? before) (assoc [e before] -1)
+                              (some? v) (assoc [e v] 1)))))))
+         d fields))
+      {} cells)
+     (.-top alloc)]))
 
 (defn- install-fields [db edits]
   ;; Only publish the final field set of each entity. Removing five fields
@@ -248,12 +337,17 @@
     db
     (let [spec (get-in db [:schema a])
           derived? (contains? (:derived db) a)
-          _ (when derived?
-              (reduce-kv (fn [_ [e v] w]
-                           (when (pos? w)
-                             (check-id e)
-                             (check-value spec a v)))
-                         nil changes))
+          ;; A derived fact can name an entity that has no stored fact. The
+          ;; mark covers it too, so that no new entity is given its ID.
+          top (if derived?
+                (reduce-kv (fn [top [e v] w]
+                             (if (pos? w)
+                               (do (check-id e)
+                                   (check-value spec a v)
+                                   (max top e))
+                               top))
+                           0 changes)
+                0)
           t (storage/apply-delta (table db a) changes)
           many? (:many? spec)
           dir (:directory db)
@@ -272,7 +366,7 @@
              (when (or (not many?) (empty? (storage/lookup t e)))
                (.set edits e (disj fields a))))))
        nil touched)
-      (assoc-in db [:tables a] t))))
+      (raise (assoc-in db [:tables a] t) top))))
 
 (defn publish
   "Commit all base columns together. Publish derived columns individually

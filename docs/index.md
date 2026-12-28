@@ -79,9 +79,10 @@ else is left to the application. The limits are these.
   runs to completion in the page or worker that called it. No work
   moves to a background thread, so a large transaction or a large join
   can block a browser's main thread while it runs.
-* **Declared attributes and explicit IDs.** Every attribute is
-  declared with a type in the [schema](values.md#schema), and the
-  caller supplies every [entity ID](values.md#entity-ids).
+* **Declared attributes and integer IDs.** Every attribute is
+  declared with a type in the [schema](values.md#schema), and an
+  [entity ID](values.md#entity-ids) is a positive integer that the
+  caller chooses or the database allocates.
 * **A subset of Datalog.**
   [What the query language omits](queries.md#limits) is listed with
   its grammar.

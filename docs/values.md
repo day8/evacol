@@ -172,12 +172,13 @@ throws.
 `"high"` is not an `:int`. Each exception also carries data that
 identifies the fault, which `ex-data` returns.
 
-## Entity IDs are supplied by the caller { #entity-ids }
+## An entity ID is chosen by the caller or allocated by the database { #entity-ids }
 
 An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
-range of an unsigned 32-bit integer. The caller chooses every ID.
-EvaCol allocates none, and a transaction has no temporary IDs and no
-way to name an entity by one of its values.
+range of an unsigned 32-bit integer. A transaction either states the
+ID of an entity or leaves it out, and the database then
+[allocates](#new-entities) one. A transaction has no way to name an
+entity by one of its values.
 
 An entity is not declared or created. It exists while at least one
 fact has its ID in the entity position, and it stops existing when the
@@ -217,7 +218,7 @@ An edit has one of five forms.
 
 | Edit | Effect |
 | --- | --- |
-| `{:db/id e :a v …}` | Asserts one fact about entity `e` for each attribute in the map. |
+| `{:db/id e :a v …}` | Asserts one fact about entity `e` for each attribute in the map. Without `:db/id`, the entity is a [new one](#new-entities). |
 | `[:db/add e a v]` | Asserts the fact `[e a v]`. |
 | `[:db/retract e a v]` | Removes the fact `[e a v]`. |
 | `[:db/retract e a]` | Removes every value that entity `e` has for attribute `a`. |
@@ -345,6 +346,80 @@ fact that referred to him and kept the rest.
 `:db/retractEntity` does not edit derived attributes. Their views
 recompute them from the facts that remain, and an entity for which a
 view still derives a fact is still returned by `d/pull`.
+
+### A map without `:db/id` creates a new entity { #new-entities }
+
+An entity map that has no `:db/id` entry describes an entity that does
+not exist yet. The database **allocates** its ID: it chooses the ID
+and asserts the map's facts about it. A `:db/id` of `nil` counts as
+absent.
+
+Each database value carries an **allocation mark**, the highest entity
+ID that it or any database it descends from has used. A new entity
+gets the mark plus one, and the mark of the new database rises to
+match. An empty database has a mark of zero, so its first new entity
+is `1`.
+
+Four rules govern the mark.
+
+* **An explicit ID raises it.** A fact added with an ID above the
+  mark, as its entity or as the value of a `:ref` attribute, moves the
+  mark to that ID. A new entity is therefore never given an ID that a
+  reference already names.
+* **It never falls.** Retracting an entity does not free its ID, so an
+  ID that has left the database is not given to another entity later.
+* **It belongs to the database value.** Two transactions applied to
+  the same parent each start from the parent's mark, so two
+  [branches](#database-values) can give the same ID to different
+  entities.
+* **A failed transaction allocates nothing.** It returns no database,
+  and the parent's mark is as it was.
+
+Within one transaction, new entities take their IDs in the order in
+which their maps appear. Every one of those IDs is above every
+explicit ID that the transaction adds a fact with, wherever in the
+transaction that ID appears. Two maps without `:db/id` are two
+entities, even when the maps are equal.
+
+A new entity must be given at least one fact, because an entity
+[exists only through its facts](#entity-ids). A map with no
+attributes, or with nothing but empty collections, throws. So does a
+transaction that needs an ID above 4,294,967,295.
+
+For example, the transaction below adds two employees to `team`
+without choosing their IDs.
+
+```clojure
+(def hired
+  (d/db-with team [{:name "Omar" :dept :sales}
+                   {:name "Pia" :dept :engineering :manager 101}]))
+
+(d/pull hired [:name :dept] 104) ;; => {:db/id 104 :name "Omar" :dept :sales}
+(d/pull hired [:name :manager] 105) ;; => {:db/id 105 :name "Pia" :manager 101}
+```
+
+The highest ID in `team` is `103`, so Omar is `104` and Pia is `105`.
+The next two transactions retract Pia and then add another employee.
+
+```clojure
+(def refilled
+  (-> hired
+      (d/db-with [[:db/retractEntity 105]])
+      (d/db-with [{:name "Quinn"}])))
+
+(d/pull refilled [:name] 105) ;; => nil
+(d/pull refilled [:name] 106) ;; => {:db/id 106 :name "Quinn"}
+
+(error-message #(d/db-with team [{}]))
+;; => "A new entity needs at least one fact"
+```
+
+Quinn is `106`, and `105` stays unused. The last call is a map that
+asserts nothing.
+
+The ID of a new entity can be read from the
+[transaction report](#transaction-report), whose `:changes` hold each
+new fact with its entity.
 
 ## Absent is not nil, zero or false { #missing-values }
 
@@ -550,6 +625,7 @@ The rules of a transaction still hold.
 * On a single-valued attribute a later assertion replaces an earlier
   one. A many-valued attribute accumulates distinct values.
 * Uniqueness is checked on the final table.
+* A map without `:db/id` is a [new entity](#new-entities).
 * The input need not be in entity ID order.
 
 A vector, a list and the lazy result of `map` or `for` all qualify. A

@@ -80,7 +80,7 @@ straight into blocks.
 
 | Edit | Effect |
 | --- | --- |
-| `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. |
+| `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. Without `:db/id`, the entity is new and the database [allocates its ID](values.md#new-entities). |
 | `[:db/add e a v]` | Adds one value. On a single-valued attribute it replaces the current value. |
 | `[:db/retract e a v]` | Removes that value if the entity holds it. |
 | `[:db/retract e a]` | Removes every value of attribute `a` from entity `e`. |

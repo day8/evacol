@@ -16,9 +16,11 @@
     (throw (ex-info "Schema must be a map" {})))
   ;; Keep the fixed set of fields in comparison order. A changed column
   ;; usually differs at a block token, before a directory or join is walked.
+  ;; :max-id is the allocation mark: the highest entity ID this database or
+  ;; any ancestor of it has used. A new entity gets the next one.
   (reduce-kv facts/add-attribute
              (array-map :tables {} :schema {} :order [] :directory {} :field-sets {}
-                        :plans {} :derived #{} :views {} :arrangements {})
+                        :plans {} :derived #{} :views {} :arrangements {} :max-id 0)
              schema))
 
 (defn pull
@@ -167,10 +169,13 @@
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
-   attribute and view differences, and counts of changes at each active stage."
+   attribute and view differences, and counts of changes at each active stage.
+   A map with no :db/id is a new entity and is given the next ID."
   [db tx]
-  (let [delta (facts/transaction db tx)]
-    (finish db (facts/publish db delta) delta)))
+  (let [[delta top] (facts/transaction db tx)
+        ;; A transaction that changes nothing returns the database it was given.
+        base (if (seq delta) (facts/raise db top) db)]
+    (finish db (facts/publish base delta) delta)))
 
 (defn db-with
   "Return a child database. The input remains a usable value."

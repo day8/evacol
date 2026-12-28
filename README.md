@@ -75,11 +75,13 @@ else is left to the application. The limits are these.
   runs to completion in the page or worker that called it. No work
   moves to a background thread, so a large transaction or a large join
   can block a browser's main thread while it runs.
-* **Declared attributes and explicit IDs.** Every attribute is
+* **Declared attributes and integer IDs.** Every attribute is
   declared with a type in the
   [schema](https://day8.github.io/evacol/values/#schema),
-  and the caller supplies every
-  [entity ID](https://day8.github.io/evacol/values/#entity-ids).
+  and an
+  [entity ID](https://day8.github.io/evacol/values/#entity-ids)
+  is a positive integer that the caller chooses or the database
+  allocates.
 * **A subset of Datalog.**
   [What the query language omits](https://day8.github.io/evacol/queries/#limits)
   is listed with its grammar.
