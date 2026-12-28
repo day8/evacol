@@ -157,7 +157,7 @@
       (throw (ex-info (str "Updating view " k " failed. " (ex-message error))
                       (assoc (ex-data error) :view k) error)))))
 
-(defn- finish [db base delta]
+(defn- finish [db base delta tempids]
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
         report (reduce #(step-plan db %1 %2)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
@@ -165,7 +165,7 @@
     (when (seq delta)
       (transition/record! db (:db report) (:updates report)))
     {:db-before db :db-after (:db report) :changes (:changes report)
-     :view-changes (:view-changes report) :work (:work report)}))
+     :view-changes (:view-changes report) :work (:work report) :tempids tempids}))
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
@@ -176,14 +176,14 @@
   (let [[delta top tempids] (facts/transaction db tx)
         ;; A transaction that changes nothing returns the database it was given.
         base (if (seq delta) (facts/raise db top) db)]
-    (assoc (finish db (facts/publish base delta) delta) :tempids tempids)))
+    (finish db (facts/publish base delta) delta tempids)))
 
 (defn db-with
   "Return a child database. The input remains a usable value."
   [db tx]
   (if-let [[base changes] (when (and (empty? (:directory db)) (sequential? tx))
                             (facts/load-initial db tx (transition/observed? db)))]
-    (if (seq changes) (:db-after (finish db base changes)) base)
+    (if (seq changes) (:db-after (finish db base changes nil)) base)
     (:db-after (with db tx))))
 
 (defn table-info
