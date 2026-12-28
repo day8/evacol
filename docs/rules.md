@@ -5,28 +5,97 @@ engine in 30 lines of ClojureScript. It is a small engine of the same
 kind as [Clara](https://www.clara-rules.org/) and
 [O'Doyle Rules](https://github.com/oakes/odoyle-rules): you give it
 rules and facts, and it acts whenever the facts come to satisfy a
-rule. This page shows the 30 lines and explains why so few are enough.
+rule.
+
+So few lines are enough because the hard part of a rules engine is
+the matching, and a view already does it.
+
+## An engine matches, then acts, until nothing follows { #the-job }
 
 A **rule** pairs a condition with an action: *when an item's stock
-falls below its minimum, order more*. A **rules engine** watches the
-facts on behalf of every rule and carries out a rule's action when its
-condition becomes true. An action usually adds facts, those facts can
-make another rule's condition true, and the engine keeps going until
-no rule has anything left to do.
+falls below its minimum, order more*. The condition is a pattern over
+the facts, and it usually joins several of them, here an item, its
+stock and its minimum. One combination of facts that satisfies the
+condition is a **match**.
 
-Most of an engine's work is the matching. After every change it must
-know which rules have new matches, and it should not test every
-condition against every fact to find out. Clara and O'Doyle each do
-this with the Rete algorithm, which keeps the partial matches of every
-rule in a network of nodes.
+A **rules engine** holds a set of rules and a set of facts, and it has
+two jobs.
 
-In EvaCol a view does the matching. The view's query is the condition,
-and the view
-[keeps its own partial matches](differential.md#what-a-step-retains)
-between transactions. After each transaction the database reports the
-rows that entered the view, which are the new matches, and the rows
-that left it, which are the matches that have gone. Only the loop
-around the views is left to write.
+* **Matching.** After every change to the facts, find the matches that
+  appeared and the matches that went, for every rule.
+* **Acting.** Carry out the action of each new match. An action
+  usually adds facts, those facts can give another rule a match, and
+  the engine keeps going until no rule has anything left to do.
+
+Acting is a loop. Matching is where the cost lies. The plain way to
+match is to test every condition against all the facts after every
+change. That work grows with the number of facts, even when one fact
+changed and one match is affected.
+
+## Rete remembers the partial matches { #rete }
+
+Clara and O'Doyle both match with the
+[Rete algorithm](https://en.wikipedia.org/wiki/Rete_algorithm), which
+Charles Forgy devised in the 1970s. Rete compiles the conditions of
+the rules into a network of nodes and keeps a memory at each node.
+
+* **A test node**, which Rete calls an alpha node, checks one fact by
+  itself, such as "the attribute is `:stock`", and remembers the facts
+  that passed.
+* **A join node**, or beta node, pairs what arrives from two nodes
+  above it, wherever the two sides agree on the variables they share.
+  It remembers each
+  **partial match** it has made: a combination of facts that satisfies
+  the condition as far as that node.
+* **The last node of a rule** receives the partial matches that have
+  passed every join. Each one is a match, and the rule's action is
+  due.
+
+A new fact enters at the top of the network and travels down. At each
+join it meets only the partial matches remembered on the other side,
+so the work follows from that one fact and what it joins with. A
+retracted fact travels the same way and removes the partial matches
+that were built from it. Rete spends memory on partial matches to
+avoid repeating the joins.
+
+## Differential dataflow does the same job for a view { #views-match }
+
+EvaCol keeps a [materialised view](views.md) current by
+[differential dataflow](differential.md), and the technique does for a
+query what Rete does for a rule's condition.
+
+The view's query is compiled into a pipeline of steps, one for each
+clause. A transaction enters the pipeline as signed changes: `-1` for
+each fact it removed and `+1` for each fact it added. A pattern step
+is a join, and it
+[keeps an index](differential.md#what-a-step-retains) of the partial
+matches that have reached it. A changed fact finds what it joins with
+in that index, and the earlier steps do not run again. What leaves the
+last step is the change to the view's result.
+
+Each part of Rete has a counterpart.
+
+| In Rete | In an EvaCol view |
+| --- | --- |
+| The network compiled from a rule's condition | The pipeline of steps compiled from a query |
+| The facts that a test node remembers | The table of the attribute that a pattern names, read where it is |
+| The partial matches that a join node remembers | The index that a pattern step keeps |
+| A partial match passes the last join | A row enters the view, with a weight of `+1` |
+| A partial match is removed from the last node | A row leaves the view, with a weight of `-1` |
+
+Two things differ. Rete as first described takes one fact at a time,
+and a view takes a whole transaction as one batch of changes. And a
+view's memory is immutable and belongs to the
+[database value](values.md#database-values), so a database made from
+another one carries its own matches and leaves the other's alone.
+
+With the matching done, a rules engine on EvaCol is the loop and
+nothing more. [`d/with`](values.md#transaction-report) applies a
+transaction and reports, for each view, the rows that entered and the
+rows that left. The engine passes those rows to the rules' actions and
+applies what they return, until a round returns nothing.
+
+## The whole engine { #engine }
 
 The code below is that engine, complete. It is an example of what
 views make possible and is not part of the library.
@@ -73,7 +142,7 @@ A rule is a map with up to four entries.
 * **`:name`** is a keyword. It becomes the name of the rule's view.
 * **`:query`** is the condition, written as a
   [query](queries.md#query-shape). Each row of its result is one
-  **match**: one combination of facts that satisfies the condition.
+  match.
 * **`:then`** is the action. It is a function of the database and one
   match, and it returns [transaction operations](values.md#transactions).
   It changes nothing itself.
