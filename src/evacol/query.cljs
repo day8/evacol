@@ -613,7 +613,7 @@
                         (if (== i (alength ids)) n
                             (recur (inc i) (+ n (storage/entry-count (get index (aget ids i))))))))))))
 
-(defn- project-members [db scans terms count?]
+(defn- project-members [db scans terms count? seed]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
   (let [[a op k] (first scans)
@@ -622,7 +622,9 @@
         total (when count? (if index (storage/entry-count entry) (count-members db scans)))
         ids (when (and (nil? index) (nil? total)) (matching-ids db scans))]
     (cond
-      count? (count-result terms (or total (alength ids)))
+      ;; A term that is no count is an input, the same for every member.
+      count? (let [n (or total (alength ids))]
+               (if (pos? n) #{(mapv #(if (symbol? %) (get seed %) n) terms)} #{}))
       index (persistent! (storage/reduce-entry (fn [out e] (conj! out [e])) (transient #{}) entry))
       :else (loop [i 0 out (transient #{})]
               (if (== i (alength ids))
@@ -660,7 +662,10 @@
                        (if filter? (conj filters column) filters)
                        (if filter? fields (conj fields column)))))))))))
 
-(defn- project-columns [columns entity seed terms]
+(defn- project-columns
+  "Adds the rows to `out`, a transient set, and returns it. Without one the
+   result is a new set."
+  [columns entity seed terms out]
   ;; Slots are private scratch for one result. Missing values eliminate a
   ;; row, including when the output omits that column. False is a value.
   (let [[[table op k] & more] columns
@@ -682,7 +687,9 @@
                    (if-some [x ((aget readers i) e)]
                      (do (aset values (+ 2 i) x) (recur (inc i)))
                      out))))]
-    (persistent! (storage/reduce-matches table op k emit (transient #{})))))
+    (if out
+      (storage/reduce-matches table op k emit out)
+      (persistent! (storage/reduce-matches table op k emit (transient #{}))))))
 
 (defn- fold-column
   "Aggregate one numeric column without building a binding. With E and V in
@@ -732,14 +739,15 @@
                         (project/rounded total (if (= 'sum op) 1 n))))
                     terms)}))))))
 
-(declare scan-batch)
+(declare scan-all)
 
 (defn- each-element
   "Answer a query that starts with a collection once for each element,
    with the element in the seed, when ID scans can answer each run. The
    answers merge as sets: either there is no aggregate, or the collection's
-   variables are grouping keys and no two elements share a group. Past a
-   few dozen elements one pass over the column is cheaper than a scan each."
+   variables are grouping keys and no two elements share a group. The runs
+   add their rows to one set. Past a few dozen elements one pass over the
+   column is cheaper than a scan each."
   [db {:keys [seed steps projection] :as plan}]
   (let [{:keys [kind cols terms given]} (first steps)
         rows (get given [])
@@ -748,50 +756,57 @@
     (when (and (= :input kind) (empty? cols) (seq tail) (<= 1 (count rows) 64)
                (or (nil? (:basis projection)) (every? (set (:keys projection)) terms))
                (membership-prefix db tail (seeded (first rows))))
-      ;; Each answer is a fresh set, so the first can take the others.
-      (reduce into (map #(scan-batch db (assoc plan :seed (seeded %) :steps tail)) rows)))))
+      (persistent!
+       (reduce (fn [out row] (scan-all db (assoc plan :seed (seeded row) :steps tail) out))
+               (transient #{}) rows)))))
 
-(defn- scan-all [db {:keys [seed steps projection]}]
+(defn- scan-all
+  "The rows of a plan, as a new set or added to the transient set `out`."
+  [db {:keys [seed steps projection]} out]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
         terms (:terms projection)
+        add (fn [rows] (if out (reduce conj! out rows) rows))
         group (when (and (:basis projection) (seq tail)) (grouped-scan db seed entity tail terms))
-        columns (when (and (nil? (:basis projection)) (seq tail))
+        ;; With no tail, the columns still serve a row that shows an input.
+        columns (when (and (nil? (:basis projection)) (or (seq tail) (not= [entity] terms)))
                   (projection-columns db steps seed))
         buckets (when (and scans (= 1 (count tail)) (:basis projection))
                   (disjoint-count db entity scans tail projection))
         folded (fold-column db entity scans tail projection)]
     (cond
-      buckets buckets
-      folded folded
+      buckets (add buckets)
+      folded (add folded)
       group
       (let [all (into (or scans []) (:scans group))
             table (get-in db [:tables (:source group)])
             counts (when (= 1 (count all))
                      (let [[a op k] (first all)]
                        (storage/grouped-matches (get-in db [:tables a]) op k table)))]
-        (histogram/batch (or counts (storage/selected-counts table (matching-ids db all))) terms))
+        (add (histogram/batch (or counts (storage/selected-counts table (matching-ids db all))) terms)))
 
       (and scans (empty? tail)
-           (or (= [entity] terms) (histogram/counts-only? terms entity)))
-      (project-members db scans terms (some? (:basis projection)))
+           (or (= [entity] terms)
+               (and (:basis projection)
+                    (histogram/counts-only? (remove #(contains? seed %) terms) entity))))
+      (add (project-members db scans terms (some? (:basis projection)) seed))
 
       columns
-      (project-columns columns (first (:terms (first steps))) seed terms)
+      (project-columns columns (first (:terms (first steps))) seed terms out)
 
       scans
       (let [ids (matching-ids db scans)]
-        (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
-                  tail projection))
+        (add (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
+                       tail projection)))
 
       ;; A filter attached to the first scan has already checked its guard.
       :else
-      (run-tail db [seed] (if (:scan-filter (first steps))
-                            (cons (first steps) (subvec steps 2))
-                            steps)
-                projection))))
+      (add (run-tail db [seed] (if (:scan-filter (first steps))
+                                 (cons (first steps) (subvec steps 2))
+                                 steps)
+                     projection)))))
 
 (defn- scan-batch [db plan]
-  (or (each-element db plan) (scan-all db plan)))
+  (or (each-element db plan) (scan-all db plan nil)))
 
 (defn batch [db {:keys [histogram projection void?] :as plan}]
   (cond

@@ -207,6 +207,61 @@ at 20,000 people.
 [How a query runs](execution.md#joins) describes the access path that
 each direction of a join takes and what it costs.
 
+### Choosing among values, and between clauses { #inputs-and-disjunction }
+
+A [collection input](queries.md#collection-inputs) asks one question
+of several values: the people with any of these names, or the names
+of these 40 people. An [`or`](queries.md#or) accepts a person on
+either of two tests. Both run here on the 20,000 people of the
+queries above, and neither schema declares an index except in the row
+that says so.
+
+<!-- results:inputs -->
+<!-- /results:inputs -->
+
+The first four rows give the collection to the value of the first
+pattern, where no index exists. EvaCol answers a short collection
+[once for each element](execution.md#strategies), each with the scan
+that a constant would get, and adds the rows to one result. A count
+for each name comes from the number of matches and builds no rows.
+The row with eight pairs is a
+[relation input](queries.md#tuple-and-relation-inputs), which binds a
+name and an age together.
+
+The two libraries were closest on the 16 surnames. That answer holds
+10,328 of the 20,000 people, and most of the time goes to building
+its rows in either library. An index on the surname changes little
+for the same reason.
+
+A collection of entity IDs reads each attribute by ID, so its cost
+follows the number of IDs and not the size of the database. In the
+last row the surname is known only after the Ivans are found. EvaCol
+reads each Ivan's surname by ID and
+[tests it against the collection](execution.md#clause-order).
+
+<!-- results:disjunctions -->
+<!-- /results:disjunctions -->
+
+An `or` runs each branch over the bindings that reach it and adds the
+results, and a person whom both branches accept counts once. In the
+first three rows the `or` is the first clause, so each branch is a
+scan of one column. In the last two it follows a pattern that has
+bound the person, so each branch reads or tests one value for an Ivan
+already found.
+
+A [view](views.md) over either kind of query is updated from the
+changed facts alone.
+
+<!-- results:choiceViews -->
+<!-- /results:choiceViews -->
+
+Each edit takes one person out of the result. The view rows time
+EvaCol alone, since DataScript has no maintained result, and its
+fresh query after the same edit is the row to set them against.
+[How a view maintains an `or`](differential.md#or) and
+[a collection input](differential.md#inputs) describes the work
+behind the last row of each group.
+
 ### Fetching a page of records { #fetching-a-page-of-records }
 
 `pull-many` fetches names, ages and salaries for IDs the application
@@ -737,10 +792,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all eight suites in one optimised
+`npm run bench:datascript` runs all nine suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`nested`, `writes`, `create`, `keyed` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+`nested`, `writes`, `create`, `keyed`, `choices` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
@@ -806,8 +861,8 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls, the nested pulls, the new entities, the lookup refs
-  and upserts and the block-size controls are specific to this
-  comparison.
+  and upserts, the inputs and disjunctions and the block-size controls
+  are specific to this comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,

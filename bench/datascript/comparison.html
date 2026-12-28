@@ -39,7 +39,7 @@ table{font-size:.82rem}}
 <h1>EvaCol vs DataScript</h1>
 <p>Compare one operation at a time. The same browser ran both ClojureScript libraries. Each timing is the median of three fresh pages after warmups. Lower times are better.</p></header>
 <div class="controls">
-<label>Workload<select id="suite"><option value="people">People and queries</option><option value="joins">Joins between people</option><option value="nested">Nested pulls</option><option value="employees">Employees and aggregates</option><option value="writes">Insertions and removals</option><option value="create">New entities</option><option value="keyed">Lookup refs and upserts</option><option value="graphs">Graph reachability</option><option value="all">All workloads</option></select></label>
+<label>Workload<select id="suite"><option value="people">People and queries</option><option value="joins">Joins between people</option><option value="nested">Nested pulls</option><option value="employees">Employees and aggregates</option><option value="writes">Insertions and removals</option><option value="create">New entities</option><option value="keyed">Lookup refs and upserts</option><option value="choices">Inputs and disjunction</option><option value="graphs">Graph reachability</option><option value="all">All workloads</option></select></label>
 <label>People<select id="size"></select></label>
 <label>Results<select id="order"><option value="all">All results</option><option value="ec">EvaCol quicker</option><option value="ds">DataScript quicker</option><option value="single">EvaCol only</option><option value="tie">Equal times</option></select></label>
 <label>Find an operation<input id="search" type="search" placeholder="e.g. salary or q4"></label></div>
@@ -69,6 +69,7 @@ const desc = {
   employees: 'Eligible engineers earn at least $100,000. Both libraries index department. The unindexed team counts use separate datasets.',
   writes: 'Five facts per person. Each time covers the entire workload. Each removal case deletes half the people. The 64-row controls change the storage block size.',
   create: 'The people of the insertions as entity maps of five facts. The database allocates their IDs from temporary IDs or from maps with no ID. In two rows each person also follows up to three others. The rows with explicit IDs time EvaCol alone.',
+  choices: 'The people of the queries workload. A collection or a relation given with :in supplies the names, surnames or IDs to look for, and an or clause accepts a person on either of two tests. Neither schema declares an index, except in the row that says so. The view rows time EvaCol alone.',
   graphs: 'Each build computes reachability. After removing one edge, EvaCol updates its existing closure and DataScript reruns its recursive query.',
   all: 'Each row is a separate comparison. The workload, dataset size and benchmark name appear below each operation.'
 }

@@ -90,6 +90,37 @@
     (is (= #{["Ann"] ["Bob"] ["Cy"]} (d/q in-depts db '(:eng :ops))))
     (is (= #{[[:eng 1]]} (d/q '[:find ?x :in $ [?x ...] :where [1 :name _]] db {:eng 1})))))
 
+(deftest an-input-that-find-shows
+  ;; These answers come from columns or from counts, with the input as a
+  ;; constant in each row, whether the input is one value or one of several.
+  (let [indexed db
+        plain (d/db-with (d/empty-db (assoc-in schema [:dept :index?] false)) people)]
+    (doseq [db [indexed plain]]
+      (is (= #{[1 :eng] [2 :eng]} (d/q '[:find ?e ?d :in $ ?d :where [?e :dept ?d]] db :eng)))
+      (is (= #{[:eng 1] [:eng 2]} (d/q '[:find ?d ?e :in $ ?d :where [?e :dept ?d]] db :eng)))
+      (is (= #{[:eng]} (d/q '[:find ?d :in $ ?d :where [?e :dept ?d]] db :eng)))
+      (is (= #{} (d/q '[:find ?d :in $ ?d :where [?e :dept ?d]] db :hr)))
+      (is (= #{} (d/q '[:find ?e ?d :in $ ?d :where [?e :dept ?d]] db :hr)))
+      (is (= #{[:eng 2]} (d/q '[:find ?d (count ?e) :in $ ?d :where [?e :dept ?d]] db :eng)))
+      (is (= #{[2 :eng 2]} (d/q '[:find (count-distinct ?e) ?d (count ?e) :in $ ?d
+                                 :where [?e :dept ?d]] db :eng)))
+      (is (= #{} (d/q '[:find ?d (count ?e) :in $ ?d :where [?e :dept ?d]] db :hr)))
+      (is (= #{[:sales 3 1]} (d/q '[:find ?d ?l (count ?e) :in $ ?d ?l
+                                  :where [?e :dept ?d] [?e :level ?l]] db :sales 3)))
+      (is (= #{[:eng 9 2]} (d/q '[:find ?d ?x (count ?e) :in $ ?d ?x :where [?e :dept ?d]] db :eng 9)))
+      (is (= #{[1 :b] [2 :b]} (d/q '[:find ?e ?t :in $ ?t :where [?e :tags ?t]] db :b)))
+      (is (= #{[:b 2]} (d/q '[:find ?t (count ?e) :in $ ?t :where [?e :tags ?t]] db :b)))
+      (is (= #{[1 :eng] [2 :eng] [3 :ops]}
+             (d/q '[:find ?e ?d :in $ [?d ...] :where [?e :dept ?d]] db [:eng :ops :hr])))
+      (is (= #{[:eng 2] [:ops 1]}
+             (d/q '[:find ?d (count ?e) :in $ [?d ...] :where [?e :dept ?d]] db [:eng :ops :hr :eng])))
+      (is (= #{[1 :eng 3] [3 :ops 5]}
+             (d/q '[:find ?e ?d ?l :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]]
+                  db [[:eng 3] [:ops 5] [:sales 9]])))
+      (is (= #{[:eng 3 1] [:ops 5 1] [:sales 3 1]}
+             (d/q '[:find ?d ?l (count ?e) :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]]
+                  db [[:eng 3] [:ops 5] [:sales 9] [:sales 3]]))))))
+
 (deftest a-collection-tested-after-an-entity-lookup
   ;; The pattern can read the department by entity, so the collection is
   ;; a test on the value it found.
