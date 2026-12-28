@@ -292,6 +292,16 @@
    [:new '[:find ?e ?x :where
            (or-join [?e ?x] [?e :dept ?x] (and [?e :tags ?x] [?e :level ?l] [(< ?l 2)]))
            (not [?e :dept :sales])]]
+   [:seed-only '[:find ?x :in $ ?x :where (or [(> ?x 1)] [(< ?x 0)])] 5]
+   [:dept-or-boss '[:find ?e ?d :in $ [?d ...]
+                    :where (or-join [?e ?d] [?e :dept ?d] (and [?e :boss ?b] [?b :dept ?d]))]
+    [:eng :ops]]
+   [:empty-depts '[:find ?d :in $ [?d ...] :where (or [1 :name _] [2 :name _]) (not [_ :dept ?d])]
+    [:eng :ops :hr]]
+   [:same-place '[:find ?e ?f :where [?e :city ?c] (or [?f :city ?c] [?f :name ?c])]]
+   [:any-tag '[:find ?d :where [?e :dept ?d] (or [?e :level 5] [?e :tags _])]]
+   [:scanned '[:find ?e :where [?e :level ?l] [(> ?l 2)] (or [?e :dept :eng] [?e :city "Rome"])]]
+   [:pair '[:find ?e :in $ [?dept ?level] :where (or [?e :dept ?dept] [?e :level ?level])] [:ops 1]]
    ;; Views that read views that hold an or.
    [:either-names '[:find ?name :where [(:view :either) ?e] [?e :name ?name]]]
    [:either-or-lone '[:find ?e :where (or [(:view :lone) ?e] [(:view :twice) ?e])]]
@@ -329,6 +339,20 @@
       (testing "a view that another reads cannot be dropped first"
         (is (some? (message #(d/drop-view end :either))))
         (is (= #{[2]} (d/view (d/drop-view end :either-names) :either)))))))
+
+(deftest dropping-a-view-with-an-or-releases-its-arrangements
+  ;; Each branch looks a value up in an attribute that has no reverse index.
+  (let [q '[:find ?e ?f :where [?e :city ?c] (or [?f :city ?c] [?f :name ?c])]
+        with-view (d/materialise db :v q)
+        other (d/materialise with-view :w '[:find ?e :in $ ?c :where [?e :city ?c]] "Oslo")]
+    (is (= #{:city :name} (set (keys (:arrangements with-view)))))
+    (is (= [:arranged :arranged]
+           (mapv #(:access (first %)) (:branches (second (:steps (d/explain with-view :v)))))))
+    (is (= {} (:arrangements (d/drop-view with-view :v))))
+    (is (= #{:city} (set (keys (:arrangements (d/drop-view other :v))))))
+    (is (= #{[1] [3]} (d/view (d/db-with (d/drop-view other :v) [[:db/add 2 :city "Oslo"]
+                                                                [:db/add 2 :city "Rome"]])
+                              :w)))))
 
 (deftest a-derived-attribute-from-an-or
   (let [db (d/derive db :flagged {:type :boolean}
