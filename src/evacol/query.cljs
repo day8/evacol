@@ -496,6 +496,23 @@
                                (storage/entries table))))))
       nil)))
 
+(defn- probe-join
+  "Join bindings with a column on its value when the column has no index
+   and no more bindings arrive than it has rows. Group the bindings by the
+   value they ask for, then read the column once. An index on the column
+   would cost more to build than this whole join."
+  [table [entity value] bindings]
+  (let [wanted (group-by #(resolve-term % value) bindings)
+        bind? (variable? entity)]
+    (persistent!
+     (storage/reduce-matches
+      table nil nil
+      (fn [out e v]
+        (if-some [waiting (get wanted v)]
+          (reduce (fn [out b] (conj! out (if bind? (assoc b entity e) b))) out waiting)
+          out))
+      (transient [])))))
+
 (defn- run-steps [db prepared bindings steps]
   (reduce
    (fn [bs {:keys [kind run access source terms cols negative?] :as step}]
@@ -516,9 +533,13 @@
          (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
          (= access :arranged)
          (when-let [rows (seq bs)]
-           ;; One incoming key needs just a single scan.
-           (if (and table (nil? (next rows)))
+           (cond
+             ;; One incoming key needs just a single scan.
+             (and table (nil? (next rows)))
              (extend-row db (assoc step :access :literal) (first rows))
+             (and table (not negative?) (<= (bounded-count (inc (:rows table)) rows) (:rows table)))
+             (probe-join table terms rows)
+             :else
              (let [indexed (vswap! prepared arrange [step])]
                (or (join (get-in indexed [:arrangements source cols]) rows)
                    (mapcat #(extend-row indexed step %) rows)))))
@@ -707,7 +728,25 @@
                         (project/rounded total (if (= 'sum op) 1 n))))
                     terms)}))))))
 
-(defn- scan-batch [db {:keys [seed steps projection]}]
+(declare scan-batch)
+
+(defn- each-element
+  "Answer a query that starts with a collection once for each element,
+   with the element in the seed, when ID scans can answer each run. The
+   answers merge as sets: either there is no aggregate, or the collection's
+   variables are grouping keys and no two elements share a group. Past a
+   few dozen elements one pass over the column is cheaper than a scan each."
+  [db {:keys [seed steps projection] :as plan}]
+  (let [{:keys [kind cols terms given]} (first steps)
+        rows (get given [])
+        tail (when (seq steps) (subvec steps 1))
+        seeded (fn [row] (into seed (map vector terms row)))]
+    (when (and (= :input kind) (empty? cols) (seq tail) (<= 1 (count rows) 64)
+               (or (nil? (:basis projection)) (every? (set (:keys projection)) terms))
+               (membership-prefix db tail (seeded (first rows))))
+      (into #{} (mapcat #(scan-batch db (assoc plan :seed (seeded %) :steps tail))) rows))))
+
+(defn- scan-all [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
         terms (:terms projection)
         group (when (and (:basis projection) (seq tail)) (grouped-scan db seed entity tail terms))
@@ -745,6 +784,9 @@
                             (cons (first steps) (subvec steps 2))
                             steps)
                 projection))))
+
+(defn- scan-batch [db plan]
+  (or (each-element db plan) (scan-all db plan)))
 
 (defn batch [db {:keys [histogram projection void?] :as plan}]
   (cond

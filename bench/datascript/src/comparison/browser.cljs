@@ -85,4 +85,5 @@
                      "writes" (workloads/writes n pass)
                      "create" (workloads/creates n pass)
                      "keyed" (workloads/keyed n pass)
+                     "choices" (workloads/choices n pass)
                      "graphs" (workloads/graphs pass))))))

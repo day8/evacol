@@ -360,3 +360,59 @@
 
 (defn graphs [pass]
   {:pass pass :operations (into [] (mapcat #(shape pass %)) f/graph-shapes)})
+
+(defn- kept
+  "A view of the query against a fresh query after the same edit. The
+   edit takes one row out of the result."
+  [pass db ref label [q & args] tx batch]
+  (let [k :kept
+        view (apply d/materialise db k q args)
+        report (d/with view tx)
+        expected (apply ds/q q (ds/db-with ref tx) args)]
+    (verify/relation [label :before] (apply ds/q q ref args) (d/view view k))
+    (verify/relation [label :after] expected (d/view (:db-after report) k))
+    (check [label :one-less] (dec (count (d/view view k))) (count expected))
+    [(measure pass (str label "-build") 1 (fn [_] (apply d/materialise db k q args)) nil)
+     (assoc (measure pass (str label "-edit+fresh") batch
+                     (fn [_] (count (apply d/q q (d/db-with db tx) args)))
+                     (fn [_] (count (apply ds/q q (ds/db-with ref tx) args))))
+            :rows (count expected))
+     (assoc (measure pass (str label "-edit+view") 256
+                     (fn [_] (count (d/view (d/db-with view tx) k))) nil)
+            :rows (count expected) :work (get-in report [:work k]))]))
+
+(def ^:private choice-batches
+  {:in-names-2 [8 1] :in-surnames-16 [4 1] :in-names-q4 [4 1] :in-ids-40 [256 32]
+   :in-ids-1024 [8 2] :in-after-lookup [8 1] :in-pairs [8 1] :in-count [8 1]
+   :or-two [8 1] :or-count [8 1] :or-then-join [4 1] :or-after-join [4 1] :or-join [4 1]})
+
+(defn choices [n pass]
+  (let [rows (mapv f/person (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/schema) rows)
+        ref (ds/db-with (ds/empty-db f/reference) rows)
+        indexed (d/db-with (d/empty-db f/indexed-schema) rows)
+        indexed-ref (ds/db-with (ds/empty-db f/indexed-reference) rows)
+        scale (if (< n 10000) 8 1)
+        batch (fn [k] (mapv #(* scale %) (choice-batches k)))
+        resolved (mapv (fn [[k q & args]] (into [k q] (map #(if (fn? %) (% n) %)) args)) f/choices)
+        queries (mapv (fn [[k q & args :as spec]]
+                        (verify/relation [k :view] (apply ds/q q ref args)
+                                         (d/view (verify/attach db spec) k))
+                        (apply query-pair pass (name k) (batch k) q db ref args))
+                      resolved)
+        surnames (nth (first (filter #(= :in-surnames-16 (first %)) resolved)) 2)
+        result (into {} (map (juxt :op :rows)) queries)]
+    (check :ids-40 40 (result "in-ids-40"))
+    (check :ids-1024 (min n 1024) (result "in-ids-1024"))
+    (check :count #{[(result "or-two")]} (d/q (second (nth resolved 9)) db))
+    (check :indexed (d/q f/by-surnames db surnames) (d/q f/by-surnames indexed surnames))
+    {:n n :pass pass
+     :operations
+     (-> queries
+         (conj (query-pair pass "in-surnames-16-indexed" (batch :in-surnames-16)
+                           f/by-surnames indexed indexed-ref surnames))
+         ;; Person 1 is an Ivan aged 35.
+         (into (kept pass db ref "in-names" [f/by-names ["Ivan" "N3"]]
+                     [[:db/add 1 :name "N5"]] (batch :in-names-2)))
+         (into (kept pass db ref "or" [f/either]
+                     [[:db/add 1 :name "N5"] [:db/add 1 :age 36]] (batch :or-two))))}))
