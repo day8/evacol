@@ -313,8 +313,8 @@ person left out.
 The first row returns a row for every person, 15,000 of them with a
 salary and 5,000 with the default. EvaCol reads the salary as
 [one more output column](execution.md#late-materialisation) of the
-person, so the query costs what the same query costs with a plain
-pattern in place of the `get-else`. The count tests the defaulted
+person, so each row costs about what a row costs when a plain pattern
+reads the salary. The count tests the defaulted
 value with a predicate, which a column cannot do, and runs
 [step by step](execution.md#clause-order). `missing?` is a negated
 pattern and is timed as one.
