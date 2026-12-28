@@ -419,7 +419,7 @@
               (fail "An :in variable is bound twice" query))
           given (if scalar? (set forms) (set (keys seed)))
           ;; A pulled column is found as the ID of its entity.
-          pulls (when (some pulled/element? find) (pulled/compile db seed find))
+          pulls (when (pulled/present? find) (pulled/compile db seed find))
           find (if pulls (:find pulls) find)
           env {:db db :params given :ids (volatile! 0)}
           {:keys [steps forms]}
@@ -701,29 +701,30 @@
                     (some-> (table-join table step many? index) (eduction rows))))]
        (cond
          (= kind :expression) (keep run bs)
-         ;; Each branch reads the same bindings. One that two branches
-         ;; accept arrives twice, and the result is a set.
-         (:optional step)
-         (let [{:keys [entity attribute default value test?]} (:optional step)
-               read (storage/column-reader (get-in db [:tables attribute]))]
-           (keep (fn [b]
-                   (let [e (resolve-term b entity)
-                         found (when (number? e) (read e))
-                         v (if (some? found) found (resolve-term b default))]
-                     (if test?
-                       (when (= v (get b value)) b)
-                       (assoc b value v))))
-                 bs))
          (= kind :or)
-         (let [rows (into [] bs)]
-           (when (seq rows)
-             (mapcat (fn [branch]
-                       (if (:locals branch)
-                         (eduction (once-each rows branch)
-                                   (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
-                                              (:steps branch)))
-                         (run-steps db prepared rows (:steps branch))))
-                     (:branches step))))
+         (if-some [{:keys [entity attribute default value test?]} (:optional step)]
+           ;; A get-else reads its column once for each binding. Its two
+           ;; branches cannot both hold, so nothing is kept between them.
+           (let [read (storage/column-reader (get-in db [:tables attribute]))]
+             (keep (fn [b]
+                     (let [e (resolve-term b entity)
+                           found (when (number? e) (read e))
+                           v (if (some? found) found (resolve-term b default))]
+                       (if test?
+                         (when (= v (get b value)) b)
+                         (assoc b value v))))
+                   bs))
+           ;; Each branch reads the same bindings. One that two branches
+           ;; accept arrives twice, and the result is a set.
+           (let [rows (into [] bs)]
+             (when (seq rows)
+               (mapcat (fn [branch]
+                         (if (:locals branch)
+                           (eduction (once-each rows branch)
+                                     (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
+                                                (:steps branch)))
+                           (run-steps db prepared rows (:steps branch))))
+                       (:branches step)))))
          (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
          (= access :arranged)
          (when-let [rows (seq bs)]
@@ -833,13 +834,7 @@
       (loop [i 0 bound #{entity} filters [] fields []]
         (if (= i (count steps))
           (into filters fields)
-          (if-some [{target :entity :keys [attribute default value test?]} (:optional (steps i))]
-            (when (and (= entity target) (not test?) (not (contains? bound value))
-                       (or (not (variable? default)) (contains? seed default)))
-              (recur (inc i) (conj bound value) filters
-                     (conj fields [(get-in db [:tables attribute]) nil nil value
-                                   (resolve-term seed default) true])))
-          (let [{:keys [source terms negative?]} (steps i)
+          (let [{:keys [source terms negative?] :as step} (steps i)
                 [e v] terms
                 table (get-in db [:tables source])
                 free? (and (variable? v) (not (contains? seed v)))
@@ -848,9 +843,10 @@
                 guarded? (and free? (= x v)
                               (or (not (variable? y)) (contains? seed y))
                               (cmp/scannable? (:type table) op k))]
-            (when (and table (= entity e) (not negative?)
-                       (not (get-in db [:schema source :many?]))
-                       (not (contains? bound v)))
+            (cond
+              (and table (= entity e) (not negative?)
+                   (not (get-in db [:schema source :many?]))
+                   (not (contains? bound v)))
               (let [column (cond
                              guarded? [table op k v]
                              free? [table nil nil v]
@@ -859,7 +855,15 @@
                     filter? (or guarded? (not free?))]
                 (recur (+ i (if guarded? 2 1)) (if free? (conj bound v) bound)
                        (if filter? (conj filters column) filters)
-                       (if filter? fields (conj fields column))))))))))))
+                       (if filter? fields (conj fields column))))
+              ;; Only a step that reads no source of its own can be a get-else.
+              (nil? table)
+              (when-some [{target :entity :keys [attribute default value test?]} (:optional step)]
+                (when (and (= entity target) (not test?) (not (contains? bound value))
+                           (or (not (variable? default)) (contains? seed default)))
+                  (recur (inc i) (conj bound value) filters
+                         (conj fields [(get-in db [:tables attribute]) nil nil value
+                                       (resolve-term seed default) true])))))))))))
 
 (defn- project-columns
   "Adds the rows to `out`, a transient set, and returns it. Without one the

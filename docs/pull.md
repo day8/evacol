@@ -6,6 +6,8 @@ and `d/pull-many` for a collection of IDs. A query answers “which
 entities?” with a set of rows. Pull answers “what is known about this
 entity?” with a map. Where a fact is a reference to another entity,
 the pull can [follow it](#nested) and return that entity's map too.
+A query can also ask for the maps itself, with a
+[pull expression in `:find`](#in-a-query).
 
 Pull finds an entity's attributes through the
 [entity directory](ea.md#entity-directory), so it reads only the
@@ -547,3 +549,40 @@ chain thousands of entities long doesn't exhaust the call stack.
 A request for many entities should therefore be one `d/pull-many`
 call. A `d/pull` for each ID returns the same maps, and reads every
 level again for every ID.
+
+## A query can return the maps in its rows { #in-a-query }
+
+A query and a pull are usually used together: the query finds the
+entities and the pull reads them. A
+[pull expression in `:find`](queries.md#pull-in-find) does both in
+one call. `(pull ?e pattern)` takes the place of the variable, and
+each row holds the map of the entity where it would have held the ID.
+The pattern is any pattern on this page.
+
+```clojure
+(d/q '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :salary ?pay] [(< ?pay 100000)]]
+     staff)
+;; => #{[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}]}
+```
+
+The query pulls the distinct entities of the column in one batch, in
+ascending order of ID, so it reads the EV tables as one
+[`d/pull-many`](#nested-batches) call over those entities would. The
+maps differ from those of `d/pull` in one respect. `d/pull` returns
+`nil` for an ID with no facts. A row always has its column, so there
+the entity is a map of its ID alone, as it is where a
+[nested pattern](#nested) meets a reference to such an entity.
+
+Two cases still call for `d/pull-many`.
+
+* **An order or a window.** A query result is a set. To show the
+  first twenty of a sorted list, query for the IDs and the sort key,
+  sort, cut, and [pull the window](#display-order). A pull expression
+  builds a map for every row.
+* **IDs that are already known.** A pull by ID needs no query.
+
+A [materialised view](views.md#pulled-columns) accepts a pull
+expression and keeps the maps current. That is what the two-call form
+cannot do: a view of IDs does not change when an attribute of one of
+its entities does, so a caller who pulls from it has nothing to tell
+them when to pull again.

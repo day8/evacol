@@ -14,16 +14,28 @@
         pay!     #(edit! [[101 %]])
         members  (rf/subscribe [::team/members] opts)
         total    (rf/subscribe [::team/headcount] opts)
+        cards    (rf/subscribe [::team/cards 100000] opts)
+        card     (fn [id] (first (filter #(= id (:db/id (first %))) @cards)))
         eli      #{[102 "Eli"]}]
     (try
       (let [initial (snapshot)]
         (check (and (= eli @members) (= 1 @total)) "Unexpected initial team")
+        (check (= #{[{:db/id 102 :name "Eli" :salary 120000}]} @cards) "Unexpected initial cards")
         (pay! 100000)
         (let [qualified (snapshot)
-              both @members]
+              both @members
+              eli-card (card 102)]
           (check (= #{[101 "Maya"] [102 "Eli"]} both) "Employee should join")
           (check (= 2 @total) "Wrong count")
+          (check (= [{:db/id 101 :name "Maya" :salary 100000}] (card 101)) "Card should join")
           (pay! 110000)
+          (check (= [{:db/id 101 :name "Maya" :salary 110000}] (card 101)) "Card should follow the salary")
+          (check (identical? eli-card (card 102)) "An unchanged card should keep identity")
+          (check (= (d/q '[:find (pull ?e [:name :salary]) :in $ ?minimum
+                           :where [?e :salary ?pay] [(>= ?pay ?minimum)]]
+                         (snapshot) 100000)
+                    @cards)
+                 "Cards should equal a fresh query")
           (check (= 110000 (:salary (d/pull (snapshot) [:salary] 101))) "Pay did not change")
           (check (identical? both @members) "Unchanged rows should keep identity")
           (check (= 2 (:advances (live/status members))) "Expected two incremental advances")
@@ -56,6 +68,7 @@
             (check (= 110000 (:salary (d/pull raised [:salary] 101))) "Sibling salary changed")
             (check (= both (d/q team/seniors raised)) "Sibling view changed"))))
       (finally
+        (rf/unsubscribe cards)
         (rf/unsubscribe total)
         (rf/unsubscribe members)))))
 

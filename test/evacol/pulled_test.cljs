@@ -37,7 +37,7 @@
 (deftest a-row-holds-the-map-that-pull-returns
   (let [db (db)
         named (d/q '[:find ?e :where [?e :name _]] db)]
-    (doseq [pattern ['[:name :age] '[*] '[:name {:manager [:name]}] '[:name :_manager]
+    (doseq [pattern ['[:name :age] '[*] '[] '[:name {:manager [:name]}] '[:name :_manager]
                      '[:name {:_manager [:name :age]}] '[:name {:friend [:name {:manager [:name]}]}]
                      '[:name {:manager ...}] '[:name {:manager 1}] '[:db/id] '[:tag :friend]
                      '[* {:manager [*]}] '[:name {:friend 2}]]]
@@ -49,6 +49,7 @@
              (d/q '[:find (pull ?e [:name]) :where [?e :name _]] db)
              (d/q '[:find (pull $ ?e [:name]) :where [?e :name _]] db)
              (d/q '[:find (pull ?e ?pattern) :in $ ?pattern :where [?e :name _]] db [:name])
+             (into #{} (mapcat #(d/q '[:find (pull ?e [:name]) :in $ ?e :where [?e :name _]] db %)) [1 2 3 4])
              (d/q '[:find (pull $ ?e ?pattern) :in $ ?pattern :where [?e :name _]] db '[:name]))))
     (testing "several elements, one variable twice, and a variable beside its map"
       (is (= #{[2 {:db/id 2 :name "Bob"} {:db/id 1 :name "Maya" :age 41} {:db/id 2 :dept :engineering}]
@@ -240,6 +241,32 @@
       (let [named (d/materialise derived :cards '[:find (pull ?e [:name :boss-name]) :where [?e :name _]])]
         (is (= "View still has dependents" (message #(d/drop-view named :boss-name))))
         (check (d/drop-view (d/drop-view named :cards) :boss-name))))))
+
+(deftest pulled-views-beside-other-views
+  (testing "a pulled column that the clauses bind to another value rejects the transaction"
+    (let [aged (d/materialise (db) :aged '[:find (pull ?a [:name]) :where [_ :age ?a]])]
+      (is (= #{[{:db/id 41}] [{:db/id 35}]} (d/view aged :aged)))
+      (is (= "Updating view :aged failed. A pulled variable must be bound to entity IDs"
+             (message #(d/db-with aged [[:db/add 2 :age 0]]))))
+      (is (= #{[{:db/id 41}] [{:db/id 35}]} (d/view aged :aged)))
+      (is (= #{[{:db/id 41}] [{:db/id 35}] [{:db/id 7}]}
+             (d/view (d/db-with aged [[:db/add 2 :age 7]]) :aged)))))
+  (testing "a view with a pulled column reads another view, which then cannot be dropped"
+    (let [base (d/materialise (db) :engineers '[:find ?e :where [?e :dept :engineering]])
+          cards '[:find (pull ?e [:name {:manager [:name]}]) :where [(:view :engineers) ?e]]
+          both (d/materialise base :cards cards)]
+      (is (= #{[{:db/id 1 :name "Maya"}] [{:db/id 2 :name "Bob" :manager {:db/id 1 :name "Maya"}}]}
+             (d/view both :cards) (d/q cards both)))
+      (is (= "View still has dependents" (message #(d/drop-view both :engineers))))
+      (maintained/follow both [[:engineers '[:find ?e :where [?e :dept :engineering]]] [:cards cards]] edits)
+      (is (= [] (:definitions (d/snapshot (d/drop-view (d/drop-view both :cards) :engineers)))))))
+  (testing "explain counts the groups of a counted view beside its pulls"
+    (let [counted (d/materialise (db) :per-dept '[:find ?d (count ?e) :where [?e :dept ?d]])
+          pulled (d/materialise (db) :per-manager '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]])]
+      (is (= 2 (get-in (d/explain counted :per-dept) [:value-counts :groups])))
+      (is (= 3 (get-in (d/explain pulled :per-manager) [:value-counts :groups])))
+      (is (= [{:variable '?m :pattern [:name] :entities 3 :entities-read 3}]
+             (:pulls (d/explain pulled :per-manager)))))))
 
 (deftest snapshots-drops-and-explain
   (let [db (maintained/register (db) views)

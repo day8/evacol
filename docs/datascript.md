@@ -215,16 +215,20 @@ Queries fall into three groups.
 * **Ports as written.** Patterns with a fixed attribute, joins on
   repeated variables, constants, the wildcard `_`, `:in` inputs in
   the scalar, collection, tuple and relation forms, arithmetic,
-  comparison predicates, `(not [...])` around one pattern, `or` and
+  comparison predicates, `get-else` on a single-valued attribute,
+  `missing?`, `(not [...])` around one pattern, `or` and
   `or-join` with `(and …)` groups as branches, `:with` and the six
   aggregates. Keep the
   [clause order](queries.md#clause-order), so that a variable is bound
   before a predicate or a negation uses it.
+* **Ports with a different result.** A pull expression inside `:find`
+  is accepted, and its maps have
+  [EvaCol's shape](#pull-in-find), not DataScript's.
 * **Needs rewriting.** Scalar, collection, tuple and map return forms,
-  pull expressions inside `:find`, attribute variables, several
-  databases, a binding nested inside another, arbitrary functions,
-  `not-join`, a `not` around several clauses, required variables in
-  `or-join` and rules. For one recursive rule,
+  attribute variables, several databases, a binding nested inside
+  another, arbitrary functions and built-ins such as `get-some` and
+  `ground`, `not-join`, a `not` around several clauses, required
+  variables in `or-join` and rules. For one recursive rule,
   reachability along a reference attribute,
   [`d/closure`](recursion.md#closure) maintains the transitive
   closure. It does not evaluate arbitrary recursive rules.
@@ -301,6 +305,74 @@ query, since a local variable ends inside its `or-join`.
      team)
 ;; => #{["Bob"] ["Nora"]}
 ```
+
+### `get-else` and `missing?` differ at the edges { #optional-values }
+
+[`get-else`](queries.md#get-else) and
+[`missing?`](queries.md#missing) give the same rows in both libraries
+for a declared, single-valued attribute: the value where the entity
+has one and the default where it has none. In both, `nil` is refused
+as the default, the entity must be bound before the clause, and an
+output variable that is already bound turns the clause into a test.
+
+The tests pin the differences below.
+
+| Form or value | DataScript 1.8.1 | EvaCol |
+| --- | --- | --- |
+| A many-valued attribute | Binds one of the entity's values, the first in sort order | Refused. A pattern binds each value. |
+| An attribute that no schema declares | Binds the default for every entity | Refused, as an undeclared attribute is in a pattern |
+| A bound value that is not an entity ID, such as a string | Refused when the query runs | Has no facts, so it gets the default |
+| `get-some` | Binds a pair of the first attribute found and its value | Refused. No clause binds a pair. |
+| A default of another type than the attribute | Accepted | Accepted |
+
+For example, a many-valued attribute is an error here.
+
+```clojure
+(def tagged
+  (d/db-with (d/empty-db {:name {:type :string} :tag {:type :string :many? true}})
+             [{:db/id 1 :name "Maya" :tag ["b" "a"]}]))
+
+(try (d/q '[:find ?e ?tag :where [?e :name _] [(get-else $ ?e :tag "none") ?tag]] tagged)
+     (catch :default error (ex-message error)))
+;; => "get-else needs a single-valued attribute. A pattern binds each value of a many-valued one"
+```
+
+DataScript 1.8.1 answers `#{[1 "a"]}` to the same query.
+
+### A pull in `:find` returns EvaCol's maps { #pull-in-find }
+
+A [pull expression in `:find`](queries.md#pull-in-find) is accepted in
+the forms DataScript accepts: `(pull ?e pattern)`, `(pull $ ?e pattern)`,
+a pattern given through `:in`, several expressions, one variable
+pulled twice, and a pull beside an aggregate or `:with`. The rows are
+the same rows. The maps in them are the maps of
+[EvaCol's pull](#nested-pull), so every difference listed there
+applies, and two more follow from the map standing in a row.
+
+| Case | DataScript 1.8.1 | EvaCol |
+| --- | --- | --- |
+| `:db/id` in the map | Only where the pattern asks for it | Always |
+| An entity with none of the attributes asked for | `nil` in the column, or a map of the ID where the pattern asks for `:db/id` | A map of the ID alone |
+| A reverse reference to an ID that has no facts | Shown | Not shown, as in `d/pull`. The map is the ID alone. |
+| A pulled variable bound to a string or a keyword | Refused when the query runs | Refused when the query runs |
+| A pulled variable bound to a number that names no entity | `nil`, or a map of the ID where the pattern asks for `:db/id` | A map of the ID alone |
+
+With `:db/id` written at every level of DataScript's pattern, and its
+vectors read as sets, the two libraries return equal rows for the
+patterns the cross-checks cover, apart from the reverse reference in
+the table and the cases under [nested pull](#nested-pull).
+
+```clojure
+(d/q '[:find (pull ?boss [:name]) :where [103 :manager ?boss]]
+     (d/db-with team [[:db/add 103 :manager 999]]))
+;; => #{[{:db/id 999}]}
+```
+
+DataScript 1.8.1 answers `#{[nil]}` to that query, and
+`#{[{:db/id 999}]}` when the pattern is `[:db/id :name]`.
+
+A view with a pulled column has no counterpart in DataScript, which
+keeps no query result current.
 
 The results of the shared part are
 [cross-checked against DataScript 1.8.1](testing.md#datascript-cross-checks)

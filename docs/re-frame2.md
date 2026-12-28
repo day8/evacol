@@ -98,6 +98,43 @@ separate live query with its own result. The option
 `{:sensitive [[]]}` concerns traces and is covered
 [below](#database-values-in-app-db).
 
+### A live query can return maps { #pulled-columns }
+
+The query of a live query can hold a
+[pull expression](queries.md#pull-in-find) in `:find`. The
+subscription's value is then a set of rows of maps, ready for a view
+function, and the reaction keeps the maps current as a
+[view with a pulled column](views.md#pulled-columns) does. The
+integration project registers a subscription for a card of everyone
+who earns at least a given amount.
+
+```cljs
+(rf/reg-sub ::cards
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find (pull ?e [:name :salary]) :in $ ?minimum
+                :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
+
+@(rf/subscribe [::cards 100000])
+;; => #{[{:db/id 102 :name "Eli" :salary 120000}]}
+```
+
+A query that returned `?e` alone would change only when someone
+crossed the threshold, and a component that pulled each ID for itself
+would have no cue to pull again after a raise. With the pull in the
+query, the subscription has a new value whenever a fact inside one of
+its maps changes. A raise for Eli replaces Eli's row. Every other row
+is the same object as before, so a component that is given one row
+and compares it by identity does not render again. A change to a fact
+that no pull read, such as an attribute the pattern does not name,
+leaves the whole value identical and the reaction does no work.
+
+The pattern can follow references, as in
+`(pull ?e [:name {:manager [:name]}])`. The subscription then also
+changes when the manager's name does. A pattern can be an input, and
+then each subscription vector with a different pattern is a separate
+live query, as with any other argument.
+
 Three further rules govern the handler.
 
 * **An empty path means app-db is the database.**

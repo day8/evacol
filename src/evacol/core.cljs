@@ -260,14 +260,16 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps histogram projection pulls]} (get-in db [:plans k])]
+  (let [{:keys [deps source reach steps histogram projection pulls base]} (get-in db [:plans k])]
     (cond-> {:dependencies deps :rows (count (view db k))}
       pulls (assoc :pulls (mapv (fn [{:keys [variable attrs]} {:keys [maps readers]}]
                                   {:variable variable :pattern attrs :entities (count maps)
                                    :entities-read (if (seq readers) (count readers) (count maps))})
                                 pulls (:els projection)))
       reach (assoc :closure source)
-      histogram (assoc :value-counts {:attribute histogram :groups (count (:support projection))})
+      ;; With a pulled column the rows of IDs are kept beside the rows of maps.
+      histogram (assoc :value-counts {:attribute histogram
+                                      :groups (count (:support (if pulls base projection)))})
       steps (assoc :steps (mapv describe-step steps)))))
 
 (defn- trim-arrangements [db]

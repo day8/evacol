@@ -68,8 +68,19 @@ binding. An input step extends each binding with every row of its
 collection, or, when its variables are already bound, keeps the
 bindings whose values are among those rows. An `or` step gives the
 same bindings to every branch and passes on what each branch produces.
-After the last step, `:find` turns the bindings into rows, and the
-result set holds each distinct row once.
+A [`get-else`](queries.md#get-else) step reads its attribute by entity
+ID for each binding and adds the value it finds, or the default. It
+drops no binding. After the last step, `:find` turns the bindings
+into rows, and the result set holds each distinct row once.
+
+A [pull expression](queries.md#pull-in-find) is not a step. The steps
+and `:find` produce rows that hold an entity ID in its column. The
+distinct IDs of the column are then sorted and pulled in
+[one batch](pull.md#nested-batches), and each row gets its map. An
+entity that stands in a hundred rows is pulled once, and a pattern
+three levels deep costs three reads of the tables however many rows
+there are. The pattern is compiled with the query, so a query whose
+plan is reused does not read its pattern again.
 
 The order of the clauses matters in three ways. It fixes what is known
 when each step runs, which decides that step's access path. It fixes
@@ -534,6 +545,12 @@ output.
 An entity that lacks an output attribute drops out at that read, as
 the pattern requires. A stored `false` is a value and stays.
 
+A [`get-else`](queries.md#get-else) on the same entity is one more
+output column. Its read gives the default where the column has no
+value, so no entity drops out there. That holds when its default is a
+constant or an `:in` input and its result is not tested by a later
+clause. Otherwise the query runs step by step.
+
 The query under [ID intersection](#id-intersection) has the same two
 tests and does different work. With `:find ?e` alone, each test scans
 its whole column, and the salary scan reports Nora. With `?name` in
@@ -541,8 +558,9 @@ its whole column, and the salary scan reports Nora. With `?name` in
 two engineers it found.
 
 **Limits.** Late materialisation is also not used when two patterns
-share a value variable, or when a clause is a negation, an arithmetic
-expression or a predicate that is not scannable.
+share a value variable, or when a clause is a negation, a
+`missing?`, an arithmetic expression or a predicate that is not
+scannable.
 
 ## A fused count tests and counts in one pass { #fused-counts }
 

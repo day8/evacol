@@ -297,6 +297,64 @@ fresh query after the same edit is the row to set them against.
 [a collection input](differential.md#inputs) describes the work
 behind the last row of each group.
 
+### A value that may be absent, and maps in the rows { #optional-values }
+
+[`get-else`](queries.md#get-else) binds the value of an attribute or
+a default, and [`missing?`](queries.md#missing) finds the entities
+with no value. A [pull expression](queries.md#pull-in-find) puts an
+entity's map in each row. All three run here on the 20,000 people of
+the [nested pulls](#nested-pulls), with the salary of every fourth
+person left out.
+
+<!-- results:optionalValues -->
+
+<!-- /results:optionalValues -->
+
+The first row returns a row for every person, 15,000 of them with a
+salary and 5,000 with the default. EvaCol reads the salary as
+[one more output column](execution.md#late-materialisation) of the
+person, so the query costs what the same query costs with a plain
+pattern in place of the `get-else`. The count tests the defaulted
+value with a predicate, which a column cannot do, and runs
+[step by step](execution.md#clause-order). `missing?` is a negated
+pattern and is timed as one.
+
+<!-- results:pulledRows -->
+
+<!-- /results:pulledRows -->
+
+In the first four rows the people are a
+[collection of IDs](queries.md#collection-inputs), 40 in order or
+1,024 scattered, and the pattern is flat or follows the reference to
+the leader. In the next two the query finds the 2,500 people named
+Ivan by scanning the names. A query with a collection input is
+[compiled on every call](execution.md#clause-order), and for 40 people
+that is most of EvaCol's time.
+
+The last row is the same result got the older way: a query for the
+IDs of the Ivans, then one `d/pull-many` over the sorted IDs. It
+returns a vector of maps where the pull expression returns a set of
+rows, and building that set, which hashes every map, is the
+difference between the two rows.
+
+A [view](views.md#pulled-columns) keeps the maps current. The rows
+below build the nested maps of the Ivans as a view and then make four
+edits: to an Ivan's own age, to the age of someone who leads an Ivan,
+and to a name so that one person enters the result or leaves it. The
+last pair repeats the first edit on a view of flat maps.
+
+<!-- results:pulledViews -->
+
+<!-- /results:pulledViews -->
+
+Each fresh query builds every map again. The view pulls the one
+entity whose map read the changed fact and replaces the one row that
+shows it, so its time does not grow with the number of rows. The view
+rows time EvaCol alone, and each includes the transaction that makes
+the edit.
+[How a pulled column is maintained](differential.md#pulled-columns)
+describes the work behind them.
+
 ### Fetching a page of records { #fetching-a-page-of-records }
 
 `pull-many` fetches names, ages and salaries for IDs the application

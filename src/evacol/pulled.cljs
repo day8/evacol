@@ -9,6 +9,11 @@
 (defn element? [term]
   (and (seq? term) (= 'pull (first term))))
 
+(defn present?
+  "Whether :find holds a pull element. Every query asks, so it builds nothing."
+  [find]
+  (reduce (fn [_ term] (if (element? term) (reduced true) false)) false find))
+
 (defn- fail [reason form]
   (throw (ex-info reason {:form form})))
 

@@ -62,6 +62,13 @@
               '[:find ?e :in $ ?minimum
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
 
+;; Each row holds a map, and the map follows the facts it was pulled from.
+(rf/reg-sub ::cards
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find (pull ?e [:name :salary]) :in $ ?minimum
+                :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
+
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))

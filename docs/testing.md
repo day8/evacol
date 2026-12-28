@@ -143,6 +143,28 @@ ClojureScript build.
   column, so that each size on either side of every
   [limit of the per-element strategy](execution.md#strategies) is
   covered.
+* **Optional values and pulled columns.** The
+  [optional-value tests](https://github.com/day8/evacol/blob/main/test/evacol/optional_test.cljs)
+  run [`get-else`](queries.md#get-else) and
+  [`missing?`](queries.md#missing) with every kind of default, entity
+  and output, inside the branches of an `or`, under collection inputs
+  and through a derived attribute, and pin the message of each form
+  that is refused. The
+  [pulled-column tests](https://github.com/day8/evacol/blob/main/test/evacol/pulled_test.cljs)
+  compare each row of a query that holds a
+  [pull expression](queries.md#pull-in-find) with `d/pull` of the same
+  entity, for flat, nested, reverse and recursive patterns. In both
+  files each view is followed through a list of transactions, as the
+  views of inputs and disjunction are. Generated histories of 30
+  transactions from 40 seeds add entities by temporary ID and by
+  upsert, retract entities, and change facts one and two references
+  away from the pulled entity. After the last transaction, what each
+  view with a pulled column keeps must equal what the same view keeps
+  when it is registered on the final database, so a map or an index
+  entry that should have been forgotten fails the test. Other tests
+  check that an unchanged row is the same object after another row
+  changed, and that a pattern with `*` follows a derived attribute
+  that is registered or dropped later.
 * **Transitive closure.** The
   [closure tests](https://github.com/day8/evacol/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that
@@ -219,6 +241,12 @@ three ways. They take collection, tuple and relation
 [`or-join`](queries.md#or-join), several with aggregates, and a
 further check pins the
 [forms that only one library accepts](datascript.md#inputs-and-or).
+A third history of 97 database states compares 20 queries that use
+`get-else`, `missing?` or a pull expression in `:find`, alone and
+beside aggregates, `:with`, `or` and collection inputs. DataScript's
+pattern names `:db/id` at every level and its vectors are read as
+sets. A further check pins the
+[cases where the two part](datascript.md#optional-values).
 Separate
 checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
@@ -264,6 +292,11 @@ transaction does. Five transactions of lookup refs and upserts run in
 both libraries on 40 people who each have a unique email address. The
 temporary IDs and the stored facts must agree after each, and so must
 pulls by lookup ref and the transactions that both libraries refuse.
+Twenty-one queries with `get-else`, `missing?` or a pull expression
+run on the same 40 people through 60 transactions. After each one
+DataScript's answer, a fresh EvaCol query and a materialised view
+must agree. One of the queries takes its pull pattern as an input,
+which DataScript's JavaScript API cannot be given.
 
 A separate history in the browser suite runs 17 queries on an initial
 database and 48 transactions, branching from an earlier database every

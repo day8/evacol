@@ -4,15 +4,18 @@ An EvaCol **query** is a vector of plain data with up to four
 sections. `:find` names what to return, `:where` lists the clauses
 that must hold, `:in` names the inputs and `:with` changes how
 aggregates count. A **clause** is one entry of `:where`. There are
-six kinds: a pattern, a predicate, an arithmetic expression, a
-negation, a disjunction and a view clause.
+eight kinds: a pattern, a predicate, an arithmetic expression, an
+optional value, a test for absence, a negation, a disjunction and a
+view clause.
 
 The language is a subset of the Datalog that DataScript and Datomic
 accept. It covers patterns over declared attributes, joins, inputs
 that bind one value or many, comparison predicates, arithmetic, three
-text predicates, the negation of one pattern, disjunction with `or`
-and `or-join`, and six aggregates. It has no attribute variables, no
-rules and no result shape other than a set of rows. [What the language omits](#limits) gives the full list.
+text predicates, a default for a value that is absent with `get-else`,
+the test `missing?`, the negation of one pattern, disjunction with
+`or` and `or-join`, six aggregates, and a pull expression in `:find`.
+It has no attribute variables, no rules and no result shape other
+than a set of rows. [What the language omits](#limits) gives the full list.
 
 [EAV and Datalog](eav.md) explains the ideas these forms rest on:
 what a pattern matches, how a shared variable joins two patterns and
@@ -42,7 +45,7 @@ to the end of the vector.
 
 | Section | Holds | Required |
 | --- | --- | --- |
-| `:find` | One **term** for each column of the result. A term is a variable or an [aggregate](aggregates.md) such as `(sum ?pay)`. | Yes |
+| `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](#pull-in-find) such as `(pull ?e [:name])`. | Yes |
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
 | `:in` | `$` for the database, then one binding for each [input](#inputs). | No |
 | `:where` | One or more clauses. | Yes |
@@ -72,7 +75,7 @@ query vector and keep its result current. The three are compared under
 
 A query contains no code. Its operators are symbols that the engine
 looks up in a fixed table, and the table holds only the operators on
-this page and the six aggregate functions. Nothing in a query is
+this page, the six aggregate functions and `pull`. Nothing in a query is
 evaluated as a function.
 
 `:where` holds clauses of these kinds.
@@ -82,6 +85,8 @@ evaluated as a function.
 | [Pattern](#patterns) | `[?e :salary ?pay]` | Matches the facts of one attribute and binds variables. |
 | [Predicate](#predicates) | `[(>= ?pay 100000)]` | Keeps a match when a test of two bound values holds. |
 | [Arithmetic expression](#arithmetic) | `[(/ ?pay 12) ?monthly]` | Computes a number and binds it to a new variable. |
+| [Optional value](#get-else) | `[(get-else $ ?e :manager 0) ?boss]` | Binds the value of an attribute, or a default where the entity has none. |
+| [Test for absence](#missing) | `[(missing? $ ?e :manager)]` | Keeps a match when the entity has no value for the attribute. |
 | [Negation](#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
 | [Disjunction](#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. |
 | [View clause](#view-clauses) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. |
@@ -494,6 +499,111 @@ Placed directly after the pattern that binds the string, it can be
 applied to [each distinct string of a block](execution.md#dictionary-scans)
 once.
 
+## `get-else` binds a value, or a default where there is none { #get-else }
+
+A pattern drops a match when the entity has no fact for its
+attribute. `[?e :manager ?boss]` matches Bob and Nora and says nothing
+about Maya, who has no manager. An **optional value** keeps such a
+match. The clause `[(get-else $ ?e :manager 0) ?boss]` binds `?boss`
+to the entity's manager where it has one, and to the default `0`
+where it has none.
+
+The call has four operands, in this order.
+
+| Operand | Holds |
+| --- | --- |
+| `$` | The database. It is always written. |
+| Entity | A variable that an earlier clause or `:in` bound, or an entity ID. |
+| Attribute | A declared attribute with one value for each entity. It can be a [derived attribute](derive.md). |
+| Default | Any value but `nil`, or a variable that an earlier clause or `:in` bound. |
+
+After the call comes the variable that receives the value.
+
+```clojure
+(d/q '[:find ?name ?boss
+       :where [?e :name ?name] [(get-else $ ?e :manager 0) ?boss]]
+     db)
+;; => #{["Maya" 0] ["Bob" 101] ["Nora" 102]}
+```
+
+The default is a value like any other once it is bound. A predicate
+can test it and an aggregate can count it. It need not have the type
+of the attribute: the default below is a string beside a reference
+attribute, and the second query takes its default from an input.
+
+```clojure
+(d/q '[:find ?name ?boss
+       :where [?e :name ?name] [(get-else $ ?e :manager "nobody") ?boss]]
+     db)
+;; => #{["Maya" "nobody"] ["Bob" 101] ["Nora" 102]}
+
+(d/q '[:find ?boss (count ?e)
+       :in $ ?none
+       :where [?e :name _] [(get-else $ ?e :manager ?none) ?boss]]
+     db -1)
+;; => #{[-1 1] [101 1] [102 1]}
+```
+
+Where the variable after the call is already bound, the clause tests
+the match and binds nothing. It keeps the match when the value, or the
+default where there is no value, equals what the variable holds. The
+query below asks who has entity 101 as their manager when a missing
+manager counts as 101.
+
+```clojure
+(d/q '[:find ?name
+       :in $ ?boss
+       :where [?e :name ?name] [(get-else $ ?e :manager 101) ?boss]]
+     db 101)
+;; => #{["Maya"] ["Bob"]}
+```
+
+The entity can be any bound value. An ID with no facts has no value
+for the attribute, and neither has a value that is not an entity ID,
+such as a string. Both get the default.
+
+```clojure
+(d/q '[:find ?e ?pay :in $ [?e ...] :where [(get-else $ ?e :salary 0) ?pay]]
+     db [101 999])
+;; => #{[101 120000] [999 0]}
+```
+
+Three forms are rejected when the query is compiled.
+
+* **A many-valued attribute.** An entity can hold several values of
+  it, and the clause binds one. A pattern binds each of them, and
+  [`missing?`](#missing) finds the entities with none.
+* **`nil` as the default.** A variable is never bound to `nil`.
+* **An entity that is not yet bound.** The clause reads one entity for
+  each match that reaches it. It cannot search the attribute for
+  entities.
+
+```clojure
+(try
+  (d/q '[:find ?e ?boss :where [(get-else $ ?e :manager 0) ?boss] [?e :name _]] db)
+  (catch :default error (ex-message error)))
+;; => "get-else needs a bound entity"
+```
+
+A [view maintains an optional value](differential.md#get-else) as it
+does any other clause.
+
+## `missing?` keeps a match when the entity has no value { #missing }
+
+The clause `[(missing? $ ?e :manager)]` keeps a match when the entity
+has no fact for the attribute. It binds nothing. It is the negation
+`(not [?e :manager _])` under the name that DataScript and Datomic
+give it, and the two forms compile to the same step.
+
+```clojure
+(d/q '[:find ?name :where [?e :name ?name] [(missing? $ ?e :manager)]] db)
+;; => #{["Maya"]}
+```
+
+The entity is a bound variable or an entity ID, and the attribute is
+declared. Unlike `get-else`, the attribute can be many-valued: the
+match is kept when the entity has none of its values.
+
 ## `(not […])` keeps a match when no fact fits { #negation }
 
 A **negation** is a list holding the symbol `not` and one pattern,
@@ -711,6 +821,93 @@ value out of a one-row, one-column result with `ffirst`.
 A term that is an aggregate changes what a row stands for. The result
 then has one row for each group of matches.
 
+## `(pull ?e pattern)` returns an entity's map in a row { #pull-in-find }
+
+A query returns entity IDs, and a program usually wants the attributes
+of those entities. A **pull expression** in `:find` returns them in
+the row. `(pull ?e pattern)` stands where a variable would, and its
+column holds the map that [`d/pull`](pull.md) returns for the entity
+bound to `?e`.
+
+```clojure
+(d/q '[:find ?e (pull ?e [:name :dept])
+       :where [?e :salary ?pay] [(>= ?pay 100000)]]
+     db)
+;; => #{[101 {:db/id 101 :name "Maya" :dept :engineering}] [103 {:db/id 103 :name "Nora" :dept :sales}]}
+```
+
+The pattern is any [pull pattern](pull.md#attribute-vector): a list of
+attributes, `*`, a map that [follows a reference](pull.md#nested),
+an underscore that [reads one backwards](pull.md#reverse) and
+[three dots that repeat](pull.md#recursion). The query below returns
+each employee who has a manager, with the manager's name inside the
+map.
+
+```clojure
+(d/q '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :manager _]] db)
+;; => #{[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] [{:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob"}}]}
+```
+
+The pattern can also be an input. `:in` names a variable for it, and
+the argument is the pattern. The form `(pull $ ?e pattern)`, which
+names the database, is accepted and means the same.
+
+```clojure
+(d/q '[:find (pull ?e ?card) :in $ ?card :where [?e :dept :sales]] db [:name :salary])
+;; => #{[{:db/id 103 :name "Nora" :salary 105000}]}
+```
+
+The variable is found as any other variable is. The clauses decide
+which rows there are, and each row then gets its maps. Three things
+follow.
+
+* **Several expressions can stand in one `:find`.** They can pull
+  different variables, or the same variable with different patterns.
+* **A pulled variable can stand beside an aggregate.** It is one of
+  the variables that the rows are [grouped by](aggregates.md), and
+  `:with` works as it does elsewhere.
+* **The entities are pulled together.** Each distinct entity of a
+  column is pulled once, in [one batch](pull.md#nested-batches) for
+  the column, however many rows it stands in.
+
+```clojure
+(d/q '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]] db)
+;; => #{[{:db/id 101 :name "Maya"} 1] [{:db/id 102 :name "Bob"} 1]}
+
+(d/q '[:find (pull ?e [:name]) (pull ?m [:name :dept]) :where [?e :manager ?m] [?e :dept :sales]] db)
+;; => #{[{:db/id 103 :name "Nora"} {:db/id 102 :name "Bob" :dept :engineering}]}
+```
+
+The map in a row always holds `:db/id`. `d/pull` returns `nil` for an
+ID with no facts, and a row cannot leave its column out, so an entity
+with no facts gives a map of its ID alone. That is also what a
+[nested pattern returns](pull.md#nested) for a reference to such an
+entity. In the query below the IDs are inputs, and 999 names nothing.
+
+```clojure
+(d/q '[:find (pull ?e [:name]) :in $ [?e ...] :where [(missing? $ ?e :manager)]] db [101 999])
+;; => #{[{:db/id 101 :name "Maya"}] [{:db/id 999}]}
+```
+
+A pulled variable must be bound to entity IDs. A row whose value is a
+string, a keyword or any other value that cannot be an ID throws when
+the query runs. A positive whole number is read as an ID whatever
+attribute it came from, as `d/pull` reads any number it is given.
+
+```clojure
+(try
+  (d/q '[:find (pull ?name [:dept]) :where [_ :name ?name]] db)
+  (catch :default error (ex-message error)))
+;; => "A pulled variable must be bound to entity IDs"
+```
+
+A pattern that is wrong is rejected with the message that `d/pull`
+gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)
+and a [live query](re-frame2.md#pulled-columns) accept a pull
+expression and keep its maps current. A
+[derived attribute](derive.md#derive) does not, since it stores one
+value for each entity.
+
 ## A clause can use only what earlier clauses bound { #clause-order }
 
 The binding rules follow the order in which the clauses are written.
@@ -726,6 +923,8 @@ Each kind of clause has its own requirement.
 | View clause | Nothing | Each of its variables that is not yet bound |
 | Predicate | Every variable among its operands | Nothing |
 | Arithmetic expression | Every variable among its operands. Its result must not be bound. | Its result |
+| `get-else` | Its entity, and its default where that is a variable | Its result, where that is not yet bound |
+| `missing?` | Its entity | Nothing |
 | Negation | Every variable in its pattern | Nothing |
 | `or` | What each branch needs, by the rules of its own clauses | The variables its branches bind, which are the same in every branch |
 | `or-join` | What each branch needs among the listed variables | Each listed variable that is not yet bound |
@@ -799,8 +998,10 @@ In `:where`:
   which `d/closure` maintains as an attribute that a pattern can
   match.
 * **Functions.** A predicate or an expression uses one of the
-  operators on this page, with two operands. A query cannot call a
-  ClojureScript function or any other built-in.
+  operators on this page, with two operands. `get-else` and
+  `missing?` are the only built-ins that read the database. A query
+  cannot call a ClojureScript function or any other built-in, such as
+  `get-some` or `ground`.
 
 In `:in`:
 
@@ -817,9 +1018,6 @@ In `:find`:
 * **Other result shapes.** The result is always a set of rows. The
   scalar form `?x .`, the collection form `[?x ...]`, the tuple form
   `[?x ?y]` and map results with `:keys` are rejected.
-* **Pull expressions.** `:find` cannot hold `(pull ?e […])`. A query
-  returns entity IDs, and [`d/pull-many`](pull.md#pull-many) reads the
-  attributes of those IDs.
 * **Other aggregates.** There are
   [six aggregate functions](aggregates.md#aggregate-functions) and no
   way to add one.
