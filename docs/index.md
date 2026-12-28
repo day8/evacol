@@ -26,7 +26,7 @@ Datalog views.
   [materialised views](views.md) update as the underlying facts change.
   While EvaCol is independent of re-frame2, it is no coincidence that
   these views can act as the substrate for re-frame2 subscriptions.
-* **Small implementation and bundle.** Approximately 3,400 lines of
+* **Small implementation and bundle.** Approximately 3,900 lines of
   ClojureScript. Adding EvaCol to our sample application costs just
   21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
 
