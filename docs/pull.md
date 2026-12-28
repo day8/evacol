@@ -461,3 +461,43 @@ are out of order or far apart is read with one lookup for each ID. In
 the [pull measurements](measurements.md#counts-and-page-reads),
 pulling two attributes for 4,096 of 65,536 employees took 0.43 ms when
 the IDs were adjacent and 0.61 ms when they were scattered.
+
+### A nested pattern is read one level at a time { #nested-batches }
+
+`d/pull-many` doesn't apply a [nested pattern](#nested) to one entity
+after another. It reads the top level of the pattern for every
+requested ID. It then collects the IDs that their references lead to,
+puts them in ascending order and reads the next level once for all of
+them, with the same walk of each EV table that a flat request gets. A
+pattern three levels deep therefore costs three such reads, however
+many entities were asked for.
+
+An entity that several others refer to is read once and its map is
+built once. Every reference to it holds that same map.
+
+In the database below, Bob and Nora both report to Maya. The pull asks
+for the two of them with their manager.
+
+```clojure
+(def flat-team (d/db-with staff [[:db/add 103 :manager 101]]))
+
+(def reports (d/pull-many flat-team [:name {:manager [:name]}] [102 103]))
+reports
+;; => [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}} {:db/id 103 :name "Nora" :manager {:db/id 101 :name "Maya"}}]
+(identical? (:manager (first reports)) (:manager (second reports))) ;; => true
+```
+
+The two results hold one map for Maya, which `identical?` confirms.
+The maps are immutable, so sharing one changes nothing a caller can
+see except the memory used.
+
+[Recursion](#recursion) is read in the same way. The pull first finds
+every entity that the recursive references can reach from the
+requested IDs, one batch of references at a time. It reads them all
+together and then assembles each result along its own path. The pull
+keeps the entities of the current path in a list of its own, so a
+chain thousands of entities long doesn't exhaust the call stack.
+
+A request for many entities should therefore be one `d/pull-many`
+call. A `d/pull` for each ID returns the same maps, and reads every
+level again for every ID.

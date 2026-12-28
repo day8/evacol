@@ -73,6 +73,57 @@
     (is (= {:db/id 1} (d/pull a [{}] 1)))
     (is (nil? (d/pull a [:name {:boss [:name]}] 99)))))
 
+(deftest a-map-decides-over-a-plain-entry-for-the-same-key
+  (let [a (db)
+        grace {:db/id 2 :boss {:db/id 1 :name "Ada"} :_boss #{{:db/id 3 :name "Mary"}}}]
+    (is (= grace
+           (d/pull a [:boss :_boss {:boss [:name] :_boss [:name]}] 2)
+           (d/pull a [{:boss [:name] :_boss [:name]} :_boss :boss] 2)
+           (d/pull a [{:_boss [:name]} :_boss :boss {:boss [:name]}] 2)))
+    ;; The later of two maps decides between them.
+    (is (= {:db/id 2 :boss {:db/id 1 :salary 95}}
+           (d/pull a [{:boss [:name]} {:boss [:salary]}] 2)))
+    (is (= {:db/id 4 :boss {:db/id 3 :boss {:db/id 2 :boss {:db/id 1}}}}
+           (d/pull a '[{:boss [:name]} {:boss ...}] 4)))
+    (is (= {:db/id 4 :boss {:db/id 3 :name "Mary"}}
+           (d/pull a '[{:boss ...} {:boss [:name]}] 4)))))
+
+(deftest one-map-serves-every-reference-to-the-same-entity
+  (let [a (d/db-with (db) [[:db/add 4 :boss 2] [:db/add 5 :boss 2]])
+        [mary joan lone again] (d/pull-many a [:name {:boss [:name {:boss [:name]}]}] [3 4 5 3])
+        chains (d/pull-many a '[:name {:boss ...}] [3 4 5])]
+    (is (= {:db/id 2 :name "Grace" :boss {:db/id 1 :name "Ada"}}
+           (:boss mary) (:boss joan) (:boss lone) (:boss again)))
+    (is (identical? (:boss mary) (:boss joan)))
+    (is (identical? (:boss mary) (:boss lone)))
+    (is (= [{:db/id 3 :name "Mary"} {:db/id 4 :name "Joan"} {:db/id 5 :name "Lone"}]
+           (mapv #(dissoc % :boss) chains)))
+    (is (apply identical? (map :boss chains)))))
+
+(deftest a-set-of-maps-of-any-size-is-an-ordinary-set
+  ;; Entity 1 refers to n others and each of them refers back to it.
+  (doseq [n [1 2 7 8 9 10 33 100]]
+    (let [others (range 2 (+ 2 n))
+          a (d/db-with (d/empty-db schema)
+                       (into [{:db/id 1 :name "hub" :follows (vec others)}]
+                             (map #(hash-map :db/id % :name (str "n" %) :boss 1))
+                             others))
+          maps (into #{} (map #(hash-map :db/id % :name (str "n" %))) others)
+          expect (fn [k v]
+                   (is (= maps v) [n k])
+                   (is (set? v) [n k])
+                   (is (= n (count v)) [n k])
+                   (is (= (hash maps) (hash v)) [n k])
+                   (is (every? #(contains? v %) maps) [n k])
+                   (is (not (contains? v {:db/id 2})) [n k])
+                   (is (= maps (conj v (first maps)) (into #{} v)) [n k])
+                   (is (= (disj maps (first maps)) (disj v (first maps))) [n k]))]
+      (expect :follows (:follows (d/pull a [{:follows [:name]}] 1)))
+      (expect :_boss (:_boss (d/pull a [{:_boss [:name]}] 1)))
+      (expect :depth (:follows (d/pull a '[:name {:follows 1}] 1)))
+      (expect :back (:_boss (d/pull a '[:name {:_boss ...}] 1)))
+      (is (= (set others) (:_boss (d/pull a [:_boss] 1)))))))
+
 (deftest a-target-with-no-facts-keeps-its-id
   (let [a (db)]
     (is (= {:db/id 5 :boss {:db/id 99}} (d/pull a [{:boss [:name]}] 5)))
@@ -149,7 +200,16 @@
     (is (fails-with? "Entity IDs must be positive uint32 integers"
                      #(d/pull a [{:boss [:name]}] 0)))
     (is (fails-with? "Entity IDs must be positive uint32 integers"
-                     #(d/pull-many a [{:boss [:name]}] [1 4294967296])))))
+                     #(d/pull-many a [{:boss [:name]}] [1 4294967296])))
+    ;; Every ID is checked before the first is read, whatever the pattern.
+    (doseq [pattern ['[:name {:boss [:name]}] '[{:boss ...}] '[{:_boss 2}] '[* {:follows [*]}]]
+            id [0 -1 1.5 4294967296 "1" nil :a]]
+      (is (fails-with? "Entity IDs must be positive uint32 integers"
+                       #(d/pull a pattern id))
+          [pattern id])
+      (is (fails-with? "Entity IDs must be positive uint32 integers"
+                       #(d/pull-many a pattern [1 2 id]))
+          [pattern id]))))
 
 (deftest an-underscore-reads-a-reference-backwards
   (let [a (db)]
@@ -292,6 +352,78 @@
       (is (= (mapv #(oracle snap pattern %) ids) (d/pull-many snap pattern ids))
           (pr-str pattern ids)))))
 
+(deftest a-depth-is-counted-along-each-path
+  ;; Entity 2 is reached twice: straight from 1, with one level of
+  ;; :follows left, and through 3, with none.
+  (let [a (d/db-with (d/empty-db schema)
+                     [{:db/id 1 :name "n1" :boss 2 :follows [3]}
+                      {:db/id 2 :name "n2" :follows [5]}
+                      {:db/id 3 :name "n3" :boss 2}
+                      {:db/id 5 :name "n5"}])
+        pattern '[:name {:boss ... :follows 1}]
+        expected {:db/id 1 :name "n1"
+                  :boss {:db/id 2 :name "n2" :follows #{{:db/id 5 :name "n5"}}}
+                  :follows #{{:db/id 3 :name "n3"
+                              :boss {:db/id 2 :name "n2" :follows #{{:db/id 5}}}}}}]
+    (is (= expected (oracle a pattern 1)))
+    (is (= expected (d/pull a pattern 1)))
+    (is (= [expected (oracle a pattern 3) expected] (d/pull-many a pattern [1 3 1])))
+    (is (= (oracle a '[:name {:follows 1 :boss ...}] 1) (d/pull a '[:name {:follows 1 :boss ...}] 1)))))
+
+(deftest small-graphs-with-cycles-agree-with-the-oracle
+  ;; Seven entities whose references are drawn by a fixed sequence. Most
+  ;; of these graphs have cycles and entities reached along several paths.
+  (let [patterns '[[:name {:boss ...}]
+                   [:name {:follows ...}]
+                   [{:boss ... :follows ...}]
+                   [:name {:boss ... :follows 1}]
+                   [:name {:boss 2 :follows 1 :_mentor ...}]
+                   [{:_boss ... :_follows 2}]
+                   [:name {:follows 3}]
+                   [* {:mentor ... :_boss 1 :follows [:name {:boss ...}]}]
+                   [{:follows [{:follows ... :boss 1}] :_follows ...}]]]
+    (doseq [seed [1 2 3 4 5 6]]
+      (let [state (atom seed)
+            draw (fn [n] (mod (swap! state #(mod (+ 12345 (* 1103515245 %)) 2147483648)) n))
+            people (vec (for [e (range 1 8)]
+                          (cond-> {:db/id e :name (str "n" e)}
+                            (pos? (draw 4)) (assoc :boss (inc (draw 8)))
+                            (zero? (draw 3)) (assoc :mentor (inc (draw 7)))
+                            (pos? (draw 3)) (assoc :follows (vec (distinct [(inc (draw 7)) (inc (draw 7))]))))))
+            a (d/db-with (d/empty-db schema) people)
+            ids (vec (range 1 9))]
+        (doseq [pattern patterns]
+          (let [expected (mapv #(oracle a pattern %) ids)]
+            (is (= expected (d/pull-many a pattern ids)) (pr-str seed pattern))
+            (is (= (vec (rseq expected)) (d/pull-many a pattern (vec (rseq ids)))) (pr-str seed pattern))
+            (is (= expected (mapv #(d/pull a pattern %) ids)) (pr-str seed pattern))))))))
+
+(deftest a-compiled-pattern-serves-its-own-schema-only
+  (let [a (db)
+        other (d/db-with (d/empty-db {:name {:type :string} :_boss {:type :string}
+                                      :boss {:type :string}})
+                         [{:db/id 2 :name "Else" :_boss "itself" :boss "text"}])
+        pattern [:name :_boss]
+        nested [:name {:boss [:name]}]]
+    (dotimes [_ 2]
+      (is (= {:db/id 2 :name "Grace" :_boss #{3}} (d/pull a pattern 2)))
+      (is (= {:db/id 2 :name "Else" :_boss "itself"} (d/pull other pattern 2)))
+      (is (= {:db/id 2 :name "Grace" :boss {:db/id 1 :name "Ada"}} (d/pull a nested 2)))
+      (is (fails-with? "A nested pull needs a reference attribute" #(d/pull other nested 2)))
+      (is (fails-with? "A nested pull needs a reference attribute" #(d/pull-many other nested []))))
+    ;; A list equals a vector of the same entries and is still no pattern.
+    (is (= [:name {:boss [:name]}] [:name {:boss (list :name)}]))
+    (is (fails-with? "A map in a pull needs a pattern, ... or a depth"
+                     #(d/pull a [:name {:boss (list :name)}] 2)))
+    (is (fails-with? "A map in a pull needs a pattern, ... or a depth"
+                     #(d/pull-many a [:name {:boss (list :name)}] [2])))
+    (is (fails-with? "Pull expects an attribute vector"
+                     #(d/pull a (list :name {:boss [:name]}) 2)))
+    ;; A new attribute gives the same pattern a new meaning.
+    (let [grown (d/closure a :_boss :boss)]
+      (is (= {:db/id 3 :name "Mary" :_boss #{2 1}} (d/pull grown pattern 3)))
+      (is (= {:db/id 3 :name "Mary" :_boss #{4}} (d/pull a pattern 3))))))
+
 (deftest a-derived-reference-can-be-followed
   (let [a (d/closure (db) :above :boss)]
     (is (= {:db/id 4 :name "Joan"
@@ -303,7 +435,7 @@
            (d/pull a [{:_above [:name]}] 2)))))
 
 (deftest a-long-chain-and-a-shared-ancestor
-  (let [n 300
+  (let [n 3000
         half (quot n 2)
         a (d/db-with (d/empty-db schema)
                      (for [e (range 1 (inc n))]
@@ -312,7 +444,9 @@
         rows (d/pull-many a '[:salary {:boss ...}] [1 half 1 n])]
     (is (= [(dec n) (- n half) (dec n) 0] (mapv depth rows)))
     (is (= {:db/id n :salary n} (get-in (first rows) (repeat (dec n) :boss))))
-    (is (= (get-in (first rows) (repeat (dec half) :boss)) (second rows)))
+    ;; The chain above the middle entity is built once and shared.
+    (is (identical? (get-in (first rows) (repeat (dec half) :boss)) (second rows)))
+    (is (identical? (first rows) (nth rows 2)))
     (is (= 7 (depth (d/pull a [{:boss 6}] 1))))))
 
 (deftest a-larger-graph-in-any-request-order

@@ -1,99 +1,479 @@
 (ns evacol.pull
   "Read entities as maps. A flat pattern reads columns. A nested pattern
-   also follows references."
+   also follows references, for a whole batch of entities at a time."
   (:require [evacol.facts :as facts]
             [evacol.storage :as storage]))
+
+;; A compiled pattern. fields are its plain attributes and manys says
+;; which of them are many-valued. A link leads to the entities of another
+;; level, or to bare IDs when it has no level. A loop leads back to the
+;; level that holds it. keys are the keys of a row in column order: the
+;; fields, then the links. Only the first proof columns hold facts of the
+;; entity itself.
+(deftype Level [^:mutable all? ^:mutable fields ^:mutable manys ^:mutable links ^:mutable loops
+                ^:mutable keys ^:mutable proof])
+(deftype Join [key attr back? many? level depth])
+
+;; One entity on the path of a level that repeats: its map so far, the
+;; loop being followed and the maps of that loop's targets.
+(deftype Frame [i left before ^:mutable m ^:mutable q ^:mutable ids ^:mutable p ^:mutable acc])
+
+(declare pull rows)
 
 (defn- backwards
   "The attribute that an entry such as :_manager reads from value to
    entity, or nil. A declared attribute of that very name is read as itself."
-  [db x]
-  (when (and (keyword? x) (not (contains? (:tables db) x)) (= "_" (subs (name x) 0 1)))
+  [tables x]
+  (when (and (keyword? x) (not (contains? tables x)) (= "_" (.charAt (name x) 0)))
     (let [a (keyword (namespace x) (subs (name x) 1))]
-      (when (contains? (:tables db) a) a))))
+      (when (contains? tables a) a))))
 
-(defn- check-reference [db x]
-  (let [a (or (backwards db x) x)]
-    (facts/table db a)
-    (when-not (= :ref (get-in db [:schema a :type]))
-      (throw (ex-info (if (= a x)
-                        "A nested pull needs a reference attribute"
-                        "A reverse pull needs a reference attribute")
-                      {:attribute a})))))
+(defn- spelling
+  "A keyword's text. Two keywords of one text need not be one object."
+  [^Keyword k]
+  (.-fqn k))
 
-(defn- check-pattern
-  "Throw unless every entry of a pattern can be read, at every depth."
+;; What a plain entry is compiled with, where a map gives a pattern.
+(def ^:private plain (js-obj))
+
+(defn- compile-level
+  "Check a pattern at every depth and turn it into levels."
   [db attrs]
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (run! (fn [x]
-          (cond
-            (or (= :db/id x) (= '* x)) nil
-            (map? x)
-            (reduce-kv (fn [_ k sub]
-                         (check-reference db k)
-                         (cond
-                           (vector? sub) (check-pattern db sub)
-                           (or (= '... sub) (and (js/Number.isInteger sub) (pos? sub))) nil
-                           :else (throw (ex-info "A map in a pull needs a pattern, ... or a depth"
-                                                 {:attribute k :pattern sub}))))
-                       nil x)
-            (backwards db x) (check-reference db x)
-            :else (facts/table db x)))
-        attrs))
+  (let [tables (:tables db)
+        schema (:schema db)
+        level (Level. false nil nil nil nil nil 0)
+        fields (array)
+        ;; What each name in the pattern stands for: true for a field, or
+        ;; the join of a key. A map decides over a plain entry, and the
+        ;; later of two maps decides between them.
+        names (js/Map.)
+        join (fn [_ k sub]
+               (let [a (or (backwards tables k) k)
+                     spec (get schema a)
+                     back? (not (identical? a k))
+                     many? (or back? (true? (:many? spec)))]
+                 (when-not (contains? tables a)
+                   (throw (ex-info "Unknown attribute" {:attribute a})))
+                 (when-not (= :ref (:type spec))
+                   (throw (ex-info (if back?
+                                     "A reverse pull needs a reference attribute"
+                                     "A nested pull needs a reference attribute")
+                                   {:attribute a})))
+                 (.set names (spelling k)
+                       (cond
+                         (identical? plain sub) (Join. k a back? many? nil nil)
+                         (vector? sub) (Join. k a back? many? (compile-level db sub) nil)
+                         (= '... sub) (Join. k a back? many? level 0)
+                         (and (js/Number.isInteger sub) (pos? sub)) (Join. k a back? many? level sub)
+                         :else (throw (ex-info "A map in a pull needs a pattern, ... or a depth"
+                                               {:attribute k :pattern sub}))))
+                 nil))
+        links (array)
+        back (array)
+        loops (array)]
+    (dotimes [i (count attrs)]
+      (let [x (nth attrs i)]
+        (cond
+          (map? x) (reduce-kv join nil x)
+          (contains? tables x) (when-not (.has names (spelling x))
+                                 (.set names (spelling x) true)
+                                 (.push fields x))
+          (= '* x) (set! (.-all? level) true)
+          (= :db/id x) nil
+          (backwards tables x) (when-not (.has names (spelling x)) (join nil x plain))
+          :else (throw (ex-info "Unknown attribute" {:attribute x})))))
+    ;; Forward links come first. Only their values show that an entity exists.
+    (.forEach names (fn [j]
+                      (when-not (true? j)
+                        (.push (cond (some? (.-depth ^Join j)) loops (.-back? ^Join j) back :else links) j))))
+    (set! (.-fields level) (.filter fields #(true? (.get names (spelling %)))))
+    (set! (.-manys level) (.map (.-fields level) #(true? (:many? (get schema %)))))
+    (set! (.-links level) (.concat links back))
+    (set! (.-loops level) loops)
+    (set! (.-keys level) (.concat (.-fields level) (.map (.-links level) #(.-key ^Join %))))
+    (set! (.-proof level) (+ (alength (.-fields level)) (alength links)))
+    level))
 
-(defn- nested
-  "One entity under a checked pattern, or nil for an entity with no facts.
-   Recursion applies the same pattern again. seen holds the entities it has
-   been applied to on the way here, and limits the levels left to each key
-   that gave a depth."
-  [db attrs e seen limits]
-  (when-some [present (get (:directory db) e)]
-    (let [seen (conj seen e)
-          schema (:schema db)
-          tables (:tables db)
-          many? #(:many? (get schema %))
-          value (fn [a]
-                  (if (many? a)
-                    (storage/lookup (get tables a) e)
-                    (storage/lookup-one (get tables a) e)))
-          ;; Every entity that refers to this one through a, as a set.
-          referrers (fn [k]
-                      (when-some [a (backwards db k)]
-                        (seq (storage/seek-value (get tables a) e))))
-          ;; A reference always names its target. The map of a target that
-          ;; is not expanded holds that ID and nothing else: a target with
-          ;; no facts, one already on this path, or one past the depth.
-          child (fn [k sub id]
-                  (let [left (get limits k sub)]
-                    (or (cond
-                          (vector? sub) (nested db sub id #{} {})
-                          (or (contains? seen id) (= 0 left)) nil
-                          :else (nested db attrs id seen
-                                        (if (number? left) (assoc limits k (dec left)) limits)))
-                        {:db/id id})))
-          plain (reduce (fn [m a]
-                          (if (and (keyword? a) (contains? present a))
-                            (assoc m a (value a))
-                            m))
-                        {:db/id e}
-                        (if (some #(= '* %) attrs) present attrs))]
-      (reduce (fn [m x]
-                (cond
-                  (map? x)
-                  (reduce-kv (fn [m k sub]
-                               (cond
-                                 (contains? present k)
-                                 (assoc m k (if (many? k)
-                                              (into #{} (map #(child k sub %)) (value k))
-                                              (child k sub (value k))))
-                                 (referrers k)
-                                 (assoc m k (into #{} (map #(child k sub %)) (referrers k)))
-                                 :else m))
-                             m x)
-                  (referrers x) (assoc m x (set (referrers x)))
-                  :else m))
-              plain attrs))))
+(defn- same?
+  "Is b the pattern a, which has been compiled? A list equals a vector of
+   the same entries and is no pattern, so equality alone cannot say."
+  [a b]
+  (cond
+    (identical? a b) true
+    (vector? a) (and (vector? b)
+                     (== (count a) (count b))
+                     (loop [i 0]
+                       (or (== i (count a))
+                           (and (same? (nth a i) (nth b i)) (recur (inc i))))))
+    (map? a) (and (map? b)
+                  (== (count a) (count b))
+                  (reduce-kv (fn [_ k sub]
+                               (or (and (contains? b k) (same? sub (get b k)))
+                                   (reduced false)))
+                             true a))
+    :else (= a b)))
+
+;; The levels last compiled for each pattern, by the pattern's hash. They
+;; hold no database state, so they serve every database of one schema. A
+;; pattern written in place is a new vector at every call and still finds
+;; its levels here.
+(defonce ^:private plans (js/Map.))
+
+(defn- plan [db attrs]
+  (let [schema (:schema db)
+        code (hash attrs)
+        hit (.get plans code)]
+    (if (and hit (identical? schema (aget hit 0)) (same? (aget hit 1) attrs))
+      (aget hit 2)
+      (let [level (compile-level db attrs)]
+        (when (< 255 (.-size plans)) (.clear plans))
+        (.set plans code #js [schema attrs level])
+        level))))
+
+(defn- survey
+  "How to read a batch of IDs: an order to visit them in, unless they
+   already ascend, or what the directory knows of each when a lookup per
+   ID is cheaper than a walk."
+  [db ids]
+  (let [n (alength ids)
+        ordered? (loop [i 0 prev 0 ordered? true]
+                   (if (== i n) ordered?
+                       (let [e (aget ids i)]
+                         (facts/check-id e)
+                         (recur (inc i) e (and ordered? (<= prev e))))))
+        ;; Avoid sorting a small scattered request or walking thousands
+        ;; of intervening blocks for distant, already ordered IDs. One ID
+        ;; needs no walk at all.
+        points? (or (== n 1)
+                    (and (< n 128)
+                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n)))))
+        dir (:directory db)]
+    #js [(when-not (or ordered? points?)
+           (let [order (js/Uint32Array. n)]
+             (dotimes [i n] (aset order i i))
+             (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
+         ;; An unknown entity in a scattered request costs no lookups.
+         (when points? (.map ids #(contains? dir %)))]))
+
+(defn- members
+  "The IDs of a set, or the one ID that stands for a set of one, as an
+   array. The map inside a set is walked without making a sequence of it."
+  [entry]
+  (cond
+    (number? entry) (array entry)
+    (instance? PersistentHashSet entry)
+    (reduce-kv (fn [ids id _] (.push ids id) ids) (array) (.-hash-map ^PersistentHashSet entry))
+    :else (to-array entry)))
+
+(defn- column
+  "One attribute's values in request order. A hole reads as nil. The
+   values of a many-valued attribute are a set, or an array for a caller
+   that follows them."
+  [t many? ids how arrays?]
+  (let [n (alength ids)
+        col (js/Array. n)]
+    (if-some [known (aget how 1)]
+      (dotimes [i n]
+        (when (aget known i)
+          (let [e (aget ids i)
+                v (if many? (storage/lookup t e) (storage/lookup-one t e))]
+            (when (if many? (seq v) (some? v))
+              (aset col i (if (and many? arrays?) (members v) v))))))
+      (storage/gather! t many? ids (aget how 0) col arrays?))
+    col))
+
+(defn- references
+  "Where a join leads from each ID: one ID, or an array of them when the
+   join can lead to many. A reverse join that is not followed keeps the
+   entry of the reverse index as it is."
+  [tables ^Join j ids how]
+  (let [t (get tables (.-attr j))]
+    (if (.-back? j)
+      (let [index (:index t)
+            follow? (or (.-level j) (.-depth j))
+            n (alength ids)
+            col (js/Array. n)]
+        (dotimes [i n]
+          (when-some [entry (get index (aget ids i))]
+            (aset col i (if follow? (members entry) entry))))
+        col)
+      (column t (.-many? j) ids how true))))
+
+(defn- ascending
+  "The distinct IDs of an array in ascending order, which is often how
+   they arrive."
+  [ids]
+  (let [n (alength ids)
+        sorted (if (loop [i 1] (or (>= i n) (and (<= (aget ids (dec i)) (aget ids i)) (recur (inc i)))))
+                 ids
+                 (.sort (js/Uint32Array. ids)))
+        out (array)]
+    (loop [i 0 prev 0]
+      (when (< i n)
+        (let [id (aget sorted i)]
+          (when-not (== id prev) (.push out id))
+          (recur (inc i) id))))
+    out))
+
+(defn- position
+  "Where an ID is in the ascending array that holds it. References often
+   arrive in order, so the place after the last one found is tried first."
+  [ids id near]
+  (let [next (inc near)]
+    (cond
+      (== (aget ids near) id) near
+      (and (< next (alength ids)) (== (aget ids next) id)) next
+      :else (loop [lo 0 hi (dec (alength ids))]
+              (let [mid (unsigned-bit-shift-right (+ lo hi) 1)
+                    x (aget ids mid)]
+                (cond (== x id) mid
+                      (< x id) (recur (inc mid) hi)
+                      :else (recur lo (dec mid))))))))
+
+(defn- set-of
+  "A set of maps for different IDs, so no two of them are equal and a
+   small set needs no comparison at all."
+  [maps]
+  (let [n (alength maps)]
+    (if (<= n (.-HASHMAP-THRESHOLD PersistentArrayMap))
+      (let [kvs (js/Array. (* 2 n))]
+        (dotimes [i n]
+          (aset kvs (* 2 i) (aget maps i))
+          (aset kvs (inc (* 2 i)) nil))
+        (PersistentHashSet. nil (PersistentArrayMap. nil n kvs nil) nil))
+      (.fromArray PersistentHashSet maps true))))
+
+(defn- follow!
+  "Replace each reference in a link's column by the map it leads to, or
+   by a set of them. Each target is read once, however many refer to it."
+  [db ^Join j col]
+  (let [n (alength col)]
+    (if-some [level (.-level j)]
+      (let [many? (.-many? j)
+            all (array)]
+        (dotimes [i n]
+          (when-some [v (aget col i)]
+            (if many?
+              (dotimes [k (alength v)] (.push all (aget v k)))
+              (.push all v))))
+        (when (pos? (alength all))
+          ;; Sorting the targets finds the distinct ones and puts them in
+          ;; the order that reads them fastest.
+          (let [kids (ascending all)
+                maps (rows db level kids true)]
+            (loop [i 0 at 0]
+              (when (< i n)
+                (recur (inc i)
+                       (if-some [v (aget col i)]
+                         (if many?
+                           (let [at (areduce v k at at
+                                             (let [at (position kids (aget v k) at)]
+                                               (aset v k (aget maps at))
+                                               at))]
+                             (aset col i (set-of v))
+                             at)
+                           (let [at (position kids v at)]
+                             (aset col i (aget maps at))
+                             at))
+                         at)))))))
+      ;; An underscore entry outside a map. Its IDs stay as they are.
+      (dotimes [i n]
+        (when-some [v (aget col i)] (aset col i (storage/entry-set v)))))))
+
+(defn- pulled
+  "Build one row at its final size, or nil for an unknown entity. Only
+   the first `proof` columns hold facts of the entity itself."
+  [dir known e keys cols proof i]
+  (let [nf (alength keys)
+        found (loop [f 0 c 0]
+                (if (== f nf) c
+                    (recur (inc f) (if (nil? (aget cols f i)) c (inc c)))))]
+    ;; A value proves the entity exists. Only an empty row needs the
+    ;; directory, unless a scattered request has already read it.
+    (when (or (if (== proof nf)
+                (pos? found)
+                (loop [f 0] (and (< f proof) (or (some? (aget cols f i)) (recur (inc f))))))
+              (if known (aget known i) (contains? dir e)))
+      (let [kvs (js/Array. (* 2 (inc found)))]
+        (aset kvs 0 :db/id)
+        (aset kvs 1 e)
+        (loop [f 0 j 2]
+          (when (< f nf)
+            (let [v (aget cols f i)]
+              (recur (inc f)
+                     (if (nil? v) j
+                         (do (aset kvs j (aget keys f))
+                             (aset kvs (inc j) v)
+                             (+ j 2)))))))
+        ;; The same map types as assoc. A wide row needs a hash map.
+        (if (< found (.-HASHMAP-THRESHOLD PersistentArrayMap))
+          (PersistentArrayMap. nil (inc found) kvs nil)
+          (.fromArray PersistentHashMap kvs true))))))
+
+(def ^:private everything '[*])
+
+(defn- fixed
+  "Each ID's map without the loops of its level, or nil where the entity
+   has no facts."
+  [db ^Level level ids]
+  (let [n (alength ids)
+        how (survey db ids)
+        tables (:tables db)
+        links (.-links level)
+        followed (.map links (fn [j]
+                               (let [col (references tables j ids how)]
+                                 (follow! db j col)
+                                 col)))
+        out (js/Array. n)]
+    (if (.-all? level)
+      (dotimes [i n]
+        (aset out i (when-some [m (pull db everything (aget ids i))]
+                      (areduce links q m m
+                               (if-some [v (aget followed q i)]
+                                 (assoc m (.-key ^Join (aget links q)) v)
+                                 m)))))
+      (let [fields (.-fields level)
+            manys (.-manys level)
+            cols (.concat (.map fields (fn [a f] (column (get tables a) (aget manys f) ids how false)))
+                          followed)
+            keys (.-keys level)
+            proof (.-proof level)
+            dir (:directory db)
+            known (aget how 1)]
+        (dotimes [i n]
+          (aset out i (pulled dir known (aget ids i) keys cols proof i)))))
+    out))
+
+(defn- grown
+  "Rows of a level that repeats itself along its loops. Every entity the
+   loops can reach is read in one batch. Each row is then assembled from
+   those parts along its own path."
+  [db ^Level level ids stub?]
+  (let [loops (.-loops level)
+        nl (alength loops)
+        tables (:tables db)
+        at (js/Map.)
+        found (array)
+        note (fn [into id]
+               (let [size (.-size at)]
+                 (.set at id -1)
+                 (when (< size (.-size at)) (.push found id) (.push into id))))
+        roots (array)
+        _ (dotimes [k (alength ids)] (note roots (aget ids k)))
+        ;; No path is longer than its depths allow together.
+        bound (areduce loops q total 0
+                       (let [depth (.-depth ^Join (aget loops q))]
+                         (if (zero? depth) js/Infinity (+ total depth))))
+        _ (loop [frontier (ascending roots) round 0]
+            (when (and (pos? (alength frontier)) (< round bound))
+              (let [how (survey db frontier)
+                    reached (array)]
+                (dotimes [q nl]
+                  (let [col (references tables (aget loops q) frontier how)]
+                    (dotimes [i (alength frontier)]
+                      (when-some [v (aget col i)]
+                        (if (number? v)
+                          (note reached v)
+                          (dotimes [k (alength v)] (note reached (aget v k))))))))
+                (recur (ascending reached) (inc round)))))
+        nodes (ascending found)
+        n (alength nodes)
+        _ (dotimes [i n] (.set at (aget nodes i) i))
+        base (fixed db level nodes)
+        how (survey db nodes)
+        refs (.map loops #(references tables % nodes how))
+        on-path (js/Uint8Array. n)
+        ;; A map built without meeting its own path is the same on every
+        ;; path, so it is kept. A depth makes it depend on the levels left.
+        kept (when (.every loops #(zero? (.-depth ^Join %))) (js/Array. n))
+        cuts (array 0)
+        stack (array)
+        open (fn [i left]
+               (aset on-path i 1)
+               (.push stack (Frame. i left (aget cuts 0) (aget base i) 0 nil 0 nil)))
+        ;; A chain of references can be longer than the call stack is
+        ;; deep, so the entities of the current path are kept in a stack.
+        build (fn [root left]
+                (open root left)
+                (loop []
+                  (let [^Frame f (aget stack (dec (alength stack)))
+                        q (.-q f)]
+                    (cond
+                      ;; Every loop of this entity is in its map.
+                      (== q nl)
+                      (let [m (.-m f)]
+                        (.pop stack)
+                        (aset on-path (.-i f) 0)
+                        (when (and kept (== (.-before f) (aget cuts 0)))
+                          (aset kept (.-i f) m))
+                        (if (zero? (alength stack))
+                          m
+                          (let [^Frame above (aget stack (dec (alength stack)))]
+                            (.push (.-acc above) m)
+                            (recur))))
+                      ;; Begin the next loop, if the entity has it.
+                      (nil? (.-ids f))
+                      (do (if-some [v (aget refs q (.-i f))]
+                            (do (set! (.-ids f) (if (number? v) (array v) v))
+                                (set! (.-p f) 0)
+                                (set! (.-acc f) (array)))
+                            (set! (.-q f) (inc q)))
+                          (recur))
+                      ;; Every target of this loop has its map.
+                      (== (.-p f) (alength (.-ids f)))
+                      (let [^Join j (aget loops q)
+                            acc (.-acc f)]
+                        (set! (.-m f) (assoc (.-m f) (.-key j)
+                                             (if (.-many? j) (set-of acc) (aget acc 0))))
+                        (set! (.-ids f) nil)
+                        (set! (.-q f) (inc q))
+                        (recur))
+                      :else
+                      (let [id (aget (.-ids f) (.-p f))
+                            room (aget (.-left f) q)
+                            c (.get at id)]
+                        (set! (.-p f) (inc (.-p f)))
+                        (cond
+                          ;; Past the depth, or a target with no facts.
+                          (or (zero? room) (nil? (aget base c)))
+                          (.push (.-acc f) {:db/id id})
+                          (and kept (some? (aget kept c)))
+                          (.push (.-acc f) (aget kept c))
+                          ;; Back at an entity of this path.
+                          (== 1 (aget on-path c))
+                          (do (aset cuts 0 (inc (aget cuts 0)))
+                              (.push (.-acc f) {:db/id id}))
+                          :else
+                          (open c (if (neg? room)
+                                    (.-left f)
+                                    (let [less (.slice (.-left f))]
+                                      (aset less q (dec room))
+                                      less))))
+                        (recur))))))
+        left (.map loops #(if (zero? (.-depth ^Join %)) -1 (.-depth ^Join %)))
+        out (js/Array. (alength ids))]
+    (dotimes [k (alength ids)]
+      (let [i (.get at (aget ids k))]
+        (aset out k (cond
+                      (nil? (aget base i)) (when stub? {:db/id (aget ids k)})
+                      (and kept (some? (aget kept i))) (aget kept i)
+                      :else (build i left)))))
+    out))
+
+(defn- rows
+  "The map of each ID under a level, in request order. An entity with no
+   facts gives nil, or a map of its ID alone when stub? says that the
+   caller holds a reference to it."
+  [db ^Level level ids stub?]
+  (if (pos? (alength (.-loops level)))
+    (grown db level ids stub?)
+    (let [out (fixed db level ids)]
+      (when stub?
+        (dotimes [i (alength ids)]
+          (when (nil? (aget out i)) (aset out i {:db/id (aget ids i)}))))
+      out)))
 
 (defn pull [db attrs e]
   (facts/check-id e)
@@ -107,11 +487,13 @@
         ;; Explicit requests must still check unknown names, even on a miss.
         ;; An entry that is not an attribute ends the flat read. No result
         ;; is the table map itself, so that map can stand for the ending.
+        ;; Only a keyword is looked up: a map would be compared with every
+        ;; attribute name.
         m (reduce
            (fn [m a]
              (if (= a :db/id)
                m
-               (if-some [t (get tables a)]
+               (if-some [t (when (keyword? a) (get tables a))]
                  (if (or all? (contains? present a))
                    (assoc m a (if (:many? (get schema a))
                                 (storage/lookup t e)
@@ -120,84 +502,33 @@
                  (reduced tables))))
            (when present {:db/id e}) (if all? present attrs))]
     (if (identical? m tables)
-      (do (check-pattern db attrs)
-          (nested db attrs e #{} {}))
+      (aget (rows db (plan db attrs) #js [e] false) 0)
       m)))
-
-(defn- pulled
-  "Build one pull-many row at its final size, or nil for an unknown entity."
-  [dir known e fields cols i]
-  (let [nf (alength fields)
-        found (loop [f 0 c 0]
-                (if (== f nf) c
-                    (recur (inc f) (if (nil? (aget cols f i)) c (inc c)))))]
-    ;; A value proves the entity exists. Only an empty row needs the
-    ;; directory, unless a scattered request has already read it.
-    (when (or (pos? found) (if known (aget known i) (contains? dir e)))
-      (let [kvs (js/Array. (* 2 (inc found)))]
-        (aset kvs 0 :db/id)
-        (aset kvs 1 e)
-        (loop [f 0 j 2]
-          (when (< f nf)
-            (let [v (aget cols f i)]
-              (recur (inc f)
-                     (if (nil? v) j
-                         (do (aset kvs j (aget fields f))
-                             (aset kvs (inc j) v)
-                             (+ j 2)))))))
-        ;; The same map types as assoc. A wide row needs a hash map.
-        (if (< found (.-HASHMAP-THRESHOLD PersistentArrayMap))
-          (PersistentArrayMap. nil (inc found) kvs nil)
-          (.fromArray PersistentHashMap kvs true))))))
-
-(defn- flat-many [db attrs all? ids]
-  (let [fields (when-not all? (to-array (disj (set attrs) :db/id)))
-        ids (to-array ids)
-        n (alength ids)]
-    (cond
-      (zero? n) []
-      all? (mapv #(pull db attrs %) ids)
-      :else
-      (let [ordered? (loop [i 0 prev 0 ordered? true]
-                       (if (== i n) ordered?
-                           (let [e (aget ids i)]
-                             (facts/check-id e)
-                             (recur (inc i) e (and ordered? (<= prev e))))))
-            ;; Avoid sorting a small scattered request or walking thousands
-            ;; of intervening blocks for distant, already ordered IDs.
-            points? (and (< n 128)
-                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n))))
-            order (when-not (or ordered? points?)
-                    (let [order (js/Uint32Array. n)]
-                      (dotimes [i n] (aset order i i))
-                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
-            dir (:directory db)
-            ;; An unknown entity in a scattered request costs no lookups.
-            known (when points? (.map ids #(contains? dir %)))
-            ;; One array of values per attribute, in request order. A hole
-            ;; reads as nil. Rows are built once all their values are known.
-            cols (.map fields
-                       (fn [a]
-                         (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])
-                               col (js/Array. n)]
-                           (if points?
-                             (dotimes [i n]
-                               (when (aget known i)
-                                 (let [e (aget ids i)
-                                       v (if many? (storage/lookup t e) (storage/lookup-one t e))]
-                                   (when (if many? (seq v) (some? v)) (aset col i v)))))
-                             (storage/gather! t many? ids order col))
-                           col)))
-            rows (js/Array. n)]
-        (dotimes [i n] (aset rows i (pulled dir known (aget ids i) fields cols i)))
-        (vec rows)))))
 
 (defn pull-many [db attrs ids]
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [all? (= attrs '[*])
-        tables (:tables db)]
-    (if (or all? (every? #(or (= :db/id %) (contains? tables %)) attrs))
-      (flat-many db attrs all? ids)
-      (do (check-pattern db attrs)
-          (mapv #(do (facts/check-id %) (nested db attrs % #{} {})) ids)))))
+        tables (:tables db)
+        flat? (or all? (every? #(or (= :db/id %) (contains? tables %)) attrs))
+        level (when-not flat? (plan db attrs))
+        ids (to-array ids)
+        n (alength ids)]
+    (cond
+      (zero? n) []
+      all? (mapv #(pull db attrs %) ids)
+      flat?
+      (let [fields (to-array (disj (set attrs) :db/id))
+            how (survey db ids)
+            ;; One array of values per attribute, in request order. Rows
+            ;; are built once all their values are known.
+            schema (:schema db)
+            cols (.map fields #(column (get tables %) (:many? (get schema %)) ids how false))
+            dir (:directory db)
+            known (aget how 1)
+            out (js/Array. n)]
+        (dotimes [i n]
+          (aset out i (pulled dir known (aget ids i) fields cols (alength fields) i)))
+        (vec out))
+      :else (do (dotimes [i n] (facts/check-id (aget ids i)))
+                (vec (rows db level ids false))))))
