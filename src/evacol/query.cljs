@@ -35,14 +35,19 @@
 (def ^:private arithmetic
   {'+ (fn [a b] (+ a b)) '- (fn [a b] (- a b)) '* (fn [a b] (* a b)) '/ (fn [a b] (/ a b))})
 
+(defn- known?
+  "Whether a term has a value when its clause runs: a constant, or a
+   variable that an input or an earlier clause bound."
+  [bound t]
+  (and (some? t) (not= '_ t) (or (not (variable? t)) (contains? bound t))))
+
 (defn- expression [bound [expr output :as clause]]
   (let [[op x y] expr
         pred (cmp/predicates op)
         f (or pred (arithmetic op))]
     (when-not (and f (= 3 (count expr)) (= (if pred 1 2) (count clause))
                    (or pred (and (variable? output) (not (contains? bound output))))
-                   (every? #(and (some? %) (not= '_ %)
-                                 (or (not (variable? %)) (contains? bound %))) [x y]))
+                   (every? #(known? bound %) [x y]))
       (fail "Expected a binary predicate or an arithmetic expression with a fresh output" clause))
     (let [text? (cmp/text op)
           numeric? (not (or text? (#{'= 'not=} op)))]
@@ -81,8 +86,7 @@
               (fail "Expected [entity known-attribute value]" clause))
             [a [e v]]))
         vars (set (filter variable? terms))
-        known? (fn [t] (and (not= '_ t) (or (not (variable? t)) (contains? bound t))))
-        cols (vec (keep-indexed #(when (known? %2) %1) terms))
+        cols (vec (keep-indexed #(when (known? bound %2) %1) terms))
         key-terms (mapv terms cols)
         access (cond
                  (empty? cols) :scan
@@ -108,16 +112,16 @@
    that cannot both hold: the fact, and its absence with the default. A
    fresh query reads the column once for each binding instead."
   [db params bound [[_ src e a default :as call] out :as clause]]
-  (let [known? (fn [t] (and (some? t) (not= '_ t) (or (not (variable? t)) (contains? bound t))))]
+  (do
     (when-not (and (= 5 (count call)) (= 2 (count clause)) (= '$ src))
       (fail "Expected [(get-else $ ?entity :attribute default) ?value]" clause))
     (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
       (fail "get-else needs a known attribute" clause))
     (when (get-in db [:schema a :many?])
       (fail "get-else needs a single-valued attribute. A pattern binds each value of a many-valued one" clause))
-    (when-not (known? e)
+    (when-not (known? bound e)
       (fail "get-else needs a bound entity" clause))
-    (when-not (known? default)
+    (when-not (known? bound default)
       (fail "The default of get-else is a value or a bound variable" clause))
     (when-not (variable? out)
       (fail "get-else binds a variable" clause))
@@ -142,7 +146,7 @@
     (fail "Expected [(missing? $ ?entity :attribute)]" clause))
   (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
     (fail "missing? needs a known attribute" clause))
-  (when-not (and (some? e) (not= '_ e) (or (not (variable? e)) (contains? bound e)))
+  (when-not (known? bound e)
     (fail "missing? needs a bound entity" clause))
   (pattern db params bound [e a '_] true))
 
@@ -247,12 +251,25 @@
       (cond
         (or (= 'or op) (= 'or-join op)) (compile-or env bound clause)
         (= 'and op) (fail "An (and …) group is only a branch of or" clause)
-        (and (= 'not op) (= 2 (count clause))) (pattern db params bound (second clause) true)
+        (and (= 'not op) (= 2 (count clause)))
+        (let [inner (second clause)]
+          ;; A view clause also begins with a list, and it is a pattern.
+          (when (and (vector? inner) (seq? (first inner)) (not= :view (ffirst inner)))
+            (fail (if (= 'missing? (ffirst inner))
+                    (str "not takes a pattern. The negation of [(missing? $ ?entity :attribute)] "
+                         "is the pattern [?entity :attribute _]")
+                    (str "not takes a pattern, such as (not [?entity :attribute ?value]). "
+                         "A predicate, an arithmetic expression or get-else cannot stand inside it"))
+                  clause))
+          (pattern db params bound inner true))
         :else (pattern db params bound clause false)))
     (if (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
       (case (ffirst clause)
         get-else (optional db params bound clause)
         missing? (absent db params bound clause)
+        get-some (fail (str "get-some is not supported. [(get-else $ ?entity :attribute default) ?value] "
+                            "binds the value of one attribute, or a default")
+                       clause)
         (expression bound clause))
       (pattern db params bound clause false))))
 

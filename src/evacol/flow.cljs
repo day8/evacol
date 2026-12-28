@@ -144,17 +144,17 @@
         [found moved stats] (if (:histogram plan)
                               (histogram/advance before after inner changes)
                               (join-pipeline before after inner changes))
-        [next-stage output] (pulled/advance after pulls stage moved changes false)]
+        [next-stage output pulled] (pulled/advance before after pulls stage moved changes false)]
     [(if (and base (identical? found inner) (identical? next-stage stage))
        plan
        (assoc found :base (:projection found) :projection next-stage))
-     output (assoc stats :output-count (count output))]))
+     output (assoc stats :output-count (count output) :entities-pulled pulled)]))
 
 (defn refresh
   "Pull every entity of a plan again, after a change that no transaction
    reports. Return the plan and the rows that entered and left."
   [db {:keys [pulls projection] :as plan}]
-  (let [[stage output] (pulled/advance db pulls projection {} {} true)]
+  (let [[stage output] (pulled/advance nil db pulls projection {} {} true)]
     [(if (identical? stage projection) plan (assoc plan :projection stage)) output]))
 
 (defn advance [before after plan changes]

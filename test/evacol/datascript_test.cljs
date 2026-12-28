@@ -962,6 +962,28 @@
     ;; about it and binds the default.
     (is (= [:refused #{["Sales" 0] ["Legal" 0]}]
            (both '[:find ?t ?p :where [_ :team ?t] [(get-else $ ?t :pay 0) ?p]])))
+    ;; A number that is no ID gives the default in both.
+    (is (= [#{[1.5 0]} #{[1.5 0]}] (both '[:find ?x ?p :in $ ?x :where [(get-else $ ?x :pay 0) ?p]] 1.5)))
+    ;; missing? takes such a value in both, and it has no fact.
+    (is (= [#{["Sales"] ["Legal"]} #{["Sales"] ["Legal"]}]
+           (both '[:find ?t :where [_ :team ?t] [(missing? $ ?t :pay)]])))
+    ;; DataScript resolves a lookup ref bound to the entity. EvaCol reads the
+    ;; vector as a value that is no entity ID.
+    (let [keyed (ref/db_with (ref/empty_db #js {"team" #js {":db/unique" ":db.unique/identity"}})
+                             (reference-tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100]]))
+          ours (d/db-with (d/empty-db {:team {:type :string :unique? true} :pay {:type :int}})
+                          [[:db/add 1 :team "Sales"] [:db/add 1 :pay 100]])]
+      (is (= [[100]] (js->clj (ref/q "[:find ?p :in $ ?x :where [(get-else $ ?x \"pay\" 0) ?p]]"
+                                     keyed #js ["team" "Sales"]))))
+      (is (= #{[0]} (d/q '[:find ?p :in $ ?x :where [(get-else $ ?x :pay 0) ?p]] ours [:team "Sales"]))))
+    ;; DataScript takes get-else or missing? inside not. EvaCol's not takes a
+    ;; pattern, and the same rows come from a pattern or a predicate.
+    (is (= [#{[1]} :refused]
+           (both '[:find ?e :in $ ?p :where [?e :team _] (not [(get-else $ ?e :pay 0) ?p])] 0)))
+    (is (= [#{[1]} :refused] (both '[:find ?e :where [?e :team _] (not [(missing? $ ?e :pay)])])))
+    (is (= #{[1]}
+           (ours '[:find ?e :in $ ?p :where [?e :team _] [(get-else $ ?e :pay 0) ?q] [(not= ?q ?p)]] 0)
+           (ours '[:find ?e :where [?e :team _] [?e :pay _]])))
     ;; get-some binds a pair, which EvaCol has no binding for.
     (is (= [[[1 ["pay" 100]] [2 ["mentor" 9]]] :refused]
            [(sort (js->clj (ref/q "[:find ?e ?x :where [?e \"team\"] [(get-some $ ?e \"pay\" \"mentor\") ?x]]" other)))

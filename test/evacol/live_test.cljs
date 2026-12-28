@@ -334,6 +334,27 @@
       (is (nil? (team-index last-db)))
       (is (nil? (live/status read!))))))
 
+(deftest a-live-query-follows-a-recursive-pull-of-some-hundred-levels
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
+                      (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 300) (assoc :leader (inc i))))
+                            (range 1 301)))
+        query '[:find (pull ?e [:name {:leader ...}]) :in $ [?e ...] :where [?e :name _]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:up [1]]))
+        far (fn [rows] (loop [m (ffirst rows)] (if-some [above (:leader m)] (recur above) m)))
+        initial (read! db)
+        child (d/db-with db [[:db/add 300 :name "end"]])
+        now (read! child)]
+    (is (= (d/q query db [1]) initial))
+    (is (= "p300" (:name (far initial))))
+    (is (= "end" (:name (far now))))
+    (is (= (d/q query child [1]) now))
+    (is (= 1 (get-in (live/status read!) [:last-work :entities-pulled])))
+    ;; A database that no handoff leads to is read afresh, and an equal
+    ;; result is the object the reaction already gave.
+    (is (identical? now (read! (d/restore (d/snapshot child)))))
+    (close!)))
+
 (deftest a-live-query-with-a-pulled-column-follows-edits-and-lets-go
   (let [db (example)
         query '[:find (pull ?e [:team :salary :bonus]) :in $ [?e ...]

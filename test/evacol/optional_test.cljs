@@ -133,9 +133,66 @@
       (let [viewed (d/materialise db :old '[:find ?e ?a :where [?e :age ?a]])]
         (is (= "get-else needs a known attribute"
                (message #(d/q '[:find ?n ?a :where [?e :name ?n] [(get-else $ ?e :old 0) ?a]] viewed))))))
-    (testing "get-some is not part of the language"
-      (is (= "Expected a binary predicate or an arithmetic expression with a fresh output"
-             (message #(d/q '[:find ?n ?a :where [?e :name ?n] [(get-some $ ?e :age :nick) ?a]] db)))))))
+    (testing "get-some is named, with what to use in its place"
+      (is (= (str "get-some is not supported. [(get-else $ ?entity :attribute default) ?value] "
+                  "binds the value of one attribute, or a default")
+             (message #(d/q '[:find ?n ?a :where [?e :name ?n] [(get-some $ ?e :age :nick) ?a]] db)))))
+    (testing "not takes a pattern, and says so"
+      (let [inside (str "not takes a pattern, such as (not [?entity :attribute ?value]). "
+                        "A predicate, an arithmetic expression or get-else cannot stand inside it")]
+        (is (= inside
+               (message #(d/q '[:find ?n :in $ ?a :where [?e :name ?n] (not [(get-else $ ?e :age 0) ?a])] db 0))
+               (message #(d/q '[:find ?n :where [?e :name ?n] [?e :age ?a] (not [(> ?a 40)])] db))
+               (message #(d/q '[:find ?n :where [?e :name ?n] [?e :age ?a] (not [(+ ?a 1) ?b])] db))
+               (message #(d/materialise db :v '[:find ?n :where [?e :name ?n] [?e :age ?a] (not [(> ?a 40)])]))))
+        (is (= (str "not takes a pattern. The negation of [(missing? $ ?entity :attribute)] "
+                    "is the pattern [?entity :attribute _]")
+               (message #(d/q '[:find ?n :where [?e :name ?n] (not [(missing? $ ?e :age)])] db))))
+        ;; What each of them is written as.
+        (is (= #{["Maya"] ["Nora"]}
+               (d/q '[:find ?n :where [?e :name ?n] [?e :age _]] db)
+               (d/q '[:find ?n :in $ ?a :where [?e :name ?n] [(get-else $ ?e :age 0) ?b] [(not= ?b ?a)]] db 0)))
+        ;; A view clause inside not is a pattern, and still is one.
+        (let [viewed (d/materialise db :old '[:find ?e :where [?e :age _]])]
+          (is (= #{["Bob"] ["Ivan"]}
+                 (d/q '[:find ?n :where [?e :name ?n] (not [(:view :old) ?e])] viewed))))))))
+
+;; A stored false is a value. get-else gives the default for no value only.
+(def ^:private flags
+  (d/db-with (d/empty-db {:name {:type :string} :flag {:type :boolean} :loose {:type :any}})
+             [{:db/id 1 :name "a" :flag false :loose false}
+              {:db/id 2 :name "b" :flag true :loose 0}
+              {:db/id 3 :name "c"}]))
+
+(def ^:private flag-cases
+  ;; The first three read the value as an output column when fresh. The
+  ;; others read it once for each binding.
+  [['[:find ?e ?f :where [?e :name _] [(get-else $ ?e :flag true) ?f]] #{[1 false] [2 true] [3 true]}]
+   ['[:find ?e ?f :where [?e :name _] [(get-else $ ?e :loose "none") ?f]] #{[1 false] [2 0] [3 "none"]}]
+   ['[:find ?e ?f ?g :where [?e :name _] [(get-else $ ?e :flag true) ?f] [(get-else $ ?e :loose 7) ?g]]
+    #{[1 false false] [2 true 0] [3 true 7]}]
+   ['[:find ?f :where [?e :name _] [(get-else $ ?e :flag true) ?f]] #{[false] [true]}]
+   ['[:find ?e :where [?e :name _] [(get-else $ ?e :flag true) ?f] [(= ?f false)]] #{[1]}]
+   ['[:find ?e :where [?e :name _] [(get-else $ ?e :loose true) ?f] [(= ?f false)]] #{[1]}]
+   ['[:find ?e :in $ ?f :where [?e :name _] [(get-else $ ?e :flag true) ?f]] #{[2] [3]} true]
+   ['[:find ?e :in $ ?f :where [?e :name _] [(get-else $ ?e :flag true) ?f]] #{[1]} false]
+   ['[:find ?e :in $ ?f :where [?e :name _] [(get-else $ ?e :loose true) ?f]] #{[1]} false]
+   ['[:find ?e ?f :in $ [?e ...] :where [(get-else $ ?e :flag true) ?f]] #{[1 false] [2 true] [3 true] [9 true]} [1 2 3 9]]
+   ['[:find (count ?e) ?f :where [?e :name _] [(get-else $ ?e :flag true) ?f]] #{[1 false] [2 true]}]
+   ['[:find ?e :where [?e :name _] (or-join [?e] (and [(get-else $ ?e :flag true) ?f] [(= ?f false)]))] #{[1]}]])
+
+(deftest a-stored-false-is-a-value-and-not-an-absence
+  (doseq [[i [q expected & inputs]] (map-indexed vector flag-cases)]
+    (is (= expected (apply d/q q flags inputs)) (str "fresh, case " i))
+    (let [v (apply d/materialise flags :v q inputs)
+          after (d/db-with v [[:db/add 3 :flag false] [:db/add 3 :loose false]])
+          back (d/db-with after [[:db/retract 3 :flag false] [:db/retract 3 :loose false]])]
+      (is (= expected (d/view v :v)) (str "view, case " i))
+      (is (= (apply d/q q after inputs) (d/view after :v)) (str "view after a false arrives, case " i))
+      (is (= expected (d/view back :v)) (str "view after the false leaves, case " i))))
+  (testing "missing? does not count a stored false as missing"
+    (is (= #{[3]} (d/q '[:find ?e :where [?e :name _] [(missing? $ ?e :flag)]] flags)
+           (d/q '[:find ?e :where [?e :name _] [(missing? $ ?e :loose)]] flags)))))
 
 (def ^:private views
   [[:ages ages]

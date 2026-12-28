@@ -132,6 +132,18 @@
         (.set plans code #js [schema attrs level])
         level))))
 
+(defn- held?
+  "Whether the directory holds an entity, which it does while the entity
+   has a fact."
+  [dir e]
+  (contains? dir e))
+
+(defn has-facts?
+  "Whether an entity has a fact. A pull gives only such an entity a map of
+   its own, and so only such an entity shows the entities that refer to it."
+  [db e]
+  (held? (:directory db) e))
+
 (defn- survey
   "How to read a batch of IDs: an order to visit them in, unless they
    already ascend, or what the directory knows of each when a lookup per
@@ -155,7 +167,7 @@
              (dotimes [i n] (aset order i i))
              (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
          ;; An unknown entity in a scattered request costs no lookups.
-         (when points? (.map ids #(contains? dir %)))]))
+         (when points? (.map ids #(held? dir %)))]))
 
 (defn- members
   "The IDs of a set, or the one ID that stands for a set of one, as an
@@ -201,9 +213,9 @@
         col)
       (column t (.-many? j) ids how true))))
 
-(defn- ascending
+(defn ascending
   "The distinct IDs of an array in ascending order, which is often how
-   they arrive."
+   they arrive, as a new array."
   [ids]
   (let [n (alength ids)
         sorted (if (loop [i 1] (or (>= i n) (and (<= (aget ids (dec i)) (aget ids i)) (recur (inc i)))))
@@ -295,7 +307,7 @@
     (when (or (if (== proof nf)
                 (pos? found)
                 (loop [f 0] (and (< f proof) (or (some? (aget cols f i)) (recur (inc f))))))
-              (if known (aget known i) (contains? dir e)))
+              (if known (aget known i) (held? dir e)))
       (let [kvs (js/Array. (* 2 (inc found)))]
         (aset kvs 0 :db/id)
         (aset kvs 1 e)
@@ -578,22 +590,26 @@
 (defn sources
   "What a pattern can read. :forward is the attributes whose facts about
    an entity it reads, :reverse those it reads from value to entity.
-   :all? says that some level reads every attribute, and :nested? that it
-   reads the facts of an entity other than the one pulled."
+   :all? says that some level reads every attribute, :nested? that it
+   reads the facts of an entity other than the one pulled, and :recursive?
+   that some level repeats itself, so that the data decides how deep a
+   map nests."
   [db attrs]
   (let [seen (js/Set.)
         forward (volatile! #{})
         reverse (volatile! #{})
         all? (volatile! false)
         nested? (volatile! false)
+        recursive? (volatile! false)
         walk (fn walk [^Level level]
                (when-not (.has seen level)
                  (.add seen level)
                  (when (.-all? level) (vreset! all? true))
+                 (when (pos? (alength (.-loops level))) (vreset! recursive? true))
                  (vswap! forward into (.-fields level))
                  (doseq [^Join j (concat (.-links level) (.-loops level))]
                    (vswap! (if (.-back? j) reverse forward) conj (.-attr j))
                    (when (or (.-level j) (some? (.-depth j))) (vreset! nested? true))
                    (when-some [sub (.-level j)] (walk sub)))))]
     (walk (plan db attrs))
-    {:forward @forward :reverse @reverse :all? @all? :nested? @nested?}))
+    {:forward @forward :reverse @reverse :all? @all? :nested? @nested? :recursive? @recursive?}))

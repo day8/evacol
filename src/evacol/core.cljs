@@ -185,7 +185,9 @@
                            (get-in next-plan [:projection :result]))]
             (-> acc
                 (assoc-in [:db :views k] result)
-                (assoc-in [:updates k] delta)
+                ;; No clause reads a view with a pulled column, so its rows of
+                ;; maps are not handed on as a source that changed.
+                (cond-> (not (:pulls next-plan)) (assoc-in [:updates k] delta))
                 (assoc-in [:view-changes k] delta)
                 (cond-> derived?
                   (assoc-in [:changes k] delta)
