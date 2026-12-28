@@ -378,9 +378,11 @@ Four rules govern the mark.
 
 Within one transaction, new entities take their IDs in the order in
 which their maps appear. Every one of those IDs is above every
-explicit ID that the transaction adds a fact with, wherever in the
-transaction that ID appears. Two maps without `:db/id` are two
-entities, even when the maps are equal.
+explicit ID that the transaction names, in an addition or in a
+retraction, wherever in the transaction that ID appears. An explicit
+ID therefore never refers to an entity that the same transaction
+creates. Two maps without `:db/id` are two entities, even when the
+maps are equal.
 
 A new entity must be given at least one fact, because an entity
 [exists only through its facts](#entity-ids). A map with no

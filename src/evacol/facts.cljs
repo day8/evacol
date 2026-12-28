@@ -56,14 +56,18 @@
 
 ;; The new entities of one transaction. top is the highest ID that an added
 ;; fact has named, as its entity or as a reference, and starts at the mark
-;; of the parent. Each new entity has a slot, numbered in order of first
+;; of the parent. named is the highest ID that a retraction has named. It
+;; does not move the mark, but a new ID has to clear it: the cells of a
+;; retraction are staged under its ID, and a new entity given that ID
+;; would be staged over them. Each new entity has a slot, numbered in order of first
 ;; appearance as an entity or in a reference. Its facts are staged under
 ;; the key -(slot + 1) until the whole transaction has been read and its ID
 ;; can be chosen. slots maps a temporary ID to its key. temps holds the
 ;; temporary ID of each slot, or nil for a map with no ID, and facts holds
 ;; whether a fact has been added for it. refs? says that a reference holds
 ;; a key.
-(deftype Alloc [^:mutable top ^:mutable slots ^:mutable temps ^:mutable facts ^:mutable refs?])
+(deftype Alloc [^:mutable top ^:mutable named ^:mutable slots ^:mutable temps ^:mutable facts
+                ^:mutable refs?])
 
 (defn- temp? [x]
   (and (js/Number.isSafeInteger x) (neg? x)))
@@ -98,11 +102,12 @@
 
 (defn- existing
   "An ID that a retraction may name. A new entity has nothing to retract."
-  [e]
+  [^Alloc alloc e]
   (when-not (id? e)
     (when (temp? e)
       (throw (ex-info "A temporary ID cannot be retracted" {:id e})))
     (check-id e))
+  (when (> e (.-named alloc)) (set! (.-named alloc) e))
   e)
 
 (defn- note!
@@ -133,7 +138,9 @@
   [^Alloc alloc]
   (when-some [temps (.-temps alloc)]
     (let [n (alength temps)
-          top (.-top alloc)
+          ;; Above every ID that the transaction names, in an addition or
+          ;; in a retraction.
+          top (max (.-top alloc) (.-named alloc))
           real (make-array n)]
       (dotimes [i n]
         (when-not (aget (.-facts alloc) i) (throw (lacking (aget temps i) nil)))
@@ -185,8 +192,8 @@
       (throw (lacking nil row)))
     out))
 
-(defn- retract-entity [db pending e]
-  (existing e)
+(defn- retract-entity [db alloc pending e]
+  (existing alloc e)
   ;; Include both incoming edges in the old indexes and changes earlier in this batch.
   (let [out (remove (:derived db) (get-in db [:directory e]))
         fields (concat out (keys (get-in pending [:cells e])))
@@ -209,11 +216,11 @@
         (= 4 (count form))
         (case op
           :db/add (add-fact db alloc pending (entity alloc e false) a v)
-          :db/retract (retract-fact db pending (existing e) a v)
+          :db/retract (retract-fact db pending (existing alloc e) a v)
           (throw (ex-info "Invalid transaction operation" {:op form})))
         (and (= 3 (count form)) (= :db/retract op))
-        (do (existing e) (check-base db a) (assoc-in pending [:cells e a] #{}))
-        (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db pending e)
+        (do (existing alloc e) (check-base db a) (assoc-in pending [:cells e a] #{}))
+        (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db alloc pending e)
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
 
@@ -266,7 +273,7 @@
    are private to this call."
   [db tx needed?]
   (let [specs (js/Map.)
-        alloc (Alloc. (:max-id db) nil nil nil false)
+        alloc (Alloc. (:max-id db) 0 nil nil nil false)
         ;; Check each attribute once per batch. Only a keyword is remembered,
         ;; so any other key fails in check-base as before.
         spec-of (fn [a]
@@ -352,7 +359,7 @@
   [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (let [alloc (Alloc. (:max-id db) nil nil nil false)
+  (let [alloc (Alloc. (:max-id db) 0 nil nil nil false)
         staged (:cells (reduce #(apply-op db alloc %1 %2) {:cells {}} tx))
         real (settle alloc)
         cells (if real (resolve-cells db alloc real staged) staged)]

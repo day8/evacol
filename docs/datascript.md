@@ -128,7 +128,7 @@ version 1.8.1.
 | The ID of a map without `:db/id` | Not in `:tempids`. | Not in `:tempids` either. Give the map a temporary ID to learn it. |
 | A new entity with no facts, as `{}` or `{:db/id -1}` | Does nothing, and `-1` gets no entry in `:tempids`. | Throws. An entity exists only through its facts, so the map would name nothing. |
 | A temporary ID used only as a reference value | Throws. | Throws, with a different message. |
-| An explicit ID later in the transaction that equals an ID just allocated | Both edits land on one entity. | Cannot happen. Allocation starts above every explicit ID that the transaction adds a fact with. |
+| An explicit ID later in the transaction that equals an ID just allocated | Both edits land on one entity. | Cannot happen. Allocation starts above every explicit ID that the transaction names, in an addition or in a retraction. |
 | A reference to an ID above every entity ID | Does not move the next ID, so a later new entity can take the ID that the reference names. | Raises the [allocation mark](values.md#new-entities), so a new entity never takes that ID. |
 
 ## Which queries port { #queries }

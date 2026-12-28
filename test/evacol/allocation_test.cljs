@@ -329,3 +329,34 @@
     (doseq [bad [(assoc checkpoint :max-id -1) (assoc checkpoint :max-id 1.5)
                  (assoc checkpoint :max-id "9") (assoc checkpoint :max-id 4294967296)]]
       (is (= "Invalid snapshot structure or format" (message #(d/restore bad))) (pr-str (:max-id bad))))))
+
+(deftest a-new-id-clears-an-id-that-a-retraction-names
+  ;; staff holds 101 and 102, so 103 would be next. A retraction of 103
+  ;; changes nothing, since no entity has that ID. A new entity of the same
+  ;; transaction must not be given it, in either order: the retraction is
+  ;; staged under 103 and would otherwise replace the new entity's facts.
+  (let [db (staff)]
+    (doseq [tx [[{:db/id -1 :name "Nora"} [:db/retract 103 :name "x"]]
+                [[:db/retract 103 :name "x"] {:db/id -1 :name "Nora"}]
+                [{:db/id -1 :name "Nora"} [:db/retract 103 :name]]
+                [{:db/id -1 :name "Nora"} [:db/retractEntity 103]]
+                [[:db/retractEntity 103] {:db/id -1 :name "Nora"}]]]
+      (let [report (d/with db tx)
+            after (:db-after report)]
+        (is (= {-1 104} (:tempids report)) (pr-str tx))
+        (is (= {[104 "Nora"] 1} (get-in report [:changes :name])) (pr-str tx))
+        (is (= {:db/id 104 :name "Nora"} (d/pull after [:name] 104)) (pr-str tx))
+        (is (nil? (d/pull after '[*] 103)) (pr-str tx))
+        (is (= 105 (next-id after)) (pr-str tx))))
+    ;; The same for a map with no ID, and for a retraction far above the mark.
+    (is (= {[104 "Nora"] 1}
+           (get-in (d/with db [{:name "Nora"} [:db/retractEntity 103]]) [:changes :name])))
+    (is (= {-1 951} (:tempids (d/with db [[:db/retract 950 :name "x"] {:db/id -1 :name "Nora"}]))))
+    ;; A new entity that refers to another new one keeps the reference.
+    (let [report (d/with db [{:db/id -1 :name "Nora" :manager -2} {:db/id -2 :name "Omar"}
+                             [:db/retractEntity 103] [:db/retractEntity 104]])]
+      (is (= {-1 105 -2 106} (:tempids report)))
+      (is (= {:db/id 105 :name "Nora" :manager 106}
+             (d/pull (:db-after report) [:name :manager] 105))))
+    ;; Without a new entity, a retraction still leaves the mark alone.
+    (is (= 103 (next-id (d/db-with db [[:db/retract 950 :name "x"] [:db/add 101 :score 1]]))))))
