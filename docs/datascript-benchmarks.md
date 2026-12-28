@@ -602,7 +602,7 @@ of building a result.
 
 DataScript was faster at individual inserts and removals. EvaCol was
 faster when the same people were added in one transaction, and by a
-third when the removals were made in one transaction. With 64 people
+sixth when the removals were made in one transaction. With 64 people
 to a transaction the two were level, 19.9 ms against 20.3 ms.
 
 <!-- results:writes -->
@@ -639,7 +639,7 @@ whole transaction.
 
 With 64 rows per block in place of the default 512, removing people
 one at a time took about two thirds as long in EvaCol. Adding them
-one at a time took about a seventh longer in this run.
+one at a time took about 9% longer in this run.
 
 <!-- results:blocks -->
 
@@ -686,7 +686,7 @@ database go through its
 [initial loader](values.md#load-an-initial-batch), which packs each
 column once, and DataScript took 17 to 19 times as long.
 With one transaction per person only the first transaction can use the
-loader, and EvaCol's lead was about a fifth. The last row is one ordinary
+loader, and DataScript took about 30% longer. The last row is one ordinary
 transaction on a database that already holds 1,024 people, and EvaCol
 took half as long.
 
@@ -744,7 +744,7 @@ and their final facts are compared before either is timed.
 
 EvaCol had the lower median in every row. Where everyone is updated
 from maps in one transaction, with or without temporary IDs, it took
-half as long as DataScript. EvaCol reads such a transaction on its
+half to three fifths as long as DataScript. EvaCol reads such a transaction on its
 ordinary ordered path and finds the entity of each map with one
 lookup in the
 [reverse index](indexes.md#references-and-unique-attributes-are-always-indexed)
