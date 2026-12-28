@@ -125,7 +125,7 @@
    The branches of or bind the same new variables. In or-join the listed
    variables are the ones shared with the rest of the query, and every
    other variable is local to its branch: it is renamed to a symbol that
-   cannot be written, so that it cannot meet a variable outside."
+   no reader produces, so that it cannot meet a variable outside."
   [{:keys [ids] :as env} bound [op & args :as clause]]
   (let [join? (= 'or-join op)
         shared (when join? (first args))
@@ -139,7 +139,7 @@
           (mapv
            (fn [branch]
              (let [id (when join? (vswap! ids inc))
-                   local (fn [v] (if (some #{v} shared) v (symbol (str (name v) " " id))))
+                   local (fn [v] (if (some #{v} shared) v (symbol (str (name v) "@" id))))
                    branch (if join? (rename branch local) branch)
                    clauses (if (and (seq? branch) (= 'and (first branch))) (rest branch) [branch])
                    _ (when (empty? clauses) (fail "Expected (and clause …)" clause))

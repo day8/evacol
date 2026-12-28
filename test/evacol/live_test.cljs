@@ -252,3 +252,60 @@
       (is (= 1 (readers slow)))
       (release-slow!)
       (is (nil? ((shared/lookup end) :eligible [1]))))))
+
+(deftest a-collection-argument-shares-and-releases-the-index
+  ;; A live query whose argument is a collection reads the same index as
+  ;; one whose argument is a single value.
+  (let [db (example)
+        handler (live/query [] '[:find ?e :in $ [?t ...] :where [?e :team ?t]])
+        [both close-both!] (reaction #(handler % [:teams ["A" "B"]]))
+        [none close-none!] (reaction #(handler % [:teams []]))
+        [a close-a!] (on-team "A")]
+    (is (= #{[1] [2] [3]} (both db)))
+    (is (= #{[1] [2]} (a db)))
+    (is (= #{} (none db)))
+    (is (identical? (team-index db) ((shared/lookup db) :team [1])))
+    (is (= 3 (readers both) (readers a) (readers none)))
+    (let [child (d/db-with db [{:db/id 1 :team "C"} {:db/id 4 :team "B"}])]
+      (is (= #{[2] [3] [4]} (both child)))
+      (is (= #{[2]} (a child)))
+      (is (= #{} (none child)))
+      (is (= 1 (:advances (live/status both))))
+      (is (= 1 (:builds (live/status both))))
+      (is (nil? (team-index db)))
+      (is (= 3 (readers both)))
+      (close-a!)
+      (close-none!)
+      (is (= 1 (readers both)))
+      (is (= #{[2] [3] [4]} (both child)))
+      (close-both!)
+      (is (nil? (team-index child))))))
+
+(deftest a-live-query-with-an-or-follows-edits-and-lets-go
+  (let [db (example)
+        query '[:find ?e ?peer :in $ [?t ...]
+                :where [?e :team ?t]
+                (or-join [?e ?peer] (and [?e :team ?x] [?peer :team ?x] [(not= ?e ?peer)])
+                         (and [?peer :salary ?s] [(> ?s 45)] [(not= ?e ?peer)]))]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:peers ["A" "C"]]))
+        fresh #(d/q query % ["A" "C"])]
+    (is (= #{[1 2] [2 1] [1 3] [2 3]} (read! db) (fresh db)))
+    ;; The first pattern and the pattern in the first branch read one index.
+    (is (= 1 (count (:indexes (live/status read!)))))
+    (let [last-db (reduce (fn [before tx]
+                            (let [child (d/db-with before tx)]
+                              (is (= (fresh child) (read! child)) (pr-str tx))
+                              child))
+                          db
+                          [[{:db/id 3 :team "C" :salary 40}]
+                           [{:db/id 4 :team "C" :salary 90}]
+                           [[:db/retractEntity 1]]
+                           [{:db/id 2 :team "B"} {:db/id 4 :salary 10}]
+                           [{:db/id 5 :team "A" :salary 46} {:db/id 6 :team "A"}]])]
+      (is (= 5 (:advances (live/status read!))))
+      (is (= 1 (:builds (live/status read!))))
+      (is (some? (team-index last-db)))
+      (close!)
+      (is (nil? (team-index last-db)))
+      (is (nil? (live/status read!))))))
