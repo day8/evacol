@@ -512,7 +512,8 @@ compares each salary with a list and matches nothing, and in an
 arithmetic expression the list throws “Expected numeric operands”
 when a match reaches it. A lookup ref such as `[:name "Bob"]`, in the
 entity position or passed as an input, is not resolved and matches
-nothing.
+nothing. [`d/entid`](values.md#lookup-refs) turns a lookup ref into an
+ID before the query runs.
 
 ```clojure
 (d/q '[:find ?e :where [?e :salary ?pay] [(= ?pay (* 12 10000))]] db)

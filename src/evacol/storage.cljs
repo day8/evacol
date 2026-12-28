@@ -689,6 +689,12 @@
   [table v]
   (entry-count (get (:index table) v)))
 
+(defn seek-one
+  "One ID carrying v, or nil. Only for a table with a reverse index."
+  [table v]
+  (let [entry (get (:index table) v)]
+    (if (or (nil? entry) (number? entry)) entry (first entry))))
+
 (defn- add-id [entry e]
   ;; The second entity turns the bare ID into a set. Two conj calls leave
   ;; the set at its exact size. A set literal is built with spare slots.

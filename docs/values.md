@@ -111,19 +111,21 @@ The type also decides how a block
 [encodes the values](blocks.md#v-encoding). `:any` rejects mutable
 JavaScript objects and ClojureScript records.
 
-A specification may also set four options.
+A specification may also set five options.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `:many?` | `false` | With `true`, the attribute is [many-valued](eav.md#many-values): an entity may hold several values of it. [Replace or accumulate](#replace-or-accumulate) gives the rule. |
 | `:unique?` | `false` | With `true`, a value may belong to at most one entity. [Uniqueness](#uniqueness) gives the rule. |
+| `:upsert?` | `false` | With `true`, on an attribute that is also `:unique?`, an entity map or a temporary ID that carries a value [names the entity that holds it](#upsert). |
 | `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
 | `:block-size` | `512` | The target number of rows in each [block](blocks.md#block-size) of the attribute's EV table. A positive integer. |
 
 `d/empty-db` throws when the schema is not a map, when an attribute is
 not a keyword or is `:db/id`, when `:type` is missing or is not one of
-the eight, when a specification has an option other than these four,
-when `:many?`, `:unique?` or `:index?` is not a boolean, or when
+the eight, when a specification has an option other than these five,
+when `:many?`, `:unique?`, `:upsert?` or `:index?` is not a boolean,
+when `:upsert?` is set on an attribute that is not `:unique?`, or when
 `:block-size` is not a positive integer.
 
 The examples below use this schema. It has the three attributes of
@@ -175,10 +177,11 @@ identifies the fault, which `ex-data` returns.
 ## An entity ID is chosen by the caller or allocated by the database { #entity-ids }
 
 An [entity ID](eav.md#eav) is an integer from 1 to 4,294,967,295, the
-range of an unsigned 32-bit integer. A transaction either states the
-ID of an entity or marks the entity as new, and the database then
-[allocates](#new-entities) its ID. A transaction has no way to name an
-entity by one of its values.
+range of an unsigned 32-bit integer. A transaction names an entity in one
+of three ways. It states the ID. It marks the entity as new, and the
+database then [allocates](#new-entities) its ID. Or it names an
+existing entity by a value that only that entity holds, with a
+[lookup ref](#lookup-refs) or an [upsert value](#upsert).
 
 An entity is not declared or created. It exists while at least one
 fact has its ID in the entity position, and it stops existing when the
@@ -224,9 +227,10 @@ An edit has one of five forms.
 | `[:db/retract e a]` | Removes every value that entity `e` has for attribute `a`. |
 | `[:db/retractEntity e]` | Removes every fact about entity `e` and every reference to it. |
 
-In every form `e` must be an entity ID, `a` must be an attribute in
-the schema and `v` must fit the attribute's type. In the two forms
-that assert, `e` may instead be a [temporary ID](#temporary-ids). A derived attribute
+In every form `e` is an entity ID or a [lookup ref](#lookup-refs), `a`
+must be an attribute in the schema and `v` must fit the attribute's
+type. In the two forms that assert, `e` may instead be a
+[temporary ID](#temporary-ids). A derived attribute
 is read-only, and an edit that names one throws. An edit in any other
 form throws.
 
@@ -445,9 +449,10 @@ create several entities that refer to each other. A reference may come
 before the edit that describes its entity. Under an attribute of any
 other type, a negative number is an ordinary value.
 
-The value of a `:ref` attribute is always an ID, real or temporary.
-An entity map nested inside another map as that value is an error, so
-each new entity is written as an edit of its own.
+The value of a `:ref` attribute is an ID, real or temporary, or a
+[lookup ref](#lookup-refs). An entity map nested inside another map as
+that value is an error, so each new entity is written as an edit of
+its own.
 
 New entities take their IDs in the order in which the transaction
 first mentions them, as an entity or as a reference. A map without
@@ -508,6 +513,214 @@ Each of the next three transactions breaks one of the rules.
 In the first, `-1` is a manager with no facts of its own. The second
 retracts an entity that does not exist yet. In the third, `-1.5` is
 not an integer.
+
+### A lookup ref names an entity by a unique value { #lookup-refs }
+
+An entity ID is the database's own name for an entity. A program often
+knows the entity by something else: an email address, a product code,
+or the key that a server uses for it. A **lookup ref** names an entity
+by such a value. It is a vector of an attribute and a value, such as
+`[:email "bob@example.com"]`, and it stands for the entity that has
+that value for that attribute.
+
+The attribute must be `:unique?`, so that the value belongs to at most
+one entity. A unique attribute always has a
+[reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
+which finds that entity in one lookup.
+
+A transaction accepts a lookup ref wherever it accepts the ID of an
+existing entity.
+
+* **As the entity of an edit.** It can be the `:db/id` of an entity
+  map and the `e` of `:db/add`, `:db/retract` and `:db/retractEntity`.
+* **As the value of a `:ref` attribute.** It can be the value in a
+  map, in `:db/add` and in `:db/retract`. In a map, a many-valued
+  `:ref` attribute takes a collection of IDs and lookup refs. A vector
+  of two elements that begins with a keyword is read there as one
+  lookup ref, because no collection of references begins with a
+  keyword.
+
+Outside a transaction, `d/pull` and `d/pull-many`
+[take a lookup ref in place of an ID](pull.md#lookup-refs), and
+`(d/entid db ref)` returns the ID that a lookup ref names, or `nil`.
+
+A lookup ref is resolved when its edit is applied, against the
+transaction so far. It finds an entity that an earlier edit of the
+same transaction created or gave the value to. It does not find an
+entity from which an earlier edit took the value away.
+
+[Uniqueness is checked on the final table](#uniqueness), so two
+entities can hold one value for part of a transaction. The value
+names neither of them while they do, and a lookup ref that asks for it
+then throws.
+
+When no entity holds the value, the outcome depends on where the
+lookup ref stands.
+
+* **The entity of an addition.** The edit has no entity to add to, and
+  it throws.
+* **The entity of a retraction.** The edit changes nothing, as the
+  retraction of an ID with no facts changes nothing. Its attribute and
+  its value are still checked, as they are for such an ID.
+* **The value of a `:ref` attribute.** The edit throws, in an addition
+  and in a retraction.
+
+A lookup ref throws wherever it stands when its attribute is not
+`:unique?`, when it is not a vector of exactly two elements, or when
+its value does not fit the type of its attribute.
+
+For example, the transaction below names all three employees by email.
+It gives Bob a salary, makes Maya the manager of Nora and takes one of
+Bob's skills away.
+
+```clojure
+(def renamed
+  (d/db-with team [{:db/id [:email "bob@example.com"] :salary 99000}
+                   [:db/add [:email "nora@example.com"] :manager [:email "maya@example.com"]]
+                   [:db/retract [:email "bob@example.com"] :skill :python]]))
+
+(d/pull renamed [:salary :skill] 102) ;; => {:db/id 102 :salary 99000 :skill #{:sql}}
+(d/pull renamed [:manager] 103) ;; => {:db/id 103 :manager 101}
+
+(d/entid team [:email "bob@example.com"]) ;; => 102
+(d/entid team [:email "zed@example.com"]) ;; => nil
+```
+
+Nobody in `team` has the address `zed@example.com`. The first call
+below adds a fact to that missing entity and the second retracts it.
+The third uses `:name`, which is not unique. In the fourth, Nora is
+given Bob's address before the lookup ref asks whose it is.
+
+```clojure
+(error-message #(d/db-with team [[:db/add [:email "zed@example.com"] :salary 1]]))
+;; => "A lookup ref names no entity"
+
+(identical? team (d/db-with team [[:db/retractEntity [:email "zed@example.com"]]]))
+;; => true
+
+(error-message #(d/db-with team [[:db/add [:name "Bob"] :salary 1]]))
+;; => "A lookup ref needs a unique attribute"
+
+(error-message #(d/db-with team [[:db/add 103 :email "bob@example.com"]
+                                 [:db/add [:email "bob@example.com"] :salary 1]
+                                 [:db/add 102 :email "rob@example.com"]]))
+;; => "Unique value already in use"
+```
+
+Without its second edit the last transaction succeeds, because Bob has
+another address by the time uniqueness is checked.
+
+### An upsert attribute lets a map name an existing entity { #upsert }
+
+A program that receives records from elsewhere usually cannot say
+whether each record is new. A row from a server carries the server's
+key and no EvaCol ID. To store the row, the program would have to ask
+whether an entity already has that key, and then write either an
+update or a new entity. An **upsert** is both in one edit: it updates
+the entity if there is one and inserts it if there is not.
+
+An **upsert attribute** is one declared with `:unique? true` and
+`:upsert? true`. An entity map with no `:db/id`, or with a
+[temporary ID](#temporary-ids), ordinarily describes a new entity.
+When the map carries a value of an upsert attribute and an entity
+already holds that value, the map is about that entity instead. Its
+facts are asserted about the entity by the
+[usual rules](#replace-or-accumulate), and no ID is allocated. When no
+entity holds the value, the map creates one as before, and the new
+entity holds the value from then on.
+
+The same holds for `[:db/add e a v]` whose `e` is a temporary ID.
+Every use of one temporary ID in a transaction names one entity, so a
+temporary ID that one edit finds to be an existing entity names that
+entity in every other edit: in the edits that come before it and in
+every reference to it. The transaction has the result it would have
+with the ID of that entity written wherever the temporary ID stands.
+The `:tempids` of the
+[report](#transaction-report) map the temporary ID to the ID of that
+entity. This is how a program learns which entity a record turned out
+to be.
+
+An upsert value is resolved as a [lookup ref](#lookup-refs) is,
+against the transaction so far. Two maps of one transaction that carry
+the same new value are therefore one new entity: the first map creates
+it and the second finds it.
+
+Three rules limit what an upsert does.
+
+* **It applies only to an entity named without an ID.** An edit with
+  an explicit ID or with a lookup ref already says which entity it is
+  about. That holds also when the lookup ref finds an entity that the
+  transaction created. Giving the entity a value that another entity
+  holds is a [uniqueness](#uniqueness) conflict.
+* **It needs `:upsert? true`.** A value of a plain `:unique?`
+  attribute never redirects an edit. It is a conflict when another
+  entity holds it.
+* **A name is resolved once.** A temporary ID, or one map with no
+  `:db/id`, is a name. A name begins by standing for a new entity of
+  its own. An upsert value that another entity holds resolves the name
+  to that entity, and the facts already given under the name go with
+  it. The other entity can be a stored one or one that another name
+  created earlier in the transaction, because an entity created
+  earlier in the transaction counts as an entity. Once a name is
+  resolved, an upsert value under it that any other entity holds makes
+  the transaction throw. So does a map whose upsert values belong to
+  two entities.
+
+A name that created a new entity is not resolved by creating it. A
+later upsert value can still resolve it to another entity, and the
+names that were resolved to its entity go with it.
+
+For example, `directory` below has the schema of the earlier examples
+with `:email` made an upsert attribute. The transaction that follows
+holds three records keyed by email. Bob and Maya exist, and Rae does
+not.
+
+```clojure
+(def directory
+  (d/db-with (d/empty-db (assoc-in schema [:email :upsert?] true))
+             [{:db/id 101 :name "Maya" :email "maya@example.com" :dept :engineering}
+              {:db/id 102 :name "Bob" :email "bob@example.com" :dept :engineering}]))
+
+(def synced
+  (d/with directory [{:email "bob@example.com" :dept :sales :skill [:sql]}
+                     {:db/id -1 :email "rae@example.com" :name "Rae" :manager -2}
+                     {:db/id -2 :email "maya@example.com" :active true}]))
+
+(:tempids synced) ;; => {-1 103 -2 101}
+(d/pull (:db-after synced) [:name :dept :skill] 102)
+;; => {:db/id 102 :name "Bob" :dept :sales :skill #{:sql}}
+(d/pull (:db-after synced) [:name :manager] 103)
+;; => {:db/id 103 :name "Rae" :manager 101}
+```
+
+The first map has no ID and Bob's address, so it changed Bob's
+department and added a skill. Rae's address was new, and she became
+entity `103`. Her map refers to `-2` before the third map shows that
+`-2` is Maya, and her manager is `101`.
+
+Each of the next four transactions is a conflict. The first gives
+Bob, named by his ID, the address that Maya holds. In the second, one
+temporary ID carries the addresses of two people. In the third, `-1`
+creates Rae and her address resolves `-2` to her, so `-2` cannot
+then carry Bob's address. The fourth is applied to `team`, whose
+`:email` is unique and does not upsert.
+
+```clojure
+(error-message #(d/with directory [{:db/id 102 :email "maya@example.com"}]))
+;; => "Unique value already in use"
+
+(error-message #(d/with directory [{:db/id -1 :email "bob@example.com"}
+                                   {:db/id -1 :email "maya@example.com"}]))
+;; => "Upsert values name two entities"
+
+(error-message #(d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
+                                   {:db/id -2 :email "rae@example.com" :dept :sales}
+                                   [:db/add -2 :email "bob@example.com"]]))
+;; => "Upsert values name two entities"
+
+(error-message #(d/db-with team [{:email "bob@example.com" :dept :sales}]))
+;; => "Unique value already in use"
+```
 
 ## Absent is not nil, zero or false { #missing-values }
 
@@ -616,8 +829,10 @@ Because the check looks only at the final table, a transaction can
 pass through a state that breaks the rule. Two entities can swap their
 values in one transaction.
 
-There is no upsert. Asserting a unique value that another entity holds
-is a conflict. It does not redirect the edit to that entity.
+A unique attribute does not redirect an edit. Asserting a unique value
+that another entity holds is a conflict. The one exception is an
+[upsert attribute](#upsert), under which an edit that names its entity
+without an ID is about the entity that holds the value.
 
 For example, the first transaction below gives Nora the address that
 Bob holds, and the second swaps the two addresses.
@@ -650,7 +865,7 @@ the report holds under `:db-after`.
 | `:changes` | A map from attribute to the net changes in its facts. Each change maps an `[entity value]` pair to `1` for a fact added or `-1` for a fact removed. Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the net changes in its result. Each change maps a row to `1` when it entered the result or `-1` when it left. |
 | `:work` | A map from view name to counts of the work done to bring that view up to date. |
-| `:tempids` | A map from each [temporary ID](#temporary-ids) in the transaction to the real ID it received. It is empty when the transaction has none. |
+| `:tempids` | A map from each [temporary ID](#temporary-ids) in the transaction to the real ID it received, or to the ID of the existing entity that an [upsert value](#upsert) showed it to be. It is empty when the transaction has none. |
 
 The values in `:changes` and `:view-changes` are
 [signed changes](differential.md#signed-changes). An attribute or a
@@ -721,6 +936,15 @@ The rules of a transaction still hold.
 A vector, a list and the lazy result of `map` or `for` all qualify. A
 database that already has facts, or a transaction that contains a
 retraction, takes the ordinary path. So does every call to `d/with`.
+
+The loader gathers each attribute without regard to the order of the
+edits, so it gives up a batch whose result can depend on that order.
+The ordinary path then reads the batch and gives the result that the
+rules of a transaction require. Three things make the loader give up:
+a [lookup ref](#lookup-refs), which can name an entity that an earlier
+edit of the batch created, a unique value given to two entities, which
+an [upsert](#upsert) can show to be one, and an upsert value that a
+later edit replaces.
 
 Views and live queries that exist before the load still cost work. A
 view registered on the empty database receives the changes for the

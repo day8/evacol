@@ -23,8 +23,18 @@
                         :plans {} :derived #{} :views {} :arrangements {} :max-id 0)
              schema))
 
+(defn entid
+  "The ID that names an entity: an ID as it is, or the ID of the entity
+   that a lookup ref such as [:email \"bob@x.com\"] names, which is nil when
+   no entity has that value. The attribute of a lookup ref must be unique."
+  [db id]
+  (if (vector? id)
+    (facts/lookup db id)
+    (do (facts/check-id id) id)))
+
 (defn pull
   "Return the requested attributes of an entity or nil for a missing entity.
+   The entity is named by its ID or by a lookup ref.
    Use * for every attribute. Many-valued fields are sets. A map such as
    {:manager [:name]} replaces a reference with the entity it names.
    :_manager reads the reference backwards. In a map, ... or a depth in
@@ -33,8 +43,9 @@
   (pull/pull db attrs id))
 
 (defn pull-many
-  "Return one pull result per ID in caller order, including repeated IDs
-   and nil for each missing entity. Explicit fields can be read in batches."
+  "Return one pull result per ID or lookup ref in caller order, including
+   repeated IDs and nil for each missing entity. Explicit fields can be
+   read in batches."
   [db attrs ids]
   (pull/pull-many db attrs ids))
 
@@ -109,6 +120,9 @@
   [db k spec query & inputs]
   (when-not (map? spec)
     (throw (ex-info "Derived attributes require a specification" {:attribute k})))
+  ;; Nothing is ever transacted under a derived attribute.
+  (when (:upsert? spec)
+    (throw (ex-info "A derived attribute cannot upsert" {:attribute k})))
   (register db k spec query inputs))
 
 (defn- advance-closure [_ _ {:keys [reach source] :as plan} updates]
@@ -170,8 +184,11 @@
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
    attribute and view differences, counts of changes at each active stage,
-   and the ID given to each temporary ID. A negative :db/id is a temporary
-   ID and names a new entity, as does a map with no :db/id."
+   and the ID behind each temporary ID. A negative :db/id is a temporary
+   ID and names a new entity, as does a map with no :db/id. Either names an
+   existing entity instead when it carries a value of an upsert attribute
+   that the entity holds. A lookup ref such as [:email \"bob@x.com\"] names
+   the entity with that value of a unique attribute."
   [db tx]
   (let [[delta top tempids] (facts/transaction db tx)
         ;; A transaction that changes nothing returns the database it was given.

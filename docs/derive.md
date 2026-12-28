@@ -132,7 +132,8 @@ defined and whenever a later transaction adds one.
 * The second column must be a value of the declared `:type`.
 * An entity can have only one value, unless the spec says
   `:many? true`.
-* With `:unique? true`, no two entities can have the same value.
+* With `:unique? true`, no two entities can have the same value. A
+  [lookup ref](values.md#lookup-refs) can then name an entity by it.
 
 If a row fails at definition, `d/derive` throws. If a row fails later,
 the transaction that produced it is

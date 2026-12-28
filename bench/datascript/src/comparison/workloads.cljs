@@ -255,6 +255,86 @@
                   (run "explicit-follows" fresh [linked] linked :solo)
                   (run "explicit-existing" full [later] later :solo)]}))
 
+(defn keyed [n pass]
+  ;; n people who are each known by an email, a unique attribute that
+  ;; upserts. Every write case names each person once and gives them a new
+  ;; salary: by the email in a map, by a lookup ref, or by an explicit ID
+  ;; in a twin that times EvaCol alone.
+  (let [people (range 1 (inc n))
+        email #(str "p" % "@example.com")
+        attrs (keys f/keyed-schema)
+        base (mapv #(assoc (newcomer n identity true %) :email (email %)) people)
+        pay #(inc (:salary (f/person %)))
+        raise (fn [rows] (mapv #(assoc % :salary (pay (:db/id %))) rows))
+        raised (entity-facts (raise base))
+        ;; Everyone but the first is followed by exactly one person.
+        leader #(quot (inc %) 3)
+        led (into raised (map (fn [i] [i :follows (leader i)])) (rest people))
+        fresh [(d/empty-db f/keyed-schema) (ds/empty-db f/keyed-reference)]
+        full (mapv #(%1 %2 base) [d/db-with ds/db-with] fresh)
+        ;; Half of the people are there. The other half arrive with the
+        ;; same transaction and nothing but an email and a salary.
+        plain (mapv #(dissoc % :follows) base)
+        present (subvec plain 0 (quot n 2))
+        half (mapv #(%1 %2 present) [d/db-with ds/db-with] fresh)
+        slim (fn [id i] (cond-> {:email (email i) :salary (pay i)} id (assoc :db/id (id i))))
+        mixed (into (entity-facts (raise present))
+                    (mapcat (fn [i] [[i :email (email i)] [i :salary (pay i)]]))
+                    (drop (quot n 2) people))
+        calls (if (< n 512) 8 1)
+        run (fn [label [left right] batches expected & [solo?]]
+              (let [a #(reduce d/db-with left batches)
+                    b #(reduce ds/db-with right batches)]
+                (fact-check label expected (a) (b) attrs)
+                (assoc (samples pass label calls (fn [_] (a)) (when-not solo? (fn [_] (b))) 2 7)
+                       :transactions (count batches) :facts (count expected))))
+        by-email (mapv #(slim nil %) people)
+        by-temp (mapv #(slim - %) people)
+        by-id (mapv #(slim identity %) people)
+        back (mapv #(cond-> (slim - %) (< 1 %) (assoc :follows [(- (leader %))])) people)
+        back-id (mapv #(cond-> (slim identity %) (< 1 %) (assoc :follows [(leader %)])) people)
+        ;; DataScript reads a transaction again for each temporary ID that
+        ;; it gave a new ID before an upsert value showed the entity to
+        ;; exist, so its time grows with the square of such a batch. This
+        ;; case stays at 128 maps to keep the run short.
+        m (min n 128)
+        early (take m people)
+        within (fn [i] (filterv #(<= % m) (:follows (base (dec i)) [])))
+        forward (mapv #(assoc (slim - %) :follows (mapv - (within %))) early)
+        forward-id (mapv #(assoc (slim identity %) :follows (within %)) early)
+        raised-early (entity-facts (into (raise (subvec base 0 m)) (subvec base m)))
+        set-ref (mapv #(vector :db/add [:email (email %)] :salary (pay %)) people)
+        set-id (mapv #(vector :db/add % :salary (pay %)) people)
+        ;; Fetch up to 1,024 people in a scattered order.
+        chosen (mapv #(inc (mod (* 37 %) n)) (range (min n 1024)))
+        pattern [:db/id :name :age :salary]
+        fetch (fn [label ids solo?]
+                (let [[db ref] full
+                      a #(d/pull-many db pattern ids)
+                      b #(ds/pull-many ref pattern ids)]
+                  (check label (b) (a))
+                  (assoc (measure pass label (if (< n 512) [256 16] [32 2])
+                                  (fn [_] (count (a))) (when-not solo? (fn [_] (count (b)))))
+                         :rows (count ids))))]
+    {:n n :pass pass
+     :operations [(run "upsert-all" full [by-email] raised)
+                  (run "upsert-temp" full [by-temp] raised)
+                  (run "upsert-person" full (mapv vector by-email) raised)
+                  (run "upsert-back" full [back] led)
+                  (run "upsert-forward" full [forward] raised-early)
+                  (run "upsert-half" half [by-email] mixed)
+                  (run "load-keyed" fresh [(mapv #(dissoc % :db/id) plain)] (entity-facts plain))
+                  (run "ref-person" full (mapv vector set-ref) raised)
+                  (run "ref-all" full [set-ref] raised)
+                  (fetch "pull-ref" (mapv #(vector :email (email %)) chosen) false)
+                  (run "id-all" full [by-id] raised :solo)
+                  (run "id-person" full (mapv vector by-id) raised :solo)
+                  (run "id-back" full [back-id] led :solo)
+                  (run "id-forward" full [forward-id] raised-early :solo)
+                  (run "id-set-person" full (mapv vector set-id) raised :solo)
+                  (run "id-set-all" full [set-id] raised :solo)
+                  (fetch "pull-id" chosen true)]}))
+
 (defn- shape [pass [kind depth width :as spec]]
   (let [key (str (name kind) "-" depth "x" width)
         tx (f/edges spec)

@@ -475,7 +475,7 @@
           (when (nil? (aget out i)) (aset out i {:db/id (aget ids i)}))))
       out)))
 
-(defn pull [db attrs e]
+(defn- pull-id [db attrs e]
   (facts/check-id e)
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
@@ -505,6 +505,30 @@
       (aget (rows db (plan db attrs) #js [e] false) 0)
       m)))
 
+(defn pull [db attrs e]
+  (if (vector? e)
+    (if-some [id (facts/lookup db e)]
+      (pull-id db attrs id)
+      ;; A lookup ref that names no entity is a missing entity. The pattern
+      ;; is still checked, as it is for an ID that no entity has.
+      (do (when-not (vector? attrs)
+            (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
+          (when-not (= (quote [*]) attrs) (plan db attrs))
+          nil))
+    (pull-id db attrs e)))
+
+(defn- some-lookup?
+  "Whether a batch of IDs holds a lookup ref."
+  [ids n]
+  (loop [i 0]
+    (cond (== i n) false
+          (number? (aget ids i)) (recur (inc i))
+          (vector? (aget ids i)) true
+          :else (recur (inc i)))))
+
+;; Stands in a batch for a lookup ref that names no entity.
+(def ^:private nobody (js-obj))
+
 (defn pull-many [db attrs ids]
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
@@ -516,6 +540,17 @@
         n (alength ids)]
     (cond
       (zero? n) []
+      ;; A lookup ref stands for the ID of its entity. One that names no
+      ;; entity gives nil, as an ID that no entity has does.
+      (some-lookup? ids n)
+      (let [find (facts/resolver db)
+            found (.map ids #(if (vector? %) (or (find %) nobody) %))
+            pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
+        (loop [i 0 j 0 out (transient [])]
+          (cond
+            (== i n) (persistent! out)
+            (identical? nobody (aget found i)) (recur (inc i) j (conj! out nil))
+            :else (recur (inc i) (inc j) (conj! out (nth pulled j))))))
       all? (mapv #(pull db attrs %) ids)
       flat?
       (let [fields (to-array (disj (set attrs) :db/id))

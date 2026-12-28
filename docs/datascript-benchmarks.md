@@ -4,13 +4,15 @@
 and on bulk loads in this run. DataScript was faster at individual
 inserts and removals, and at one join that pairs people by a shared
 value.** Counting the salaries above $50,000 among 20,000 people took
-0.02344 ms in EvaCol and 17.1 ms in DataScript. Loading 16,384
-employees in a single transaction took 21.7 ms in EvaCol and 266.3 ms
+0.025 ms in EvaCol and 17.7 ms in DataScript. Loading 16,384
+employees in a single transaction took 20.7 ms in EvaCol and 254.5 ms
 in DataScript. Fetching 1,024 people together with their leaders took
-0.1281 ms in EvaCol and 2.6 ms in DataScript. Creating 1,024 people
-with temporary IDs in one transaction took 2.2 ms in EvaCol and
-39.3 ms in DataScript. Adding 1,024 people with one transaction per
-person took 26.7 ms in EvaCol and 18.7 ms in DataScript. The biggest
+0.1094 ms in EvaCol and 2.2 ms in DataScript. Creating 1,024 people
+with temporary IDs in one transaction took 2.3 ms in EvaCol and
+39.5 ms in DataScript. Updating 1,024 people from maps keyed by a
+unique email address took 14.1 ms in EvaCol and 28.4 ms in DataScript.
+Adding 1,024 people with one transaction per person took 29.9 ms in
+EvaCol and 21.6 ms in DataScript. The biggest
 differences came from how much of the answer the caller needed and
 whether it could reuse work from a previous query.
 
@@ -19,13 +21,13 @@ ClojureScript build in headless Chromium.
 
 <!-- results:run -->
 
-2026-12-28 · [EvaCol 0ba9084](https://github.com/day8/evacol/tree/0ba908445ed9d5484cd04d90feb4544b125e21ca) · DataScript 1.8.1 · Chromium 147.0.7727.15
+2026-12-28 · [EvaCol ebc6c0c](https://github.com/day8/evacol/tree/ebc6c0c8a512cc988c9fc13decd20eb64151eadd) · DataScript 1.8.1 · Chromium 147.0.7727.15
 
 <!-- /results:run -->
 
 <!-- results:overview -->
 
-Of 128 paired cases, EvaCol had the lower median in **114**, DataScript in **14**, and 0 tied. Another 26 measured EvaCol alone.
+Of 148 paired cases, EvaCol had the lower median in **135**, DataScript in **13**, and 0 tied. Another 40 measured EvaCol alone.
 
 <!-- /results:overview -->
 
@@ -62,10 +64,10 @@ count.
 
 | Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Count salaries above $50,000 | 1 | 0.02344 ms | 17.1 ms | EvaCol 730× |
-| Return IDs with salaries above $50,000 | 9,994 | 2.5 ms | 11.6 ms | EvaCol 4.64× |
-| Return IDs and salaries above $50,000 | 9,994 | 4.5 ms | 14.2 ms | EvaCol 3.16× |
-| Return IDs and salaries using a supplied threshold | 9,994 | 4 ms | 13.3 ms | EvaCol 3.32× |
+| Count salaries above $50,000 | 1 | 0.025 ms | 17.7 ms | EvaCol 708× |
+| Return IDs with salaries above $50,000 | 9,994 | 2.45 ms | 12.3 ms | EvaCol 5.02× |
+| Return IDs and salaries above $50,000 | 9,994 | 3.8 ms | 12.4 ms | EvaCol 3.26× |
+| Return IDs and salaries using a supplied threshold | 9,994 | 3.9 ms | 13.6 ms | EvaCol 3.49× |
 
 <!-- /results:salary -->
 
@@ -85,13 +87,13 @@ people. Each row below is a fresh query on the 20,000-person database.
 
 | Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Find IDs for people named Ivan | 2,500 | 0.8 ms | 3 ms | EvaCol 3.75× |
-| Return IDs and ages for people named Ivan | 2,500 | 1.025 ms | 6.9 ms | EvaCol 6.73× |
-| Return IDs and ages for men named Ivan | 1,249 | 1 ms | 12.4 ms | EvaCol 12.4× |
-| Return IDs, surnames and ages for men named Ivan | 1,249 | 1.175 ms | 17.5 ms | EvaCol 14.9× |
-| Return the same answer with both filters first | 1,249 | 1.1 ms | 13.5 ms | EvaCol 12.3× |
-| Find aliases by name and age, no hits | 0 | 0.02773 ms | 1.575 ms | EvaCol 56.8× |
-| Find aliases by name and age, with hits | 102 | 0.4375 ms | 18.5 ms | EvaCol 42.3× |
+| Find IDs for people named Ivan | 2,500 | 0.7 ms | 3.2 ms | EvaCol 4.57× |
+| Return IDs and ages for people named Ivan | 2,500 | 1.125 ms | 8.3 ms | EvaCol 7.38× |
+| Return IDs and ages for men named Ivan | 1,249 | 0.8 ms | 11.2 ms | EvaCol 14× |
+| Return IDs, surnames and ages for men named Ivan | 1,249 | 0.975 ms | 14.7 ms | EvaCol 15.1× |
+| Return the same answer with both filters first | 1,249 | 0.9 ms | 11.2 ms | EvaCol 12.4× |
+| Find aliases by name and age, no hits | 0 | 0.02266 ms | 1.35 ms | EvaCol 59.6× |
+| Find aliases by name and age, with hits | 102 | 0.4375 ms | 19.3 ms | EvaCol 44.1× |
 
 <!-- /results:people -->
 
@@ -142,15 +144,15 @@ its own index on a reference.
 
 | Operation | Results | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Find the people an Ivan follows | 2,502 | 3.7 ms | 7.8 ms | EvaCol 2.11× |
-| Return those people with their ages | 2,502 | 4.8 ms | 12.1 ms | EvaCol 2.52× |
-| Find the people who follow an Ivan | 2,499 | 3.5 ms | 8.4 ms | EvaCol 2.4× |
-| Find the people two follows away from an Ivan | 2,502 | 6.2 ms | 12.8 ms | EvaCol 2.06× |
-| Find the men an Ivan follows | 1,252 | 3.9 ms | 12.2 ms | EvaCol 3.13× |
-| Return the same answer starting from the men | 1,252 | 10.7 ms | 15.8 ms | EvaCol 1.48× |
-| Return every follow with the age of the person followed | 19,999 | 27.1 ms | 28.4 ms | EvaCol 1.05× |
-| Find everyone with the surname of person 1 | 645 | 0.7 ms | 2.225 ms | EvaCol 3.18× |
-| Find pairs of Ivans who are the same age | 30,327 | 442.6 ms | 251.8 ms | DataScript 1.76× |
+| Find the people an Ivan follows | 2,502 | 3.6 ms | 7.7 ms | EvaCol 2.14× |
+| Return those people with their ages | 2,502 | 4.5 ms | 12.7 ms | EvaCol 2.82× |
+| Find the people who follow an Ivan | 2,499 | 3.3 ms | 8.5 ms | EvaCol 2.58× |
+| Find the people two follows away from an Ivan | 2,502 | 5.5 ms | 11.9 ms | EvaCol 2.16× |
+| Find the men an Ivan follows | 1,252 | 3 ms | 10.3 ms | EvaCol 3.43× |
+| Return the same answer starting from the men | 1,252 | 10 ms | 16 ms | EvaCol 1.6× |
+| Return every follow with the age of the person followed | 19,999 | 23.8 ms | 29.5 ms | EvaCol 1.24× |
+| Find everyone with the surname of person 1 | 645 | 0.6125 ms | 2.3 ms | EvaCol 3.76× |
+| Find pairs of Ivans who are the same age | 30,327 | 472.3 ms | 266.5 ms | DataScript 1.77× |
 
 <!-- /results:joins -->
 
@@ -159,8 +161,8 @@ that begins with the 2,500 people named Ivan. From an Ivan to the
 people that Ivan follows, `:follows` is read by entity ID. From an
 Ivan to that Ivan's followers the lookup is by value, through the
 reverse index that every reference has. The two directions cost about
-the same, 3.7 ms and 3.5 ms. A second step along the reference added
-2.5 ms, and the age of the person reached added 1.1 ms.
+the same, 3.6 ms and 3.3 ms. A second step along the reference added
+1.9 ms, and the age of the person reached added 0.9 ms.
 
 The fifth and sixth rows return the same 1,252 pairs, the men an Ivan
 follows. Their clauses are the same and only the order differs.
@@ -179,15 +181,15 @@ EvaCol runs the clauses
 [in the order written](execution.md#clause-order), and each step
 extends every binding that the step before it produced. About 10,000
 of the 20,000 people are men, so the second order carries four times
-as many bindings into the join as the first. It took 10.7 ms where the
-first took 3.9 ms. DataScript also took longer in the second order,
-15.8 ms against 12.2 ms.
+as many bindings into the join as the first. It took 10 ms where the
+first took 3 ms. DataScript also took longer in the second order,
+16 ms against 10.3 ms.
 
 The seventh row has no clause that narrows it. It reads all 19,999
 follows and returns each with the age of the person followed. The two
 libraries were closest on it among the joins through the reference:
-27.1 ms in EvaCol against 28.4 ms. On the 2,000-person database they
-were within a tenth of each other.
+23.8 ms in EvaCol against 29.5 ms. On the 2,000-person database
+EvaCol's lead was an eighth.
 
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
@@ -199,7 +201,7 @@ candidate pairs. The test on the second name and the comparison of
 IDs then reduce them to 30,327. EvaCol builds an
 [arrangement](execution.md#arrangements) of the age column to find
 those people, and it still creates a binding for every candidate.
-DataScript had the lower median on this query at both sizes, by 1.76×
+DataScript had the lower median on this query at both sizes, by 1.77×
 at 20,000 people.
 
 [How a query runs](execution.md#joins) describes the access path that
@@ -216,10 +218,10 @@ Scattered IDs cost it more than consecutive ones at both sizes.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Fetch 40 consecutive IDs | 8.594 µs | 71.87 µs | EvaCol 8.36× |
-| Fetch 40 scattered IDs | 36.72 µs | 71.87 µs | EvaCol 1.96× |
-| Fetch 1,024 consecutive IDs | 0.1156 ms | 1.85 ms | EvaCol 16× |
-| Fetch 1,024 scattered IDs | 0.2188 ms | 3.1 ms | EvaCol 14.2× |
+| Fetch 40 consecutive IDs | 7.422 µs | 62.5 µs | EvaCol 8.42× |
+| Fetch 40 scattered IDs | 39.06 µs | 67.19 µs | EvaCol 1.72× |
+| Fetch 1,024 consecutive IDs | 0.1031 ms | 1.65 ms | EvaCol 16× |
+| Fetch 1,024 scattered IDs | 0.2062 ms | 3.2 ms | EvaCol 15.5× |
 
 <!-- /results:pulls -->
 
@@ -242,19 +244,19 @@ before either is timed.
 
 | Operation | Maps returned | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: | ---: |
-| Fetch 40 people, each with their leader | 79 | 8.203 µs | 93.75 µs | EvaCol 11.4× |
-| Fetch the same 40 people with one call each | 79 | 0.1125 ms | 0.1094 ms | DataScript 1.03× |
-| Fetch 1,024 people, each with their leader | 2,047 | 0.1281 ms | 2.6 ms | EvaCol 20.3× |
-| Fetch 1,024 scattered people, each with their leader | 2,047 | 0.2938 ms | 3.75 ms | EvaCol 12.8× |
-| Build the same 1,024 maps from two flat pulls | 2,047 | 0.675 ms | — | — |
-| Fetch 1,024 people, each with the three they follow | 4,096 | 0.3438 ms | 6.4 ms | EvaCol 18.6× |
-| Fetch 1,024 people, each with the three they lead | 4,096 | 0.425 ms | 8.5 ms | EvaCol 20× |
-| Fetch 1,024 people, each with every leader above them | 6,625 | 0.3125 ms | 9 ms | EvaCol 28.8× |
-| Fetch one person with everyone below them | 1,093 | 0.3 ms | 2.1 ms | EvaCol 7× |
+| Fetch 40 people, each with their leader | 79 | 8.789 µs | 96.87 µs | EvaCol 11× |
+| Fetch the same 40 people with one call each | 79 | 0.1055 ms | 0.1031 ms | DataScript 1.02× |
+| Fetch 1,024 people, each with their leader | 2,047 | 0.1094 ms | 2.2 ms | EvaCol 20.1× |
+| Fetch 1,024 scattered people, each with their leader | 2,047 | 0.2656 ms | 3.8 ms | EvaCol 14.3× |
+| Build the same 1,024 maps from two flat pulls | 2,047 | 0.65 ms | — | — |
+| Fetch 1,024 people, each with the three they follow | 4,096 | 0.3312 ms | 6.6 ms | EvaCol 19.9× |
+| Fetch 1,024 people, each with the three they lead | 4,096 | 0.5438 ms | 10.3 ms | EvaCol 18.9× |
+| Fetch 1,024 people, each with every leader above them | 6,625 | 0.325 ms | 9.1 ms | EvaCol 28× |
+| Fetch one person with everyone below them | 1,093 | 0.2938 ms | 2.2 ms | EvaCol 7.49× |
 
 <!-- /results:nested -->
 
-EvaCol had the lower median on every pull of a batch, by 7 to 29
+EvaCol had the lower median on every pull of a batch, by 7 to 28
 times. `d/pull-many` reads
 [one level of the pattern at a time](pull.md#nested-batches) for the
 whole request. For the third row it reads the names and the leaders of
@@ -264,12 +266,12 @@ and placed in the result of everyone that person leads.
 
 The second row asks for the first row's 40 people with a separate
 `d/pull` for each. One entity leaves no batch to read together, and
-the two libraries were level on it, at 0.1125 ms and 0.1094 ms for
+the two libraries were level on it, at 0.1055 ms and 0.1031 ms for
 the 40 calls.
 
 The fifth row builds the result of the third without a nested pattern:
 one flat `d/pull-many` for the people, a second for their leaders and
-a merge in application code. It took 0.675 ms, about five times as
+a merge in application code. It took 0.65 ms, about six times as
 long as the nested pull.
 
 The sixth and seventh rows follow a reference that leads to several
@@ -277,7 +279,7 @@ people. The sixth goes forwards, to the three people each person
 follows. The seventh goes
 [backwards](pull.md#reverse) along `:leader`, to the three people each
 person leads, through the reverse index. Going backwards took about
-a quarter longer than going forwards.
+two thirds longer than going forwards.
 
 The last two rows are [recursive](pull.md#recursion). The eighth
 returns each of the 1,024 people with their leader, that leader's
@@ -302,13 +304,13 @@ run a fresh query. The single-value edit was the closest of them.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Load employees in a single transaction | 21.7 ms | 266.3 ms | EvaCol 12.3× |
-| Fetch one complete employee by ID | 1.196 µs | 2.563 µs | EvaCol 2.14× |
-| Change one value | 9.57 µs | 10.35 µs | EvaCol 1.08× |
-| Find all engineers by indexed department | 1.1 ms | 1.625 ms | EvaCol 1.48× |
-| Find employees earning at least $140,000 | 0.9938 ms | 7.625 ms | EvaCol 7.67× |
-| Find engineers earning at least $100,000 | 1.056 ms | 5.725 ms | EvaCol 5.42× |
-| Give one raise, then find eligible engineers | 1.088 ms | 6.2 ms | EvaCol 5.7× |
+| Load employees in a single transaction | 20.7 ms | 254.5 ms | EvaCol 12.3× |
+| Fetch one complete employee by ID | 1.099 µs | 2.393 µs | EvaCol 2.18× |
+| Change one value | 8.203 µs | 9.57 µs | EvaCol 1.17× |
+| Find all engineers by indexed department | 1.013 ms | 1.475 ms | EvaCol 1.46× |
+| Find employees earning at least $140,000 | 0.775 ms | 6.125 ms | EvaCol 7.9× |
+| Find engineers earning at least $100,000 | 0.8688 ms | 4.75 ms | EvaCol 5.47× |
+| Give one raise, then find eligible engineers | 0.95 ms | 5.275 ms | EvaCol 5.55× |
 
 <!-- /results:employees -->
 
@@ -398,10 +400,10 @@ numbers.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Count employees in two indexed departments | 0.00105 ms | 24.6 ms | EvaCol 23400× |
-| Count people earning at least $100,000 by department | 0.1281 ms | 31.8 ms | EvaCol 248× |
-| Count employees in 16 teams without an index | 0.08594 ms | 28.3 ms | EvaCol 329× |
-| Count employees in 1,024 teams without an index | 3.5 ms | 36.7 ms | EvaCol 10.5× |
+| Count employees in two indexed departments | 0.0008911 ms | 22 ms | EvaCol 24700× |
+| Count people earning at least $100,000 by department | 0.1234 ms | 33.6 ms | EvaCol 272× |
+| Count employees in 16 teams without an index | 0.0875 ms | 29 ms | EvaCol 331× |
+| Count employees in 1,024 teams without an index | 3.533 ms | 38.2 ms | EvaCol 10.8× |
 
 <!-- /results:groups -->
 
@@ -421,13 +423,13 @@ transaction.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Add people, one transaction per fact | 40.7 ms | 27.4 ms | DataScript 1.49× |
-| Add people, one transaction per person | 26.7 ms | 18.7 ms | DataScript 1.43× |
-| Add people, 64 per transaction | 16.4 ms | 15.5 ms | DataScript 1.06× |
-| Add people in one transaction | 1.9 ms | 15.3 ms | EvaCol 8.05× |
-| Remove odd IDs individually in order | 38.2 ms | 12.8 ms | DataScript 2.98× |
-| Remove odd IDs individually in scattered order | 36.2 ms | 13.9 ms | DataScript 2.6× |
-| Remove odd IDs in one transaction | 11.1 ms | 11.4 ms | EvaCol 1.03× |
+| Add people, one transaction per fact | 43.9 ms | 29.6 ms | DataScript 1.48× |
+| Add people, one transaction per person | 29.9 ms | 21.6 ms | DataScript 1.38× |
+| Add people, 64 per transaction | 16.4 ms | 17.3 ms | EvaCol 1.05× |
+| Add people in one transaction | 2.1 ms | 17.2 ms | EvaCol 8.19× |
+| Remove odd IDs individually in order | 44.8 ms | 14.8 ms | DataScript 3.03× |
+| Remove odd IDs individually in scattered order | 43.8 ms | 16.3 ms | DataScript 2.69× |
+| Remove odd IDs in one transaction | 11.8 ms | 13.3 ms | EvaCol 1.13× |
 
 <!-- /results:writes -->
 
@@ -451,14 +453,14 @@ whole transaction.
 
 With 64 rows per block in place of the default 512, removing people
 one at a time took about three fifths as long in EvaCol. Adding them
-one at a time took a little longer.
+one at a time took about a fifth longer.
 
 <!-- results:blocks -->
 
 | One transaction per person | 512 rows per block | 64 rows per block |
 | --- | ---: | ---: |
-| Add people, one transaction per person | 26.7 ms | 29.2 ms |
-| Remove odd IDs individually in scattered order | 36.2 ms | 22.1 ms |
+| Add people, one transaction per person | 29.9 ms | 35.6 ms |
+| Remove odd IDs individually in scattered order | 43.8 ms | 27.8 ms |
 
 <!-- /results:blocks -->
 
@@ -485,18 +487,18 @@ final facts of both libraries are compared before either is timed.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Create people with temporary IDs in one transaction | 2.2 ms | 39.3 ms | EvaCol 17.9× |
-| Create people from maps with no ID in one transaction | 1.7 ms | 34.3 ms | EvaCol 20.2× |
-| Create people with temporary IDs, one transaction per person | 34.1 ms | 40.9 ms | EvaCol 1.2× |
-| Create people who follow each other in one transaction | 2.8 ms | 55.8 ms | EvaCol 19.9× |
-| Create as many again in a database that holds them | 27 ms | 54.8 ms | EvaCol 2.03× |
+| Create people with temporary IDs in one transaction | 2.3 ms | 39.5 ms | EvaCol 17.2× |
+| Create people from maps with no ID in one transaction | 2 ms | 39 ms | EvaCol 19.5× |
+| Create people with temporary IDs, one transaction per person | 32.5 ms | 39.6 ms | EvaCol 1.22× |
+| Create people who follow each other in one transaction | 3.4 ms | 58.9 ms | EvaCol 17.3× |
+| Create as many again in a database that holds them | 29.6 ms | 62 ms | EvaCol 2.09× |
 
 <!-- /results:create -->
 
 EvaCol had the lower median in every row. The loads into an empty
 database go through its
 [initial loader](values.md#load-an-initial-batch), which packs each
-column once, and they took about a twentieth of DataScript's time.
+column once, and DataScript took 17 to 20 times as long.
 With one transaction per person only the first transaction can use the
 loader, and EvaCol's lead was a fifth. The last row is one ordinary
 transaction on a database that already holds 1,024 people, and EvaCol
@@ -510,27 +512,116 @@ what allocation costs.
 
 | EvaCol alone | IDs from the database | Explicit IDs |
 | --- | ---: | ---: |
-| Create people with temporary IDs in one transaction | 2.2 ms | 1.7 ms |
-| Create people with temporary IDs, one transaction per person | 34.1 ms | 33.2 ms |
-| Create people who follow each other in one transaction | 2.8 ms | 2.9 ms |
-| Create as many again in a database that holds them | 27 ms | 24.6 ms |
+| Create people with temporary IDs in one transaction | 2.3 ms | 2.1 ms |
+| Create people with temporary IDs, one transaction per person | 32.5 ms | 33.5 ms |
+| Create people who follow each other in one transaction | 3.4 ms | 3.2 ms |
+| Create as many again in a database that holds them | 29.6 ms | 26.1 ms |
 
 <!-- /results:explicit -->
 
-Allocation added half a millisecond to the first load and about a
-tenth to the transaction on an existing database. The other two rows
-are within the variation between pages. EvaCol stages each new entity
+Allocation added about a tenth to the transaction on an existing
+database and 0.2 ms to each of the two loads. The row with one
+transaction per person is within the variation between pages. EvaCol stages each new entity
 under a slot number until it has read the whole transaction, because
 the ID must be above every explicit ID in the transaction. A temporary
 ID is looked up in a map each time it is mentioned, and a map with no
 ID needs no lookup.
 
+### Naming entities by a unique value { #lookup-refs-and-upserts }
+
+A transaction can name an entity by a value instead of an ID, with a
+[lookup ref](values.md#lookup-refs) or with an entity map that carries
+an [upsert value](values.md#upsert). In this suite each of the people
+of the write cases also has an email address, which is unique and
+upserts in EvaCol and is `:db.unique/identity` in DataScript. Each
+write case names every person once and gives them a new salary, in a
+database that already holds all of them. Two rows differ: one starts
+with half of the people and creates the rest, and one loads everyone
+into an empty database. Both libraries accept the same transactions,
+and their final facts are compared before either is timed.
+
+<!-- results:keyed -->
+
+| Operation | EvaCol | DataScript | Lower time |
+| --- | ---: | ---: | ---: |
+| Update everyone from maps keyed by email, in one transaction | 14.1 ms | 28.4 ms | EvaCol 2.01× |
+| The same maps, each with a temporary ID | 12.5 ms | 25.9 ms | EvaCol 2.07× |
+| Update everyone by email, one transaction per person | 17.9 ms | 28 ms | EvaCol 1.56× |
+| Maps keyed by email, each referring to an earlier map | 21.1 ms | 36.7 ms | EvaCol 1.74× |
+| The first 128 people as maps keyed by email, each referring to later maps | 2.8 ms | 315.2 ms | EvaCol 113× |
+| Update half of the people and create the other half | 16.9 ms | 35 ms | EvaCol 2.07× |
+| Load people keyed by email into an empty database | 5.3 ms | 88.7 ms | EvaCol 16.7× |
+| Set a value by lookup ref, one transaction per person | 13.5 ms | 18.6 ms | EvaCol 1.38× |
+| Set a value by lookup ref for everyone in one transaction | 7.2 ms | 13.7 ms | EvaCol 1.9× |
+| Fetch 1,024 scattered people by lookup ref | 0.7188 ms | 6.45 ms | EvaCol 8.97× |
+
+<!-- /results:keyed -->
+
+EvaCol had the lower median in every row. Where everyone is updated
+from maps in one transaction, with or without temporary IDs, it took
+half as long as DataScript. EvaCol reads such a transaction on its
+ordinary ordered path and finds the entity of each map with one
+lookup in the
+[reverse index](indexes.md#references-and-unique-attributes-are-always-indexed)
+of the email attribute. The load into an empty database goes through
+the [initial loader](values.md#load-an-initial-batch) and took a
+seventeenth of DataScript's time. Fetching 1,024 people by lookup ref
+took a ninth.
+
+The fifth row is the one large difference. Each of its 128 maps has a
+temporary ID and lists the people it follows by their temporary IDs,
+and the maps of those people come later in the transaction. DataScript
+gives a temporary ID a new entity ID when it first meets it as a
+reference. When a later map shows that the ID belongs to an existing
+person, it reads the transaction again from the start, once for each
+such ID, so its time grows with the square of the batch. A separate
+run with all 1,024 people written this way took DataScript 18.3
+seconds, which is why the row stops at 128. EvaCol stages such a
+reference under a placeholder and replaces the placeholder when the
+map arrives. Maps that refer only to earlier maps, as in the fourth
+row, need no second reading in either library.
+
+The next table is EvaCol alone. It sets each case beside the same
+edits with every person named by ID, so the difference in a row is
+what naming by a value costs.
+
+<!-- results:keyedIds -->
+
+| EvaCol alone | Named by email | Named by ID |
+| --- | ---: | ---: |
+| Update everyone from maps keyed by email, in one transaction | 14.1 ms | 8.7 ms |
+| Update everyone by email, one transaction per person | 17.9 ms | 13.1 ms |
+| Maps keyed by email, each referring to an earlier map | 21.1 ms | 19.3 ms |
+| The first 128 people as maps keyed by email, each referring to later maps | 2.8 ms | 1.3 ms |
+| Set a value by lookup ref, one transaction per person | 13.5 ms | 11.1 ms |
+| Set a value by lookup ref for everyone in one transaction | 7.2 ms | 6.2 ms |
+| Fetch 1,024 scattered people by lookup ref | 0.7188 ms | 0.2469 ms |
+
+<!-- /results:keyedIds -->
+
+Naming everyone by email in one transaction of maps took 14.1 ms
+where explicit IDs took 8.7 ms, so the lookups added about five
+microseconds a person. Each map asks the index who holds its address
+before any of its facts is staged, and again when the address itself
+is staged. With one transaction per person the same work is a smaller
+part of the whole, 17.9 ms against 13.1 ms.
+
+A lookup ref costs less than an upsert value, because it is resolved
+once. Setting a salary through one took 13.5 ms against 11.1 ms with
+one transaction per person, and 7.2 ms against 6.2 ms in a single
+transaction. The maps with forward references took twice as long as
+their twin, 2.8 ms against 1.3 ms for 128 people, which is the price
+of the placeholders. A pull by lookup ref took about three times as
+long as the same pull by ID, 0.72 ms against 0.25 ms for 1,024
+people. The pull by ID reads sorted IDs in batches, and each lookup
+ref adds one probe of the index before that.
+
 ## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
 At 16,384 employees, building a [materialised view](views.md) of the
-engineers' salary query above took 29.3 ms. One raise followed by a
-read of the view took 0.0248 ms, and one raise followed by a fresh
-query took 1.088 ms.
+engineers' salary query above took 23.8 ms. One raise followed by a
+read of the view took 0.01895 ms, and one raise followed by a fresh
+query took 0.95 ms.
 [When a view repays its cost](views.md#when-a-view-pays-off) gives the
 general rule.
 
@@ -554,15 +645,15 @@ row is a one-time setup cost. Each of the other rows includes the edit.
 
 | Operation | 4,096 employees | 16,384 employees |
 | --- | ---: | ---: |
-| Create the eligible engineers view | 7.9 ms | 29.3 ms |
-| Give one raise and read the maintained result | 0.02637 ms | 0.0248 ms |
-| Give one raise, then find eligible engineers | 0.375 ms | 1.088 ms |
+| Create the eligible engineers view | 6.4 ms | 23.8 ms |
+| Give one raise and read the maintained result | 0.0207 ms | 0.01895 ms |
+| Give one raise, then find eligible engineers | 0.2875 ms | 0.95 ms |
 
 <!-- /results:views -->
 
 <!-- results:payoff -->
 
-At 16,384 employees, the view costs 29.3 ms to build. Each edit and read costs 0.0248 ms versus 1.088 ms for a fresh EvaCol query. At that rate, **28 edits and reads** would recover the build cost.
+At 16,384 employees, the view costs 23.8 ms to build. Each edit and read costs 0.01895 ms versus 0.95 ms for a fresh EvaCol query. At that rate, **26 edits and reads** would recover the build cost.
 
 <!-- /results:payoff -->
 
@@ -582,12 +673,12 @@ against that is the build of the view.
 
 | Operation | EvaCol | DataScript | Lower time |
 | --- | ---: | ---: | ---: |
-| Change one value | 8.203 µs | 11.52 µs | EvaCol 1.4× |
-| Edit and run the three-field query again | 1.125 ms | 15.7 ms | EvaCol 14× |
-| Build the three-field result as a view | 29.1 ms | — | — |
-| Apply one edit with that view active | 22.27 µs | — | — |
-| Read the existing view and its result count | 0.1556 µs | — | — |
-| Edit and read the maintained three-field result | 19.92 µs | — | — |
+| Change one value | 7.813 µs | 11.33 µs | EvaCol 1.45× |
+| Edit and run the three-field query again | 0.9 ms | 13.1 ms | EvaCol 14.6× |
+| Build the three-field result as a view | 27.5 ms | — | — |
+| Apply one edit with that view active | 16.8 µs | — | — |
+| Read the existing view and its result count | 0.1526 µs | — | — |
+| Edit and read the maintained three-field result | 15.63 µs | — | — |
 
 <!-- /results:peopleViews -->
 
@@ -618,13 +709,13 @@ DataScript.**
 
 | Shape | Pairs | Build | Pairs after cut | Cut and answer |
 | --- | ---: | ---: | ---: | ---: |
-| Tree of depth 3, 3 children | 102 | 0.4875 ms / 1.325 ms | 89 | 0.125 ms / 1.4 ms |
-| Tree of depth 5, 3 children | 1,641 | 5.5 ms / 6 ms | 1,520 | 0.7219 ms / 5.6 ms |
-| Tree of depth 7, 3 children | 21,324 | 92.3 ms / 73.6 ms | 20,231 | 6.628 ms / 65.5 ms |
-| Tree of depth 4, 6 children | 5,910 | 18.8 ms / 16.9 ms | 5,651 | 2.684 ms / 14.5 ms |
-| 3 chains of 10 edges | 165 | 0.525 ms / 3.025 ms | 155 | 0.05938 ms / 2.2 ms |
-| 3 chains of 30 edges | 1,395 | 4.7 ms / 21.25 ms | 1,365 | 0.1438 ms / 20.3 ms |
-| 5 chains of 30 edges | 2,325 | 7.988 ms / 25.49 ms | 2,295 | 0.1563 ms / 25.3 ms |
+| Tree of depth 3, 3 children | 102 | 0.65 ms / 1.838 ms | 89 | 0.1969 ms / 1.7 ms |
+| Tree of depth 5, 3 children | 1,641 | 9 ms / 10.6 ms | 1,520 | 1.034 ms / 8.3 ms |
+| Tree of depth 7, 3 children | 21,324 | 141.3 ms / 116.5 ms | 20,231 | 11.19 ms / 103.8 ms |
+| Tree of depth 4, 6 children | 5,910 | 31.4 ms / 26.9 ms | 5,651 | 5.044 ms / 28.8 ms |
+| 3 chains of 10 edges | 165 | 0.8 ms / 5.237 ms | 155 | 0.09688 ms / 4.7 ms |
+| 3 chains of 30 edges | 1,395 | 7.775 ms / 34.32 ms | 1,365 | 0.2406 ms / 32.7 ms |
+| 5 chains of 30 edges | 2,325 | 12.16 ms / 40.99 ms | 2,295 | 0.2469 ms / 43.9 ms |
 
 <!-- /results:graphs -->
 
@@ -646,10 +737,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all seven suites in one optimised
+`npm run bench:datascript` runs all eight suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`nested`, `writes`, `create` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+`nested`, `writes`, `create`, `keyed` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
@@ -708,13 +799,15 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   alternates which library runs first. Short calls run in batches. Each
   size uses three fresh pages. Each page uses five warmups and 21 samples,
   or two warmups and seven samples for employee loads, writes, new entities,
-  three-attribute view builds and graphs. The tables use the median of
+  transactions that name entities by value, three-attribute view builds
+  and graphs. The tables use the median of
   the three page medians. Ratios use those times before display rounding.
 * The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
-  The page pulls, the nested pulls, the new entities and the block-size
-  controls are specific to this comparison.
+  The page pulls, the nested pulls, the new entities, the lookup refs
+  and upserts and the block-size controls are specific to this
+  comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,
