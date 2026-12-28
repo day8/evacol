@@ -148,6 +148,52 @@
     (check :depth {:db/id 30 :leader {:db/id 7 :leader {:db/id 2}}} (d/pull db [{:leader 1}] 30))
     (check :depth-omitted {:db/id 30 :leader {:db/id 7}} (ds/pull ref [:db/id {:leader 1}] 30))))
 
+;; A new entity gets the next ID above the highest entity ID used, in
+;; order of first mention, in both libraries. Each step compares the IDs
+;; reported for temporary IDs and every stored fact.
+(defn- new-entities []
+  (let [n 40
+        attrs (keys f/org-schema)
+        ours #(set (for [a attrs [e v] (d/datoms % a)] [e a v]))
+        theirs #(into #{} (map (juxt :e :a :v)) (ds/datoms % :eavt))
+        member (fn [id i]
+                 (cond-> (-> (f/member n i) (assoc :db/id (id i)) (update :follows #(mapv id %)))
+                   (< 1 i) (update :leader id)))
+        people (range 1 (inc n))
+        temporary (mapv #(member - %) people)
+        empty-d (d/empty-db f/org-schema)
+        step (fn [[db ref] [label tx]]
+               (let [report (d/with db tx)
+                     other (ds/with ref tx)]
+                 (check [label :tempids] (dissoc (:tempids other) :db/current-tx) (:tempids report))
+                 (check [label :facts] (theirs (:db-after other)) (ours (:db-after report)))
+                 [(:db-after report) (:db-after other)]))
+        start (step [empty-d (ds/empty-db f/org-reference)] [:temporary temporary])
+        loaded (first start)]
+    ;; A temporary ID -i is first mentioned in position i and so becomes i.
+    (check :reported (zipmap (map - people) people) (:tempids (d/with empty-d temporary)))
+    (check :explicit (ours (d/db-with empty-d (mapv #(member identity %) people))) (ours loaded))
+    ;; The loader of an empty database allocates as the ordered editor does.
+    (check :loader (ours loaded) (ours (d/db-with empty-d temporary)))
+    (reduce step start
+            [;; Maps with no ID among temporary IDs, two of which are
+             ;; referred to before their entities appear.
+             [:mixed [{:name "A" :leader -2} {:db/id -2 :name "B" :follows [-3 1]}
+                      {:name "C"} [:db/add -3 :name "D"] [:db/add 2 :leader -3]
+                      [:db/add -2 :age -7]]]
+             ;; The highest ID is retracted and is not given out again.
+             [:retract [[:db/retractEntity 44]]]
+             [:after-retract [{:db/id -1 :name "E"} {:name "F" :leader -1}]]
+             ;; An explicit entity ID above the rest moves the next one.
+             [:explicit [{:db/id 900 :name "G"}]]
+             [:above [{:name "H"} {:db/id -5 :name "I" :follows [900 -5]}]]])
+    ;; A second branch from the same start allocates on its own, and a
+    ;; snapshot carries the highest ID it reached.
+    (check :branch 902
+           (:max-id (d/snapshot (first (reduce step start
+                                               [[:explicit [{:db/id 900 :name "G"}]]
+                                                [:above [{:name "H"} {:db/id -5 :name "I"}]]])))))))
+
 (def history-queries
   (into f/queries
         [[:pairs '[:find ?x ?y :where [?x :alias ?a] [?y :alias ?a]]]
@@ -209,4 +255,5 @@
   (compatibility)
   (snapshots)
   (nested-pulls)
+  (new-entities)
   {:versions (history) :queries (count history-queries)})

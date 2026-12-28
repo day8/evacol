@@ -156,8 +156,8 @@
                   (run "chain-1024" [16 1] f/with-leaders export)
                   (run "tree" [16 2] f/with-tree [14])]}))
 
-(defn- fact-check [label expected db ref]
-  (let [ours (for [a (keys f/schema) [e v] (d/datoms db a)] [e a v])
+(defn- fact-check [label expected db ref & [attrs]]
+  (let [ours (for [a (or attrs (keys f/schema)) [e v] (d/datoms db a)] [e a v])
         theirs (map (juxt :e :a :v) (ds/datoms ref :eavt))]
     (verify/relation [label :evacol] ours expected)
     (verify/relation [label :datascript] theirs expected)))
@@ -204,6 +204,56 @@
                   (run "retract-batch" db ref [(into [] cat removals)] left)
                   (run "add-person-block64" compact empty-s add facts :control)
                   (run "retract-scattered-block64" small-db ref scattered left :control)]}))
+
+(defn- newcomer
+  "Person i as an entity map with the five facts of the write cases. id
+   turns a position into the map's :db/id and, with follows?, into the
+   IDs of the three people that person follows."
+  [n id follows? i]
+  (let [row (f/person i)]
+    (cond-> (into {:db/id (id i)} (map (fn [a] [a (row a)])) [:name :last-name :sex :age :salary])
+      follows? (assoc :follows (into [] (comp (filter #(<= % n)) (map id))
+                                     (range (dec (* 3 i)) (+ 2 (* 3 i))))))))
+
+(defn- entity-facts [rows]
+  (into #{} (mapcat (fn [row]
+                      (for [[a v] (dissoc row :db/id) x (if (vector? v) v [v])]
+                        [(:db/id row) a x])))
+        rows))
+
+(defn creates [n pass]
+  ;; The people of the write cases as entity maps. A temporary ID -i is
+  ;; first mentioned in position i, so both libraries turn it into the same
+  ;; ID and each case ends with the facts of its twin with explicit IDs.
+  (let [people (range 1 (inc n))
+        rows (fn [id follows?] (mapv #(newcomer n id follows? %) people))
+        attrs (keys f/follow-schema)
+        plain (rows identity false)
+        linked (rows identity true)
+        later (rows #(+ n %) true)
+        fresh [(d/empty-db f/follow-schema) (ds/empty-db f/follow-reference) #{}]
+        full [(d/db-with (first fresh) linked) (ds/db-with (second fresh) linked)
+              (entity-facts linked)]
+        calls (if (< n 512) 8 1)
+        run (fn [label [left right held] batches twin & [solo?]]
+              (let [a #(reduce d/db-with left batches)
+                    b #(reduce ds/db-with right batches)
+                    added (entity-facts twin)]
+                (fact-check label (into held added) (a) (b) attrs)
+                ;; The twins with explicit IDs time EvaCol alone.
+                (assoc (samples pass label calls (fn [_] (a)) (when-not solo? (fn [_] (b))) 2 7)
+                       :transactions (count batches) :facts (count added))))
+        temporary (rows - false)]
+    {:n n :pass pass
+     :operations [(run "temp-all" fresh [temporary] plain)
+                  (run "auto-all" fresh [(mapv #(dissoc % :db/id) plain)] plain)
+                  (run "temp-person" fresh (mapv vector temporary) plain)
+                  (run "temp-follows" fresh [(rows - true)] linked)
+                  (run "temp-existing" full [(rows - true)] later)
+                  (run "explicit-all" fresh [plain] plain :solo)
+                  (run "explicit-person" fresh (mapv vector plain) plain :solo)
+                  (run "explicit-follows" fresh [linked] linked :solo)
+                  (run "explicit-existing" full [later] later :solo)]}))
 
 (defn- shape [pass [kind depth width :as spec]]
   (let [key (str (name kind) "-" depth "x" width)

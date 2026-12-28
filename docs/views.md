@@ -363,7 +363,7 @@ it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
 [Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
-of [EvaCol ed25fcf](https://github.com/day8/evacol/tree/ed25fcf08e7ae0ae7189e91863aa2b19553efd1d)
+of [EvaCol 0ba9084](https://github.com/day8/evacol/tree/0ba908445ed9d5484cd04d90feb4544b125e21ca)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
 of the engineers earning at least $100,000. Each sample changed one
@@ -372,11 +372,11 @@ rendering.
 
 | Work on those employees | Median time |
 | --- | ---: |
-| Find eligible IDs once with DataScript | 6.2 ms |
-| Find eligible IDs once with EvaCol | 1.11 ms |
-| Build an EvaCol view once | 30.6 ms |
-| Give one raise and run the EvaCol query again | 1.15 ms |
-| Give one raise and read the updated EvaCol view | 0.022 ms |
+| Find eligible IDs once with DataScript | 5.7 ms |
+| Find eligible IDs once with EvaCol | 1.06 ms |
+| Build an EvaCol view once | 29.3 ms |
+| Give one raise and run the EvaCol query again | 1.09 ms |
+| Give one raise and read the updated EvaCol view | 0.025 ms |
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated

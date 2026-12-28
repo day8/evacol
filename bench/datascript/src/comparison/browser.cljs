@@ -83,4 +83,5 @@
                      "joins" (workloads/joins n pass)
                      "nested" (workloads/nested n pass)
                      "writes" (workloads/writes n pass)
+                     "create" (workloads/creates n pass)
                      "graphs" (workloads/graphs pass))))))

@@ -80,8 +80,9 @@ straight into blocks.
 
 | Edit | Effect |
 | --- | --- |
-| `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. |
+| `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. Without `:db/id`, the entity is new and the database [allocates its ID](values.md#new-entities). |
 | `[:db/add e a v]` | Adds one value. On a single-valued attribute it replaces the current value. |
+| A negative integer as `e` in either form above | A [temporary ID](values.md#temporary-ids). Each use of it in the transaction names the same new entity. It may also be the value of a `:ref` attribute. |
 | `[:db/retract e a v]` | Removes that value if the entity holds it. |
 | `[:db/retract e a]` | Removes every value of attribute `a` from entity `e`. |
 | `[:db/retractEntity e]` | Removes every fact about `e` and every reference to `e` held by another entity. |
@@ -105,6 +106,7 @@ Applies the transaction and returns a report.
 | `:changes` | A map from attribute to its net changes. Each change maps an `[entity value]` pair to `1` (now present) or `-1` (no longer present). Derived attributes that changed are included. |
 | `:view-changes` | A map from view name to the rows that entered (`1`) or left (`-1`) its result. A view whose result did not change is absent. |
 | `:work` | A map from view name to counts, for each view that reads a changed attribute or view. A view defined by a query reports `:stage-deltas` and `:output-count`. A closure reports `:roots-visited` and `:roots-recomputed`. |
+| `:tempids` | A map from each [temporary ID](values.md#temporary-ids) in `tx` to the real ID allocated for it. A map without `:db/id` has no entry. |
 
 Explained in [Database values](values.md#transaction-report). The
 counts are explained in
@@ -263,6 +265,7 @@ compared.
 | Key | Value |
 | --- | --- |
 | `:format` | `:evacol/v1` |
+| `:max-id` | The [allocation mark](values.md#new-entities), the highest entity ID the database has used. |
 | `:schema` | The schema, without derived attributes. |
 | `:facts` | A map from attribute to a set of `[entity value]` pairs. |
 | `:definitions` | A vector with one entry per view, in the order the views were registered: `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
@@ -275,8 +278,10 @@ them.
 
 Returns a database built from a snapshot. It checks the schema and
 every fact again, then registers each definition in order, which
-recomputes each view. Throws when the format is not recognised or the
-data is malformed.
+recomputes each view. New entities of the restored database get IDs
+above `:max-id`. A snapshot without `:max-id`, written by an earlier
+version, is accepted, and the highest ID among its facts is used.
+Throws when the format is not recognised or the data is malformed.
 
 Both are explained in [Database values](values.md#save-and-restore).
 

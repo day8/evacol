@@ -16,9 +16,11 @@
     (throw (ex-info "Schema must be a map" {})))
   ;; Keep the fixed set of fields in comparison order. A changed column
   ;; usually differs at a block token, before a directory or join is walked.
+  ;; :max-id is the allocation mark: the highest entity ID this database or
+  ;; any ancestor of it has used. A new entity gets the next one.
   (reduce-kv facts/add-attribute
              (array-map :tables {} :schema {} :order [] :directory {} :field-sets {}
-                        :plans {} :derived #{} :views {} :arrangements {})
+                        :plans {} :derived #{} :views {} :arrangements {} :max-id 0)
              schema))
 
 (defn pull
@@ -155,7 +157,7 @@
       (throw (ex-info (str "Updating view " k " failed. " (ex-message error))
                       (assoc (ex-data error) :view k) error)))))
 
-(defn- finish [db base delta]
+(defn- finish [db base delta tempids]
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
         report (reduce #(step-plan db %1 %2)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
@@ -163,21 +165,25 @@
     (when (seq delta)
       (transition/record! db (:db report) (:updates report)))
     {:db-before db :db-after (:db report) :changes (:changes report)
-     :view-changes (:view-changes report) :work (:work report)}))
+     :view-changes (:view-changes report) :work (:work report) :tempids tempids}))
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
-   attribute and view differences, and counts of changes at each active stage."
+   attribute and view differences, counts of changes at each active stage,
+   and the ID given to each temporary ID. A negative :db/id is a temporary
+   ID and names a new entity, as does a map with no :db/id."
   [db tx]
-  (let [delta (facts/transaction db tx)]
-    (finish db (facts/publish db delta) delta)))
+  (let [[delta top tempids] (facts/transaction db tx)
+        ;; A transaction that changes nothing returns the database it was given.
+        base (if (seq delta) (facts/raise db top) db)]
+    (finish db (facts/publish base delta) delta tempids)))
 
 (defn db-with
   "Return a child database. The input remains a usable value."
   [db tx]
   (if-let [[base changes] (when (and (empty? (:directory db)) (sequential? tx))
                             (facts/load-initial db tx (transition/observed? db)))]
-    (if (seq changes) (:db-after (finish db base changes)) base)
+    (if (seq changes) (:db-after (finish db base changes nil)) base)
     (:db-after (with db tx))))
 
 (defn table-info
@@ -245,6 +251,7 @@
   [db]
   (let [schema (apply dissoc (:schema db) (:derived db))]
     {:format :evacol/v1
+     :max-id (:max-id db)
      :schema schema
      ;; into reduces the rows directly. set would walk them as a lazy sequence.
      :facts (into {} (map (fn [a] [a (into #{} (datoms db a))])) (keys schema))
@@ -265,6 +272,10 @@
     (reduce (fn [out pair]
               (when-not (and (vector? pair) (= 2 (count pair))) (invalid))
               (let [[e v] pair]
+                ;; A saved fact names real IDs. A negative one would be
+                ;; read as a new entity.
+                (facts/check-id e)
+                (when (= :ref (:type spec)) (facts/check-value spec a v))
                 ;; The editor allows overwrites. A saved single-valued
                 ;; column must already have just one pair per numeric ID.
                 (when seen
@@ -285,11 +296,16 @@
 
 (defn restore
   "Rebuild a snapshot made by snapshot. Recheck the schema and recompute views."
-  [{:keys [format schema facts definitions]}]
+  [{:keys [format schema facts definitions max-id]}]
   (when-not (and (= format :evacol/v1)
                  (map? schema) (map? facts) (= (set (keys facts)) (set (keys schema)))
-                 (vector? definitions) (every? vector? definitions))
+                 (vector? definitions) (every? vector? definitions)
+                 ;; A snapshot written before IDs were allocated has no mark.
+                 (or (nil? max-id) (and (js/Number.isInteger max-id) (<= 0 max-id 4294967295))))
     (throw (ex-info "Invalid snapshot structure or format" {:format format})))
   (let [db (empty-db schema)
-        tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))]
-    (reduce restore-definition (db-with db tx) definitions)))
+        tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))
+        ;; The facts give the mark its floor. The saved mark can be higher,
+        ;; when the highest ID ever used has since been retracted.
+        loaded (facts/raise (db-with db tx) (or max-id 0))]
+    (reduce restore-definition loaded definitions)))

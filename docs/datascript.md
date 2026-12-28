@@ -7,8 +7,8 @@ value, a transaction returns a new one, and a Datalog query returns a
 set of rows. The schema, the transaction forms and the shapes of
 several results do not carry over.
 
-EvaCol has no connection, no tempids, no lookup refs, no rules and
-no transaction IDs or history. A program that builds database values
+EvaCol has no connection, no lookup refs, no rules and no
+transaction IDs or history. A program that builds database values
 and runs queries against them has to change its schema and its
 transactions. A program that passes a connection around or uses
 lookup refs in transactions needs new application code as well.
@@ -30,8 +30,8 @@ language.
 | Call in EvaCol | How it differs from DataScript |
 | --- | --- |
 | `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. A transaction, a pull or a query that names an undeclared attribute throws. |
-| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, all with explicit positive integer IDs. You allocate the IDs. There are no tempids, lookup refs, nested entity maps or identity upserts. |
-| `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data`, `:tempids` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. |
+| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](values.md#new-entities) and a negative integer is a [temporary ID](values.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). There are no string tempids, lookup refs, nested entity maps, identity upserts, transaction functions or `:db/current-tx`. |
+| `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. Its `:tempids` holds the negative temporary IDs and no `:db/current-tx`. |
 | `(d/q query db & inputs)` | The result is always a set of rows, each a vector. Only [part of the query language](#queries) is accepted. |
 | `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested), [references read backwards](pull.md#reverse) and [recursion](pull.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID unless a map follows it, a many-valued attribute as a set and a missing entity as `nil`. |
 | `(d/pull-many db attrs ids)` | [`d/pull-many`](pull.md#pull-many) applies the same pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
@@ -107,6 +107,29 @@ references read backwards, and maps from a reference to a pattern, to
 `:limit`, `:default`, `:as` and `:xform` all throw, in their
 vector form and in the older list form. A schema has no component attributes,
 so the wildcard never expands a reference by itself.
+
+### New entities and temporary IDs differ at the edges { #temporary-ids }
+
+Both libraries create an entity from a map without `:db/id` and from
+a negative temporary ID. Both resolve a temporary ID that is the value
+of a reference attribute, give out IDs in order of first mention, and
+report the result under `:tempids`. Both remember the highest ID used,
+so an ID is not given out again after its entity is retracted. A
+transaction that stays within those features gets the same IDs from
+both libraries when the two databases start from the same highest ID.
+
+The cases below are where they part. The DataScript column describes
+version 1.8.1.
+
+| Case | DataScript | EvaCol |
+| --- | --- | --- |
+| A string as a temporary ID | Accepted. | Throws. A temporary ID is a negative integer. |
+| `:tempids` in the report | Also holds `:db/current-tx`. | Holds the temporary IDs alone, because there are no transaction IDs. |
+| The ID of a map without `:db/id` | Not in `:tempids`. | Not in `:tempids` either. Give the map a temporary ID to learn it. |
+| A new entity with no facts, as `{}` or `{:db/id -1}` | Does nothing, and `-1` gets no entry in `:tempids`. | Throws. An entity exists only through its facts, so the map would name nothing. |
+| A temporary ID used only as a reference value | Throws. | Throws, with a different message. |
+| An explicit ID later in the transaction that equals an ID just allocated | Both edits land on one entity. | Cannot happen. Allocation starts above every explicit ID that the transaction names, in an addition or in a retraction. |
+| A reference to an ID above every entity ID | Does not move the next ID, so a later new entity can take the ID that the reference names. | Raises the [allocation mark](values.md#new-entities), so a new entity never takes that ID. |
 
 ## Which queries port { #queries }
 

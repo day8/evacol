@@ -21,9 +21,9 @@ Datalog views.
   update as the underlying facts change. While EvaCol is independent
   of re-frame2, it is no coincidence that these views can act as the
   substrate for re-frame2 subscriptions.
-* **Small implementation and bundle.** Approximately 3,900 lines of
+* **Small implementation and bundle.** Approximately 4,100 lines of
   ClojureScript. Adding EvaCol to our sample application costs just
-  21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
+  22.2 KiB of gzipped JavaScript, or 25.6 KiB with live queries.
 
 ## Columnar indexes?
 
@@ -75,11 +75,13 @@ else is left to the application. The limits are these.
   runs to completion in the page or worker that called it. No work
   moves to a background thread, so a large transaction or a large join
   can block a browser's main thread while it runs.
-* **Declared attributes and explicit IDs.** Every attribute is
+* **Declared attributes and integer IDs.** Every attribute is
   declared with a type in the
   [schema](https://day8.github.io/evacol/values/#schema),
-  and the caller supplies every
-  [entity ID](https://day8.github.io/evacol/values/#entity-ids).
+  and an
+  [entity ID](https://day8.github.io/evacol/values/#entity-ids)
+  is a positive integer that the caller chooses or the database
+  allocates.
 * **A subset of Datalog.**
   [What the query language omits](https://day8.github.io/evacol/queries/#limits)
   is listed with its grammar.
