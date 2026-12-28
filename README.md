@@ -11,9 +11,10 @@ Datalog views.
 
 ## What's interesting?
 
-* **Very fast queries and bulk loads.** Both come from a
+* **Fast queries and bulk loads** via a
   [~~novel~~](https://day8.github.io/evacol/novel/)
-  columnar index structure.
+  columnar index. See the
+  [timings against DataScript](https://day8.github.io/evacol/datascript-benchmarks/).
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](https://day8.github.io/evacol/views/)

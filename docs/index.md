@@ -18,8 +18,9 @@ Datalog views.
 
 ## What's interesting?
 
-* **Very fast queries and bulk loads.** Both come from a
-  [<s>novel</s>](novel.md) columnar index structure.
+* **Fast queries and bulk loads** via a [<s>novel</s>](novel.md)
+  columnar index. See the
+  [timings against DataScript](datascript-benchmarks.md).
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](views.md) update as the underlying facts change.
