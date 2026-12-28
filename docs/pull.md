@@ -1,10 +1,11 @@
-# Pull: one entity's facts as a map
+# Pull: an entity's facts as a map, and the entities it refers to
 
 **Pull** takes an entity ID and returns that entity's facts as one
 map, with an entry for each attribute. `d/pull` does this for one ID
 and `d/pull-many` for a collection of IDs. A query answers “which
 entities?” with a set of rows. Pull answers “what is known about this
-entity?” with a map.
+entity?” with a map. Where a fact is a reference to another entity,
+the pull can [follow it](#nested) and return that entity's map too.
 
 Pull finds an entity's attributes through the
 [entity directory](ea.md#entity-directory), so it reads only the
@@ -12,10 +13,11 @@ Pull finds an entity's attributes through the
 
 ## `d/pull` returns one entity as a map { #pull }
 
-`(d/pull db attrs id)` takes a database, a vector of attributes and an
-entity ID. It returns a map with the ID under `:db/id` and one entry
-for each requested attribute that the entity has. When the database
-holds no fact about the ID, it returns `nil`.
+`(d/pull db attrs id)` takes a database, a **pattern** and an entity
+ID. The pattern is a vector that lists the attributes to return. The
+result is a map with the ID under `:db/id` and one entry for each
+requested attribute that the entity has. When the database holds no
+fact about the ID, it returns `nil`.
 
 The examples use the three employees of the staff table. The
 [schema](values.md#schema) also declares `:skill`, which can hold many
@@ -45,20 +47,23 @@ and `[102 :salary 95000]`. Their shared entity becomes the value of
 `:db/id`. Each attribute becomes a key, with the fact's value under
 it.
 
-### The attribute vector is flat { #attribute-vector }
+### The pattern lists what to return { #attribute-vector }
 
-Each element of the attribute vector is an attribute declared in the
-schema, and the result has an entry for each one the entity has. Two
-vectors have a meaning of their own.
+Most elements of a pattern are attributes declared in the schema, and
+the result has an entry for each one the entity has. Three other
+elements have a meaning of their own.
 
-* **`'[*]`** asks for every attribute the entity has. The quote passes
-  the symbol `*` as data. The wildcard is the whole vector. It can't
-  be mixed with attribute names.
-* **`[]`** asks for no attributes, so the result is `:db/id` alone.
-  That makes the empty vector a test of whether an entity exists.
+* **`*`** asks for every attribute the entity has. It is a symbol, so
+  the pattern is quoted to pass it as data: `'[*]`. Attribute names
+  beside it add nothing, since it already covers them.
+* **`:db/id`** is always returned. Listing it is allowed and changes
+  nothing.
+* **A map** such as `{:manager [:name]}`
+  [follows a reference](#nested) to another entity.
 
-`:db/id` is always returned. Listing it in the vector is allowed and
-changes nothing. The three pulls below use each of these forms.
+The empty pattern `[]` asks for no attributes, so the result is
+`:db/id` alone. That makes it a test of whether an entity exists. The
+three pulls below use the wildcard, the empty pattern and `:db/id`.
 
 ```clojure
 (d/pull db '[*] 102)
@@ -71,12 +76,11 @@ The wildcard returns Bob's three attributes. `:skill` and `:manager`
 are declared, but Bob has no fact for either, so the map has no entry
 for them.
 
-Anything else in the vector throws. An attribute that the schema
+Anything else in the pattern throws. An attribute that the schema
 doesn't declare is an error, where an attribute that the entity lacks
-is only left out. Pull has no nested form, and a map such as
-`{:manager [:name]}` is rejected as an unknown attribute. The argument
-must be a vector, so a list or a set of attributes throws as well. So
-does an ID that is not a valid [entity ID](values.md#entity-ids).
+is only left out. The pattern must be a vector, so a list or a set of
+attributes throws as well. So does an ID that is not a valid
+[entity ID](values.md#entity-ids).
 
 The pull below asks for `:email`, which the schema doesn't declare.
 
@@ -99,8 +103,9 @@ decide its content.
   fact has it as its entity. Being the value of another entity's
   reference is not enough. The attribute names are checked even then,
   so an unknown attribute throws for a missing entity too.
-* **A reference comes back as an ID.** Pull returns the number and
-  doesn't follow it. Pulling the entity it names takes a second call.
+* **A reference comes back as an ID.** Pull returns the number.
+  Returning the entity it names takes
+  [a map in the pattern](#nested).
 * **A many-valued attribute comes back as a set**, even when it holds
   one value. With no values it is omitted, like any other missing
   attribute.
@@ -127,12 +132,9 @@ adds two of them: Bob reports to Maya, and Nora reports to Bob.
 
 (d/pull staff [:name :manager] 102)
 ;; => {:db/id 102 :name "Bob" :manager 101}
-(d/pull staff [:name] (:manager (d/pull staff [:manager] 102)))
-;; => {:db/id 101 :name "Maya"}
 ```
 
-The first pull returns `101`, Maya's ID, and nothing else about her.
-The second passes that ID to another pull to get her name.
+The pull returns `101`, Maya's ID, and nothing else about her.
 
 `:skill` is [many-valued](eav.md#many-values). The database below
 gives Maya one skill and Bob two. Nora has none.
@@ -154,10 +156,97 @@ gives Maya one skill and Bob two. Nora has none.
 Maya's single skill is still a set. Nora's map has no `:skill` key. It
 doesn't hold an empty set.
 
+## A map in the pattern follows a reference { #nested }
+
+A reference names another entity, and a plain attribute in the pattern
+returns only that entity's ID. A **map** in the pattern returns the
+entity as well. Its key is a reference attribute and its value is a
+second pattern. The pull applies the second pattern to the entity that
+the reference names, and puts the resulting map where the ID would
+have been.
+
+`{:manager [:name]}` therefore reads “follow `:manager` and return the
+`:name` found there”. The pull below asks for Bob's name and for the
+name of his manager.
+
+```clojure
+(d/pull staff [:name {:manager [:name]}] 102)
+;; => {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}
+```
+
+The inner map is what `(d/pull staff [:name] 101)` returns. It follows
+the [rules of any pull result](#result), so it carries Maya's
+`:db/id` and leaves out what she lacks. Five rules cover the rest.
+
+* **The inner pattern is a pattern like any other.** It can be `[]`,
+  it can hold `*`, and it can hold maps of its own, so one pull can
+  follow references to any depth.
+* **An entity without the reference has no entry for it.** The
+  attribute is missing, and a missing attribute is left out.
+* **A many-valued reference comes back as a set of maps**, one for
+  each entity it names.
+* **A target with no facts comes back as a map of its ID alone.** The
+  reference is a fact, so it keeps its entry, and the ID is all that
+  is known about the entity it names. A pull of that ID on its own
+  still returns `nil`.
+* **Only a reference can be followed.** The key of the map must be an
+  attribute declared with `:type :ref`. The whole pattern is checked,
+  at every depth, before any entity is read.
+
+A map can hold several references, each with its own pattern. When a
+pattern names the same reference plainly and in a map, the map
+decides. That lets `*` return every attribute while a map expands one
+of them.
+
+The pulls below go two references deep, combine the wildcard with a
+map, and ask for the manager of Maya, who has none.
+
+```clojure
+(d/pull staff [:name {:manager [:name {:manager [:name]}]}] 103)
+;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
+(d/pull staff '[* {:manager [:name]}] 102)
+;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000 :manager {:db/id 101 :name "Maya"}}
+(d/pull staff [:name {:manager [:name]}] 101)
+;; => {:db/id 101 :name "Maya"}
+```
+
+Nora's map holds Bob's, which holds Maya's. With the wildcard, Bob's
+`:manager` is Maya's map where a plain `'[*]` would have returned
+`101`. Maya's own map has no `:manager` key.
+
+A team is a small example of a many-valued reference. The database
+below gives the team `201` three members. Two of them have a name and
+the third, `104`, has no facts at all.
+
+```clojure
+(def teams
+  (-> (d/empty-db {:name    {:type :string}
+                   :members {:type :ref :many? true}})
+      (d/db-with [{:db/id 101 :name "Maya"}
+                  {:db/id 102 :name "Bob"}
+                  {:db/id 201 :name "Platform" :members [101 102 104]}])))
+
+(d/pull teams [:name {:members [:name]}] 201)
+;; => {:db/id 201 :name "Platform" :members #{{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"} {:db/id 104}}}
+(d/pull teams [:name] 104) ;; => nil
+```
+
+`:members` is a set of three maps. The map for `104` holds its ID and
+nothing else, and pulling `104` directly returns `nil`.
+
+A map whose key is not a reference throws, whichever entity is asked
+for. `:name` is a string, so it can't be followed.
+
+```clojure
+(try (d/pull staff [{:name [:name]}] 102)
+     (catch :default error (ex-message error)))
+;; => "A nested pull needs a reference attribute"
+```
+
 ## `d/pull-many` returns one result for each ID, in the order given { #pull-many }
 
-`(d/pull-many db attrs ids)` applies one attribute vector to a
-collection of IDs. It returns a vector with one result for each ID, in
+`(d/pull-many db attrs ids)` applies one pattern to a collection of
+IDs. It returns a vector with one result for each ID, in
 the order the IDs were given. Each result follows the rules of
 `d/pull`. An ID that appears twice produces two results, and an ID
 with no entity produces `nil` at its position. The result therefore
@@ -174,8 +263,8 @@ has.
 Four IDs give four results. `999` has no facts, so the second position
 is `nil`. `102` was asked for twice and is returned twice.
 
-The attribute vector is checked before any ID is read. An unknown
-attribute throws even when the collection of IDs is empty. In the
+The pattern is checked before any ID is read. An unknown attribute
+throws even when the collection of IDs is empty. In the
 example below, `:name` is declared and `:email` is not.
 
 ```clojure

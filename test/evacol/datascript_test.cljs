@@ -68,3 +68,32 @@
     (is (nil? (d/pull db '[*] 77)))
     (is (empty? (ref-query '[:find ?e :where [?e "absent" _]] other)))
     (is (thrown? js/Error (d/q '[:find ?e :where [?e :absent _]] db)))))
+
+(deftest nested-pull-boundaries
+  ;; The same pattern follows the same references in both libraries. The
+  ;; maps differ in :db/id, in the collection that holds several targets
+  ;; and in what becomes of a target with no facts.
+  (let [tx [[:db/add 1 :team "Engineering"] [:db/add 1 :mentor 2] [:db/add 1 :friend 2]
+            [:db/add 1 :friend 3] [:db/add 2 :team "Sales"] [:db/add 2 :mentor 9]
+            [:db/add 3 :team "Sales"]]
+        db (d/db-with (d/empty-db (assoc schema :friend {:type :ref :many? true})) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}
+                                              "friend" #js {":db/valueType" ":db.type/ref"
+                                                            ":db/cardinality" ":db.cardinality/many"}})
+                           (reference-tx tx))
+        read-ref (fn [pattern id] (js->clj (ref/pull other pattern id)))]
+    (is (= {"team" "Engineering" "mentor" {"team" "Sales"}}
+           (read-ref "[\"team\" {\"mentor\" [\"team\"]}]" 1)))
+    (is (= {:db/id 1 :team "Engineering" :mentor {:db/id 2 :team "Sales"}}
+           (d/pull db [:team {:mentor [:team]}] 1)))
+    (is (= {"friend" [{"team" "Sales"} {"team" "Sales"}]}
+           (read-ref "[{\"friend\" [\"team\"]}]" 1)))
+    (is (= {:db/id 1 :friend #{{:db/id 2 :team "Sales"} {:db/id 3 :team "Sales"}}}
+           (d/pull db [{:friend [:team]}] 1)))
+    ;; Entity 9 has no facts. DataScript drops it, and the map with it.
+    (is (nil? (read-ref "[{\"mentor\" [\"team\"]}]" 2)))
+    (is (= {:db/id 2 :mentor {:db/id 9}} (d/pull db [{:mentor [:team]}] 2)))
+    (is (nil? (read-ref "[{\"mentor\" [\"team\"]}]" 3)))
+    (is (= {:db/id 3} (d/pull db [{:mentor [:team]}] 3)))
+    (is (= {":db/id" 2 "team" "Sales" "mentor" {":db/id" 9}} (read-ref "[*]" 2)))
+    (is (= {:db/id 2 :team "Sales" :mentor 9} (d/pull db '[*] 2)))))

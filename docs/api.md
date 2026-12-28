@@ -115,15 +115,23 @@ counts are explained in
 ### `(d/pull db attrs id)` { #pull }
 
 Returns the entity `id` as a map from attribute to value, with the ID
-under `:db/id`. `attrs` is a vector of attribute keywords, or `'[*]`
-for every attribute the entity has. An attribute the entity lacks is
-left out. A many-valued attribute comes back as a set. An entity with
-no facts gives `nil`.
+under `:db/id`. `attrs` is a pattern: a vector of attribute keywords,
+in which the symbol `*` stands for every attribute the entity has. An
+attribute the entity lacks is left out. A many-valued attribute comes
+back as a set. An entity with no facts gives `nil`.
+
+A map in the pattern, such as `{:manager [:name]}`, follows a
+reference. Its key is a reference attribute and its value is the
+pattern for the entity that the reference names. That entity's map
+takes the place of its ID, and a many-valued reference becomes a set
+of maps.
 
 Throws when `attrs` is not a vector, when it names an attribute that is
-not in the schema, or when `id` is not a valid entity ID.
+not in the schema, when a map's key is not a reference attribute, or
+when `id` is not a valid entity ID.
 
-Explained in [Pull](pull.md#pull).
+Explained in [Pull](pull.md#pull) and
+[A map in the pattern follows a reference](pull.md#nested).
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 

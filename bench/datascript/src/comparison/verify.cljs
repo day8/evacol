@@ -2,6 +2,7 @@
   "Throw on disagreement in the advanced build too. The browser runner
    propagates these failures to the command line and CI."
   (:require [clojure.set :as set]
+            [clojure.walk :as walk]
             [comparison.fixtures :as f]
             [datascript.core :as ds]
             [evacol.core :as d]))
@@ -92,6 +93,44 @@
     (doseq [v evens]
       (check [:root :lookup v] #{[1]} (d/q '[:find ?e :in $ ?v :where [?e :v ?v]] root v)))))
 
+;; DataScript returns :db/id only where a pattern asks for it, and a vector
+;; where EvaCol returns a set. Its pattern therefore names :db/id at every
+;; depth, and its vectors are compared as sets.
+(defn with-ids [pattern]
+  (into [:db/id]
+        (map (fn [x] (if (map? x) (update-vals x #(if (vector? %) (with-ids %) %)) x)))
+        pattern))
+
+(defn as-sets [x]
+  (walk/postwalk #(if (and (vector? %) (not (map-entry? %))) (set %) %) x))
+
+(defn pulled [label pattern db ref ids]
+  (check label (mapv as-sets (ds/pull-many ref (with-ids pattern) ids))
+         (d/pull-many db pattern ids)))
+
+;; Forty people in the tree of follows. Everyone but the first also has a
+;; leader with a lower ID, and the last person follows an ID with no facts.
+(defn- nested-pulls []
+  (let [n 40
+        rows (conj (mapv #(cond-> (f/follower n %) (< 1 %) (assoc :leader (inc (quot % 5))))
+                         (range 1 (inc n)))
+                   [:db/add n :follows 4000])
+        db (d/db-with (d/empty-db (assoc f/follow-schema :leader {:type :ref})) rows)
+        ref (ds/db-with (ds/empty-db (assoc f/follow-reference :leader {:db/valueType :db.type/ref}))
+                        rows)]
+    (doseq [pattern [[:name {:leader [:name :age]}]
+                     [:name :alias {:follows [:name :alias]}]
+                     [{:leader [:name {:leader [:last-name {:leader [:age]}]}]}]
+                     [:sex {:follows [:age {:follows [:name {:leader [:salary]}]}]
+                            :leader [{:follows [:name]}]}]
+                     [{:follows []}]]
+            ids [(range 1 (inc n)) [n 13 1 13 2] [7]]]
+      (pulled [:pull pattern] pattern db ref ids))
+    ;; Without :db/id in its pattern DataScript drops the target that has
+    ;; no facts, and then drops the person whose map is left empty.
+    (check :no-facts #{{:db/id 4000}} (:follows (d/pull db [{:follows [:name]}] n)))
+    (check :dropped nil (ds/pull ref [{:follows [:name]}] n))))
+
 (def history-queries
   (into f/queries
         [[:pairs '[:find ?x ?y :where [?x :alias ?a] [?y :alias ?a]]]
@@ -152,4 +191,5 @@
 (defn run []
   (compatibility)
   (snapshots)
+  (nested-pulls)
   {:versions (history) :queries (count history-queries)})
