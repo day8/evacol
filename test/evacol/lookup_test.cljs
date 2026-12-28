@@ -520,3 +520,70 @@
     (is (some? (message #(d/restore (update-in saved [:facts :email] conj [900 "bob@x.com"])))))
     (is (some? (message #(d/restore (update-in saved [:facts :manager] conj [102 [:email "maya@x.com"]])))))
     (is (some? (message #(d/restore (update-in saved [:facts :name] conj [[:email "bob@x.com"] "Rob"])))))))
+
+(deftest a-temporary-id-under-an-upsert-reference-names-its-own-entity
+  ;; A temporary ID and the key that a new entity is staged under are both
+  ;; negative numbers. Desk C is the fourth new entity of the transaction,
+  ;; and -2 must not be read as the second.
+  (let [report (d/with (staff) [{:db/id -5 :name "Desk A"} {:db/id -6 :name "Desk B"}
+                                {:db/id -7 :desk -6 :name "Nora"}
+                                {:db/id -2 :name "Desk C"}
+                                {:desk -2 :name "Omar"}])
+        after (:db-after report)]
+    (is (= {-5 103 -6 104 -7 105 -2 106} (:tempids report)))
+    (is (= {:db/id 105 :desk 104 :name "Nora"} (d/pull after '[*] 105)))
+    (is (= {:db/id 107 :desk 106 :name "Omar"} (d/pull after '[*] 107))))
+  ;; A desk that nothing has mentioned yet belongs to nobody.
+  (let [report (d/with (staff) [{:db/id -7 :desk -6 :name "Nora"} {:desk -1 :name "Omar"}
+                                {:db/id -6 :name "Desk B"} {:db/id -1 :name "Desk C"}])]
+    (is (= {-7 103 -6 104 -1 106} (:tempids report)))
+    (is (= {:db/id 105 :desk 106 :name "Omar"} (d/pull (:db-after report) '[*] 105))))
+  ;; The same desk, named by its temporary ID and then by a lookup ref.
+  (let [report (d/with (staff) [{:db/id -6 :name "Desk B" :badge 60}
+                                {:db/id -7 :desk -6 :name "Nora"}
+                                {:desk [:badge 60] :score 4}])]
+    (is (= {-6 103 -7 104} (:tempids report)))
+    (is (= {:db/id 104 :desk 103 :name "Nora" :score 4} (d/pull (:db-after report) '[*] 104)))))
+
+(deftest a-value-that-two-entities-hold-names-neither
+  ;; Uniqueness is checked on the result, so two entities can hold one value
+  ;; for part of a transaction. Nothing is found by the value meanwhile.
+  (let [db (staff)]
+    (is (= [#{} #{}]
+           (added db [{:db/id 102 :email "maya@x.com"} {:db/id 102 :email "bob@x.com"}])))
+    (is (= "Unique value already in use"
+           (message #(d/db-with db [{:db/id 102 :email "maya@x.com"}
+                                    [:db/add [:email "maya@x.com"] :score 1]
+                                    {:db/id 102 :email "bob@x.com"}]))))
+    (is (= "Unique value already in use"
+           (message #(d/db-with db [{:db/id 102 :email "maya@x.com"}
+                                    {:email "maya@x.com" :score 1}
+                                    {:db/id 102 :email "bob@x.com"}]))))
+    (is (= {:attribute :email :value "maya@x.com"}
+           (data #(d/db-with db [{:db/id 102 :email "maya@x.com"}
+                                 [:db/retractEntity [:email "maya@x.com"]]]))))
+    ;; Three new entities are given one value before the first lookup.
+    (is (= "Unique value already in use"
+           (message #(d/db-with db [{:db/id 300 :badge 9} {:db/id 301 :badge 9} {:db/id 302 :badge 9}
+                                    [:db/add [:badge 9] :score 1]]))))
+    ;; Once one of the two gives the value up, it names the other.
+    (is (= [#{[102 :email "maya@x.com"] [102 :score 1] [101 :email "m2@x.com"]}
+            #{[102 :email "bob@x.com"] [101 :email "maya@x.com"]}]
+           (added db [{:db/id 102 :email "maya@x.com"} {:db/id 101 :email "m2@x.com"}
+                      [:db/add [:email "maya@x.com"] :score 1]])))
+    (is (= [#{[301 :badge 9] [301 :score 1]} #{}]
+           (added db [{:db/id 300 :badge 9} {:db/id 301 :badge 9} [:db/retractEntity 300]
+                      [:db/add [:badge 9] :score 1]])))))
+
+(deftest a-name-that-exists-leaves-the-allocation-mark-alone
+  ;; The only new name turns out to be Bob, so no ID is given out, and the
+  ;; ID that the retraction names does not move the mark.
+  (let [report (d/with (staff) [[:db/retract 5000 :score] [:db/add 101 :members -1]
+                                {:db/id -1 :email "bob@x.com"}])]
+    (is (= {-1 102} (:tempids report)))
+    (is (= {[101 102] 1} (get-in report [:changes :members])))
+    (is (= 103 (next-id (:db-after report)))))
+  ;; With a new entity as well, its ID clears the one that was retracted.
+  (let [report (d/with (staff) [[:db/retract 5000 :score] [:db/add 101 :members -1]
+                                {:db/id -1 :email "bob@x.com"} {:db/id -2 :name "Nora"}])]
+    (is (= {-1 102 -2 5001} (:tempids report)))))

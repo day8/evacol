@@ -543,7 +543,8 @@
       ;; A lookup ref stands for the ID of its entity. One that names no
       ;; entity gives nil, as an ID that no entity has does.
       (some-lookup? ids n)
-      (let [found (.map ids #(if (vector? %) (or (facts/lookup db %) nobody) %))
+      (let [find (facts/resolver db)
+            found (.map ids #(if (vector? %) (or (find %) nobody) %))
             pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
         (loop [i 0 j 0 out (transient [])]
           (cond
