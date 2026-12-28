@@ -35,6 +35,7 @@ nav = [
     { "How a view is maintained" = "differential.md" },
     { "Derived attributes" = "derive.md" },
     { "Transitive closure" = "recursion.md" },
+    { "A rules engine" = "rules.md" },
     { "Browser playground" = "playground.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
