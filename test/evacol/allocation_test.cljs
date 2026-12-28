@@ -1,7 +1,8 @@
 (ns evacol.allocation-test
   "New entities: a map with no :db/id, a negative temporary ID, and the
    allocation mark that says which ID comes next."
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.reader :as reader]
+            [cljs.test :refer-macros [deftest is]]
             [evacol.core :as d]))
 
 (def ^:private schema
@@ -305,3 +306,26 @@
     (is (= #{104 102 101} (:above (d/pull after [:above] 103))))
     (is (= (d/view after :managed)
            (d/q '[:find ?n ?m :where [?e :name ?n] [?e :manager ?b] [?b :name ?m]] after)))))
+
+;; == snapshots
+
+(deftest a-snapshot-keeps-the-mark
+  (let [db (-> (staff)
+               (d/db-with [{:name "Nora"}])
+               (d/db-with [[:db/retractEntity 103]]))
+        checkpoint (d/snapshot db)
+        copy (d/restore (reader/read-string (pr-str checkpoint)))]
+    (is (= 103 (:max-id checkpoint)))
+    (is (= checkpoint (d/snapshot copy)))
+    (is (= 104 (next-id db) (next-id copy)))
+    ;; A snapshot written before IDs were allocated has no mark. The
+    ;; highest ID in its facts, entity or reference, stands in for it.
+    (let [old (dissoc checkpoint :max-id)]
+      (is (= 103 (next-id (d/restore old))))
+      (is (= 301 (next-id (d/restore (update-in old [:facts :manager] conj [101 300]))))))
+    ;; A saved mark below the facts is raised to them.
+    (is (= 103 (next-id (d/restore (assoc checkpoint :max-id 5)))))
+    (is (= 9001 (next-id (d/restore (assoc checkpoint :max-id 9000)))))
+    (doseq [bad [(assoc checkpoint :max-id -1) (assoc checkpoint :max-id 1.5)
+                 (assoc checkpoint :max-id "9") (assoc checkpoint :max-id 4294967296)]]
+      (is (= "Invalid snapshot structure or format" (message #(d/restore bad))) (pr-str (:max-id bad))))))

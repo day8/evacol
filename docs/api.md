@@ -265,6 +265,7 @@ compared.
 | Key | Value |
 | --- | --- |
 | `:format` | `:evacol/v1` |
+| `:max-id` | The [allocation mark](values.md#new-entities), the highest entity ID the database has used. |
 | `:schema` | The schema, without derived attributes. |
 | `:facts` | A map from attribute to a set of `[entity value]` pairs. |
 | `:definitions` | A vector with one entry per view, in the order the views were registered: `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
@@ -277,8 +278,10 @@ them.
 
 Returns a database built from a snapshot. It checks the schema and
 every fact again, then registers each definition in order, which
-recomputes each view. Throws when the format is not recognised or the
-data is malformed.
+recomputes each view. New entities of the restored database get IDs
+above `:max-id`. A snapshot without `:max-id`, written by an earlier
+version, is accepted, and the highest ID among its facts is used.
+Throws when the format is not recognised or the data is malformed.
 
 Both are explained in [Database values](values.md#save-and-restore).
 

@@ -251,6 +251,7 @@
   [db]
   (let [schema (apply dissoc (:schema db) (:derived db))]
     {:format :evacol/v1
+     :max-id (:max-id db)
      :schema schema
      ;; into reduces the rows directly. set would walk them as a lazy sequence.
      :facts (into {} (map (fn [a] [a (into #{} (datoms db a))])) (keys schema))
@@ -295,11 +296,16 @@
 
 (defn restore
   "Rebuild a snapshot made by snapshot. Recheck the schema and recompute views."
-  [{:keys [format schema facts definitions]}]
+  [{:keys [format schema facts definitions max-id]}]
   (when-not (and (= format :evacol/v1)
                  (map? schema) (map? facts) (= (set (keys facts)) (set (keys schema)))
-                 (vector? definitions) (every? vector? definitions))
+                 (vector? definitions) (every? vector? definitions)
+                 ;; A snapshot written before IDs were allocated has no mark.
+                 (or (nil? max-id) (and (js/Number.isInteger max-id) (<= 0 max-id 4294967295))))
     (throw (ex-info "Invalid snapshot structure or format" {:format format})))
   (let [db (empty-db schema)
-        tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))]
-    (reduce restore-definition (db-with db tx) definitions)))
+        tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))
+        ;; The facts give the mark its floor. The saved mark can be higher,
+        ;; when the highest ID ever used has since been retracted.
+        loaded (facts/raise (db-with db tx) (or max-id 0))]
+    (reduce restore-definition loaded definitions)))

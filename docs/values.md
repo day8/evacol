@@ -764,19 +764,22 @@ compared. A database value cannot. It is opaque. It refers to typed
 arrays and compiled query functions, and a printed copy or a JSON copy
 of it cannot bring those back.
 
-A snapshot is a map with four keys.
+A snapshot is a map with five keys.
 
 | Key | Content |
 | --- | --- |
 | `:format` | The keyword `:evacol/v1`. |
+| `:max-id` | The [allocation mark](#new-entities): the highest entity ID that the database or one of its ancestors has used. |
 | `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
 | `:facts` | A map from each attribute in `:schema` to the set of its `[entity value]` pairs. An attribute with no facts has an empty set. |
 | `:definitions` | A vector with one entry for each view, in the order the views were registered. An entry is `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. |
 
-The snapshot holds the facts that transactions supplied and the
-definitions of the views. It leaves out everything that can be
-computed from them: view results, derived facts, reverse indexes,
-blocks and compiled queries.
+The snapshot holds the facts that transactions supplied, the
+definitions of the views and the allocation mark. It leaves out
+everything that can be computed from them: view results, derived
+facts, reverse indexes, blocks and compiled queries. The mark cannot
+be computed from the facts, because the entity with the highest ID
+may have been retracted.
 
 The smallest example is a database with one attribute, one fact and
 no views.
@@ -784,7 +787,7 @@ no views.
 ```clojure
 (d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
                        [{:db/id 102 :salary 95000}]))
-;; => {:format :evacol/v1 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
+;; => {:format :evacol/v1 :max-id 102 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
 ```
 
 The next snapshot is of the database from the transaction report,
@@ -809,11 +812,19 @@ snapshot.
 [initial batch](#load-an-initial-batch) and registers each definition
 in order, which computes each view again. It reads no cached result
 and no generated code. Every value is checked against the schema as in
-any transaction. `d/restore` also throws when `:format` is not the
-keyword above, when the keys of `:facts` are not exactly the
-attributes of `:schema`, when a table is not a set of pairs, when a
-single-valued attribute has two pairs for one entity, or when a
-definition is malformed.
+any transaction, and a fact must name real IDs: a negative number is
+an error here and not a [temporary ID](#temporary-ids). `d/restore`
+also throws when `:format` is not the keyword above, when the keys of
+`:facts` are not exactly the attributes of `:schema`, when a table is
+not a set of pairs, when a single-valued attribute has two pairs for
+one entity, when `:max-id` is present and is not an integer from 0 to
+4,294,967,295, or when a definition is malformed.
+
+The restored database continues allocating where the saved one
+stopped. Its mark is `:max-id`, or the highest ID among the facts if
+that is higher. A snapshot written before EvaCol allocated IDs has no
+`:max-id`. `d/restore` accepts it and takes the mark from the facts
+alone.
 
 A snapshot printed with `pr-str` is EDN text, and
 `cljs.reader/read-string` reads it back. A value of an `:any`
@@ -835,8 +846,11 @@ The restored database has the same facts and the same view, and its
 snapshot equals the original. [`d/view`](views.md#reading-a-view)
 reads the view's result. The two database values are not `=`,
 because each has blocks and compiled functions of its own. Whether two
-databases hold the same facts and definitions is a comparison of their
-snapshots, which reads all of the data.
+databases hold the same facts and definitions is a comparison of the
+`:schema`, `:facts` and `:definitions` of their snapshots, which
+reads all of the data. The whole snapshots are equal only when the
+allocation marks are equal too, and two databases can reach the same
+facts with different marks.
 
 Restoring runs every query in `:definitions`. A large join or a
 transitive closure can produce a large result from a small definition,
