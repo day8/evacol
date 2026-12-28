@@ -443,6 +443,10 @@ create several entities that refer to each other. A reference may come
 before the edit that describes its entity. Under an attribute of any
 other type, a negative number is an ordinary value.
 
+The value of a `:ref` attribute is always an ID, real or temporary.
+An entity map nested inside another map as that value is an error, so
+each new entity is written as an edit of its own.
+
 New entities take their IDs in the order in which the transaction
 first mentions them, as an entity or as a reference. A map without
 `:db/id` takes its turn in the same order.
