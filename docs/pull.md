@@ -11,6 +11,11 @@ Pull finds an entity's attributes through the
 [entity directory](ea.md#entity-directory), so it reads only the
 [EV tables](storage.md#ev-table) that hold something for the ID.
 
+The patterns are part of the pull syntax of DataScript. The maps that
+come back are not the same, and
+[A nested pull returns different shapes](datascript.md#nested-pull)
+lists the differences.
+
 ## `d/pull` returns one entity as a map { #pull }
 
 `(d/pull db attrs id)` takes a database, a **pattern** and an entity

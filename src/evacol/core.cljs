@@ -24,7 +24,9 @@
 (defn pull
   "Return the requested attributes of an entity or nil for a missing entity.
    Use * for every attribute. Many-valued fields are sets. A map such as
-   {:manager [:name]} replaces a reference with the entity it names."
+   {:manager [:name]} replaces a reference with the entity it names.
+   :_manager reads the reference backwards. In a map, ... or a depth in
+   place of the inner pattern repeats the pattern along the reference."
   [db attrs id]
   (pull/pull db attrs id))
 

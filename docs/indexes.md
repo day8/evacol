@@ -89,9 +89,10 @@ its own work. Each fact added to a
 [unique attribute](values.md#uniqueness) is checked by asking which
 entities have its value.
 [`[:db/retractEntity e]`](values.md#retraction) finds the references
-to `e` by asking which entities have `e` as a value. For these
-attributes `:index?` has no effect, and `:index? false` doesn't remove
-the index.
+to `e` by asking which entities have `e` as a value.
+[A pull that reads a reference backwards](pull.md#reverse), such as
+`:_manager`, asks the same question. For these attributes `:index?`
+has no effect, and `:index? false` doesn't remove the index.
 
 The schema below never mentions `:index?`. Its reference and its
 unique attribute are indexed, and its plain string is not.

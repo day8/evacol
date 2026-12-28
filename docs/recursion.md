@@ -8,6 +8,10 @@ unknown depth. `d/closure` covers that case for a single reference
 attribute. It derives a second attribute that holds, for each entity,
 every entity reachable through one or more of those references.
 
+A [recursive pull](pull.md#recursion) also follows a reference to any
+depth. It builds a tree of maps for the IDs it is given, each time it
+is called, and nothing keeps that tree current afterwards.
+
 ## `d/closure` keeps every reachable pair of one attribute { #closure }
 
 `(d/closure db name attr)` returns a new database with a
