@@ -23,8 +23,8 @@ Datalog views.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](views.md) update as the underlying facts change.
-  Multiple re-frame2 subscriptions can share a view until the last
-  subscriber disappears.
+  While EvaCol is independent of re-frame2, it is no coincidence that
+  these views can act as the substrate for re-frame2 subscriptions.
 * **Small implementation and bundle.** Approximately 3,400 lines of
   ClojureScript. Adding EvaCol to our sample application costs just
   21.3 KiB of gzipped JavaScript, or 24.6 KiB with live queries.
