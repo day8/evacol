@@ -98,6 +98,51 @@
      :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
      :right-key (fn [row] (binding/pick row cols))}))
 
+(defn- optional
+  "[(get-else $ ?e :attribute default) ?v]. The value of a single-valued
+   attribute, or the default for an entity that has none, so the match is
+   kept where a pattern would drop it. A view keeps it as two branches
+   that cannot both hold: the fact, and its absence with the default. A
+   fresh query reads the column once for each binding instead."
+  [db params bound [[_ src e a default :as call] out :as clause]]
+  (let [known? (fn [t] (and (some? t) (not= '_ t) (or (not (variable? t)) (contains? bound t))))]
+    (when-not (and (= 5 (count call)) (= 2 (count clause)) (= '$ src))
+      (fail "Expected [(get-else $ ?entity :attribute default) ?value]" clause))
+    (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
+      (fail "get-else needs a known attribute" clause))
+    (when (get-in db [:schema a :many?])
+      (fail "get-else needs a single-valued attribute. A pattern binds each value of a many-valued one" clause))
+    (when-not (known? e)
+      (fail "get-else needs a bound entity" clause))
+    (when-not (known? default)
+      (fail "The default of get-else is a value or a bound variable" clause))
+    (when-not (variable? out)
+      (fail "get-else binds a variable" clause))
+    (let [test? (contains? bound out)
+          next-bound (conj bound out)
+          absent (pattern db params bound [e a '_] true)]
+      {:kind :or
+       :optional {:entity e :attribute a :default default :value out :test? test?}
+       :branches [{:steps [(pattern db params bound [e a out] false)]}
+                  {:steps [absent
+                           {:kind :expression :expr (first clause) :next-bound next-bound
+                            :run (if test?
+                                   (fn [b] (when (= (get b out) (resolve-term b default)) b))
+                                   (fn [b] (assoc b out (resolve-term b default))))}]}]
+       :deps #{a}
+       :next-bound next-bound})))
+
+(defn- absent
+  "[(missing? $ ?e :attribute)], the negation of [?e :attribute _]."
+  [db params bound [[_ src e a :as call] :as clause]]
+  (when-not (and (= 4 (count call)) (= 1 (count clause)) (= '$ src))
+    (fail "Expected [(missing? $ ?entity :attribute)]" clause))
+  (when-not (and (contains? (:schema db) a) (contains? (:tables db) a))
+    (fail "missing? needs a known attribute" clause))
+  (when-not (and (some? e) (not= '_ e) (or (not (variable? e)) (contains? bound e)))
+    (fail "missing? needs a bound entity" clause))
+  (pattern db params bound [e a '_] true))
+
 (defn- live-variables [terms]
   (into #{} (filter variable?) (tree-seq sequential? seq terms)))
 
@@ -202,7 +247,10 @@
         (and (= 'not op) (= 2 (count clause))) (pattern db params bound (second clause) true)
         :else (pattern db params bound clause false)))
     (if (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
-      (expression bound clause)
+      (case (ffirst clause)
+        get-else (optional db params bound clause)
+        missing? (absent db params bound clause)
+        (expression bound clause))
       (pattern db params bound clause false))))
 
 (defn- compile-branch
@@ -647,6 +695,17 @@
          (= kind :expression) (keep run bs)
          ;; Each branch reads the same bindings. One that two branches
          ;; accept arrives twice, and the result is a set.
+         (:optional step)
+         (let [{:keys [entity attribute default value test?]} (:optional step)
+               read (storage/column-reader (get-in db [:tables attribute]))]
+           (keep (fn [b]
+                   (let [e (resolve-term b entity)
+                         found (when (number? e) (read e))
+                         v (if (some? found) found (resolve-term b default))]
+                     (if test?
+                       (when (= v (get b value)) b)
+                       (assoc b value v))))
+                 bs))
          (= kind :or)
          (let [rows (into [] bs)]
            (when (seq rows)

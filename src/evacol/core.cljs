@@ -223,7 +223,8 @@
   (if (= :or (:kind step))
     (cond-> {:kind :or
              :branches (mapv #(mapv describe-step (:steps %)) (:branches step))}
-      (:retain step) (assoc :retain (:retain step)))
+      (:retain step) (assoc :retain (:retain step))
+      (:optional step) (assoc :get-else (select-keys (:optional step) [:attribute :default])))
     (cond-> (assoc (into {} (filter (comp #{:source :access :kind :cols :expr :elements
                                             :negative? :scan-filter :retain} key)) step)
                    :left-keys (count (:left step)))
