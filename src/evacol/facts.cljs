@@ -81,7 +81,9 @@
   [db]
   (let [seen (array nil nil nil)]
     (fn [ref]
-      (if (and (vector? ref) (== 2 (count ref)) (keyword-identical? (aget seen 0) (nth ref 0)))
+      (if (and (vector? ref) (== 2 (count ref))
+               ;; Before the first ref nothing has been seen, and nil is no attribute.
+               (some? (aget seen 0)) (keyword-identical? (aget seen 0) (nth ref 0)))
         (let [v (nth ref 1)]
           (check-value (aget seen 1) (aget seen 0) v)
           (storage/seek-one (aget seen 2) v))
@@ -204,8 +206,11 @@
 
 (defn- settle
   "Give each new entity the next free ID, in order of first appearance.
-   Return the IDs by slot, or nil when the transaction has no new entity."
-  [^Alloc alloc]
+   Return the IDs by slot, or nil when the transaction has no new entity.
+   The loader counts an entity for every name. With handoff? a batch
+   that runs out of IDs goes to the editor, which knows whether an upsert
+   value makes two of the names one entity."
+  [^Alloc alloc handoff?]
   (when-some [temps (.-temps alloc)]
     (let [n (alength temps)
           real (make-array n)
@@ -222,7 +227,7 @@
                             (aset real i (inc top))
                             (recur (inc i) (inc top)))))]
       (when (> top 4294967295)
-        (throw (ex-info "No entity IDs are left" {:max-id base})))
+        (throw (if handoff? ordered (ex-info "No entity IDs are left" {:max-id base}))))
       ;; When every name came to stand for an entity that exists, nothing
       ;; is staged under a key and the mark stays where the facts left it.
       (when (> top base)
@@ -296,17 +301,24 @@
   (holder db alloc pending (lookup-attribute db ref) (nth ref 1)))
 
 (defn- subject
-  "Who an addition is about: an ID, or the name of an entity whose ID is
-   not yet known. A name is negative. Only a map may leave the ID out."
+  "Who an addition is about: an ID, the name of an entity whose ID is
+   not yet known, or the entity that a lookup ref finds, which can be the
+   key of a new one. A name and a key are both negative, and named? tells
+   them apart. Only a map may leave the ID out."
   [db ^Alloc alloc pending e map?]
   (cond
     (id? e) e
     (temp? e) e
     (and map? (nil? e)) (unnamed (.-at alloc))
-    (vector? e) (let [k (or (referent db alloc pending e) (throw (missing e)))]
-                  ;; A lookup ref can name an entity that this transaction creates.
-                  (if (neg? k) (aget (.-temps alloc) (- -1 k)) k))
+    (vector? e) (or (referent db alloc pending e) (throw (missing e)))
     :else (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
+
+(defn- named?
+  "Whether the subject s of an addition, written as e, is a name. A
+   lookup ref names its entity as an ID does, also when the entity is new,
+   so an upsert value never moves it."
+  [e s]
+  (and (neg? s) (not (vector? e))))
 
 (defn- object
   "Who a retraction is about: an ID, the key of a new entity that a
@@ -338,6 +350,26 @@
 (defn- clash [data]
   (ex-info "Upsert values name two entities" data))
 
+(defn- resolved?
+  "Whether the name t, which stands for k, has an entity that it did not
+   create: one that exists, or a new one that another name created. Such
+   a name stays with its entity. The name that created a new entity can
+   still turn out to be another one."
+  [^Alloc alloc t k]
+  (or (pos? k) (not (== t (aget (.-temps alloc) (- -1 k))))))
+
+(defn- shown
+  "Entities as an error reports them. One that exists is its ID. A new
+   one is the temporary ID it was created under, and is left out when a
+   map with no ID created it. A key means nothing outside the
+   transaction."
+  [^Alloc alloc ks]
+  (into [] (keep (fn [k]
+                   (if (neg? k)
+                     (let [t (aget (.-temps alloc) (- -1 k))] (when (temp? t) t))
+                     k)))
+        ks))
+
 (defn- unify
   "The new entity staged under the key k turns out to be g: an existing
    entity, or another new one. Its name stands for g from here on. A slot
@@ -349,11 +381,14 @@
         inbound (:inbound pending)
         referrers (get inbound k)
         schema (:schema db)
-        ;; Retracting an entity takes the references to it along, and a
-        ;; unique reference can itself name an entity. Both would have gone
-        ;; differently had the references named g from the start.
+        ;; Retracting an entity takes the references to it along,
+        ;; retracting one reference to g passes over a cell that holds the
+        ;; key instead, and a unique reference can itself name an entity.
+        ;; All three would have gone differently had the references named
+        ;; g from the start.
         in-place? (and (not (aget (.-facts alloc) slot))
                        (not (:swept pending))
+                       (not (:dropped pending))
                        (not-any? #(:unique? (get schema (nth % 1))) referrers))
         r (aget (.-temps alloc) slot)]
     (aset (.-temps alloc) slot nil)
@@ -376,17 +411,20 @@
                :inbound (assoc (dissoc inbound k) g (if there (into there referrers) referrers)))))))
 
 (defn- add-fact
-  "Stage one added fact about s, an ID or a name. A named entity that is
-   given an upsert value becomes the entity that holds the value."
-  [db ^Alloc alloc pending s a v]
+  "Stage one added fact about s: an ID, the key of a new entity that a
+   lookup ref found, or with soft? a name. A name that still stands for
+   the new entity it created becomes the entity that holds an upsert
+   value it is given. Any other name has its entity already, and an
+   upsert value that a second entity holds is refused."
+  [db ^Alloc alloc pending s soft? a raw]
   (let [spec (check-base db a)
-        soft? (neg? s)
         e (if soft? (key-of alloc s) s)
-        v (value db alloc pending spec a v)
+        v (value db alloc pending spec a raw)
         h (when (and soft? (:upsert? spec)) (holder db alloc pending a v))
         move? (and (some? h) (not (== h e)))
-        _ (when (and move? (pos? e))
-            (throw (clash (cond-> {:attribute a :value v :ids [e h]} (temp? s) (assoc :tempid s)))))
+        _ (when (and move? (resolved? alloc s e))
+            (throw (clash (cond-> {:attribute a :value raw :ids (shown alloc [e h])}
+                            (temp? s) (assoc :tempid s)))))
         pending (if move? (unify db alloc pending e h) pending)
         e (if move? h e)
         ref? (= :ref (:type spec))]
@@ -406,15 +444,25 @@
 (defn- drop-value [db pending e a v]
   (assoc-in pending [:cells e a] (disj (values-at db pending a e) v)))
 
-(defn- retract-fact [db alloc pending e a v]
+(defn- retract-fact
+  "Take the value v of a away from e. A lookup ref that names no entity
+   gives nil for e, and the value is then checked as for any entity and
+   nothing is staged."
+  [db ^Alloc alloc pending e a v]
   (let [spec (check-base db a)
-        ref? (= :ref (:type spec))]
-    (when (and ref? (temp? v))
-      (throw (ex-info "A temporary ID cannot be retracted" {:id v})))
-    (drop-value db pending e a
-                (if (and ref? (vector? v))
-                  (or (referent db alloc pending v) (throw (missing v)))
-                  (do (check-value spec a v) v)))))
+        ref? (= :ref (:type spec))
+        _ (when (and ref? (temp? v))
+            (throw (ex-info "A temporary ID cannot be retracted" {:id v})))
+        v (if (and ref? (vector? v))
+            (or (referent db alloc pending v) (throw (missing v)))
+            (do (check-value spec a v) v))]
+    (cond
+      (nil? e) pending
+      ;; A reference written with a temporary ID holds a key until the
+      ;; entity behind it is known, and this retraction cannot tell whether
+      ;; that is the entity it names. unify then reads the transaction again.
+      (and ref? (.-refs? alloc)) (assoc (drop-value db pending e a v) :dropped true)
+      :else (drop-value db pending e a v))))
 
 (defn- lookup-shaped? [value]
   (and (vector? value) (== 2 (count value)) (keyword? (nth value 0))))
@@ -458,13 +506,14 @@
        (let [spec (get schema a)]
          (if (:upsert? spec)
            (let [ref? (= :ref (:type spec))
-                 check (fn [found v]
-                         (let [v (if ref? (named-by db alloc pending v) v)
+                 check (fn [found raw]
+                         (let [v (if ref? (named-by db alloc pending raw) raw)
                                h (when (some? v) (holder db alloc pending a v))]
                            (cond
                              (nil? h) found
                              (or (nil? found) (== h found)) h
-                             :else (throw (clash {:entity row :attribute a :value v :ids [found h]})))))]
+                             :else (throw (clash {:entity row :attribute a :value raw
+                                                  :ids (shown alloc [found h])})))))]
              (if (and (:many? spec)
                       (or (vector? value) (set? value) (list? value))
                       (not (and ref? (lookup-shaped? value))))
@@ -485,16 +534,18 @@
         (nil? h) pending
         (nil? k) (do (bind! alloc (root alloc s) h) pending)
         (== k h) pending
-        (pos? k) (throw (clash (cond-> {:entity row :ids [k h]} (temp? s) (assoc :tempid s))))
+        (resolved? alloc s k) (throw (clash (cond-> {:entity row :ids (shown alloc [k h])}
+                                              (temp? s) (assoc :tempid s))))
         :else (unify db alloc pending k h)))))
 
 (defn- map-op [db ^Alloc alloc pending row]
   (let [id (:db/id row)
         s (subject db alloc pending id true)
-        pending (if (neg? s) (claim db alloc pending s row) pending)]
+        soft? (named? id s)
+        pending (if soft? (claim db alloc pending s row) pending)]
     ;; The slot of a map comes before the slots of the entities it refers to.
-    (when (neg? s) (key-of alloc s))
-    (let [out (entity-map #(check-base db %) pending row s #(add-fact db alloc %1 %2 %3 %4))]
+    (when soft? (key-of alloc s))
+    (let [out (entity-map #(check-base db %) pending row s #(add-fact db alloc %1 %2 soft? %3 %4))]
       ;; A map with no ID is the only place its entity can get a fact.
       (when (nil? id)
         (let [k (key-of alloc s)]
@@ -527,10 +578,9 @@
       (cond
         (= 4 (count form))
         (case op
-          :db/add (add-fact db alloc pending (subject db alloc pending e false) a v)
-          :db/retract (if-some [k (object db alloc pending e)]
-                        (retract-fact db alloc pending k a v)
-                        (do (check-base db a) pending))
+          :db/add (let [s (subject db alloc pending e false)]
+                    (add-fact db alloc pending s (named? e s) a v))
+          :db/retract (retract-fact db alloc pending (object db alloc pending e) a v)
           (throw (ex-info "Invalid transaction operation" {:op form})))
         (and (= 3 (count form)) (= :db/retract op))
         (let [k (object db alloc pending e)]
@@ -671,7 +721,7 @@
                              out)
                            (let [[_ e a v] form] (add cols (staged-key alloc e false) a v))))
                        {} tx)
-        real (settle alloc)]
+        real (settle alloc (upserts? (:schema db)))]
     (if (empty? staged)
       [db {}]
       (let [directory (js/Map.)
@@ -765,7 +815,7 @@
                        (.fill (.-facts alloc) false)
                        (recur (read-all db alloc tx)))
                    cells))
-        real (settle alloc)
+        real (settle alloc false)
         cells (if real (resolve-cells db alloc real staged) staged)]
     [(reduce-kv
       (fn [d e fields]

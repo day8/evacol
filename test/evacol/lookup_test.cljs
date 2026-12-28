@@ -359,13 +359,18 @@
     (let [report (d/with db [{:db/id 300 :email "nora@x.com"} {:db/id -1 :email "nora@x.com" :score 5}])]
       (is (= {-1 300} (:tempids report)))
       (is (= 301 (next-id (:db-after report)))))
-    ;; Three names that turn out, one after another, to be Bob.
+    ;; A name that joined a new entity goes along when the name that
+    ;; created the entity turns out to be Bob.
     (let [report (d/with db [[:db/add -1 :name "A"] {:db/id -2 :alias [:q]} [:db/add -1 :alias :q]
                              [:db/add -2 :email "bob@x.com"] {:db/id -3 :alias [:q] :score 8}])]
       (is (= {-1 102 -2 102 -3 102} (:tempids report)))
       (is (= {:db/id 102 :name "A" :alias #{:q} :score 8}
              (d/pull (:db-after report) [:name :alias :score] 102)))
       (is (= 103 (next-id (:db-after report)))))
+    ;; It cannot itself turn out to be Bob, because it has an entity already.
+    (is (= "Upsert values name two entities"
+           (message #(d/with db [[:db/add -1 :name "A"] {:db/id -2 :alias [:q]} [:db/add -1 :alias :q]
+                                 [:db/add -1 :email "bob@x.com"]]))))
     ;; References to two names that turn out to be one entity.
     (let [report (d/with db [{:db/id 101 :members [-1 -2]} {:db/id -1 :email "nora@x.com"}
                              {:db/id -2 :email "nora@x.com" :name "Nora"}])]
@@ -604,3 +609,169 @@
     (is (= "A lookup ref needs a unique attribute"
            (message #(d/pull-many db [:name] [[:badge 2] [:score 2]]))))
     (is (= "Unknown attribute" (message #(d/pull-many db [:name] [[:badge 2] [:nope 2]]))))))
+
+;; The cases below use a second schema, with two single-valued upsert
+;; attributes and both kinds of reference.
+(def ^:private keyed
+  {:name {:type :string}
+   :email {:type :string :unique? true :upsert? true}
+   :code {:type :int :unique? true :upsert? true}
+   :score {:type :int}
+   :boss {:type :ref}
+   :peers {:type :ref :many? true}})
+
+(defn- people []
+  (d/db-with (d/empty-db keyed)
+             [{:db/id 1 :name "one" :email "e1" :code 1}
+              {:db/id 2 :name "two" :email "e2" :code 2 :boss 1}
+              {:db/id 3 :name "three" :email "e3" :peers [1 2]}]))
+
+(defn- kept
+  "Every fact of a database with the keyed schema."
+  [db]
+  (into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms db a)))) (keys keyed)))
+
+(defn- change
+  "What tx does to db: the temporary IDs it reports, the facts it adds
+   and the facts it takes away."
+  [db tx]
+  (let [before (kept db)
+        report (d/with db tx)
+        after (kept (:db-after report))]
+    [(:tempids report) (set (remove before after)) (set (remove after before))]))
+
+(deftest a-retraction-reaches-a-reference-written-with-a-temporary-id
+  ;; A reference is written with a temporary ID, and a later upsert value
+  ;; shows which entity the ID names. A retraction in between names that
+  ;; entity. The result is the one that the entity's ID gives where the
+  ;; temporary ID stands.
+  (let [db (people)]
+    (doseq [[tx same] [[[[:db/add 2 :boss -1] [:db/retract 2 :boss 1] {:db/id -1 :email "e1"}]
+                        [[:db/add 2 :boss 1] [:db/retract 2 :boss 1] {:db/id 1 :email "e1"}]]
+                       [[[:db/add 1 :boss -1] [:db/retract 1 :boss 2] {:db/id -1 :email "e2"}]
+                        [[:db/add 1 :boss 2] [:db/retract 1 :boss 2] {:db/id 2 :email "e2"}]]
+                       [[[:db/add 1 :peers -1] [:db/retract 1 :peers [:email "e2"]] [:db/add -1 :code 2]]
+                        [[:db/add 1 :peers 2] [:db/retract 1 :peers [:email "e2"]] [:db/add 2 :code 2]]]
+                       [[[:db/add 3 :peers -1] [:db/retract 3 :peers 1] [:db/add -1 :code 1]]
+                        [[:db/add 3 :peers 1] [:db/retract 3 :peers 1] [:db/add 1 :code 1]]]]]
+      (is (= (rest (change db same)) (rest (change db tx))) (pr-str tx)))
+    (is (= [{-1 1} #{} #{[2 :boss 1]}]
+           (change db [[:db/add 2 :boss -1] [:db/retract 2 :boss 1] {:db/id -1 :email "e1"}])))
+    (is (= [{-1 2} #{} #{}]
+           (change db [[:db/add 1 :boss -1] [:db/retract 1 :boss 2] {:db/id -1 :email "e2"}])))
+    (is (= [{-1 2} #{} #{}]
+           (change db [[:db/add 1 :peers -1] [:db/retract 1 :peers [:email "e2"]] [:db/add -1 :code 2]])))
+    (is (= [{-1 1} #{} #{[3 :peers 1]}]
+           (change db [[:db/add 3 :peers -1] [:db/retract 3 :peers 1] [:db/add -1 :code 1]])))
+    ;; The temporary ID names a new entity, which a lookup ref also finds.
+    (is (= [{-2 4 -1 4} #{[4 :email "new"]} #{}]
+           (change db [{:db/id -2 :email "new"} [:db/add 3 :peers -1]
+                       [:db/retract 3 :peers [:email "new"]] {:db/id -1 :email "new"}])))
+    ;; The same edits with the entity known before the reference is written.
+    (is (= [{-1 1} #{} #{[2 :boss 1]}]
+           (change db [{:db/id -1 :email "e1"} [:db/add 2 :boss -1] [:db/retract 2 :boss 1]])))
+    (is (= [{-1 1} #{} #{[2 :boss 1]}]
+           (change db [[:db/add -1 :name "one"] [:db/add 2 :boss -1] [:db/retract 2 :boss 1]
+                       {:db/id -1 :email "e1"}])))
+    ;; A retraction that comes before the reference leaves it alone.
+    (is (= [{-1 1} #{} #{}]
+           (change db [[:db/retract 2 :boss 1] [:db/add 2 :boss -1] {:db/id -1 :email "e1"}])))
+    (is (= [{-1 2} #{[3 :boss 2]} #{}]
+           (change db [[:db/retract 3 :peers 9] [:db/add 3 :boss -1] {:db/id -1 :email "e2"}])))))
+
+(deftest a-name-that-has-an-entity-stays-with-it
+  (let [db (people)
+        two "Upsert values name two entities"]
+    ;; -1 joins the new entity of -2, and is then given a value of entity 2.
+    (is (= two (message #(d/with db [{:db/id -2 :email "new" :name "N"} {:db/id -1 :email "new"}
+                                     [:db/add -1 :code 2]]))))
+    (is (= {:attribute :code :value 2 :ids [-2 2] :tempid -1}
+           (data #(d/with db [{:db/id -2 :email "new" :name "N"} {:db/id -1 :email "new"}
+                              [:db/add -1 :code 2]]))))
+    ;; In either order.
+    (is (= two (message #(d/with db [{:db/id -2 :email "new"} {:db/id -1 :email "new"}
+                                     {:db/id -1 :email "e1"}]))))
+    (is (= two (message #(d/with db [{:db/id -2 :email "new"} {:db/id -1 :email "e1"}
+                                     {:db/id -1 :email "new"}]))))
+    ;; In two maps or in one.
+    (is (= two (message #(d/with db [{:email "n1" :name "A"} {:code 7 :name "B"}
+                                     {:db/id -3 :email "n1"} {:db/id -3 :code 7}]))))
+    (is (= two (message #(d/with db [{:email "n1" :name "A"} {:code 7 :name "B"}
+                                     {:db/id -3 :email "n1" :code 7}]))))
+    (is (= two (message #(d/with db [{:email "n1" :name "A"} {:code 7 :name "B"}
+                                     [:db/add -3 :email "n1"] [:db/add -3 :code 7]]))))
+    ;; The name that created a new entity can still turn out to be an
+    ;; older one, and the names that joined it go along.
+    (is (= [{-2 2 -1 2} #{[2 :email "new"]} #{[2 :email "e2"]}]
+           (change db [{:db/id -2 :email "new"} {:db/id -1 :email "new"} [:db/add -2 :code 2]])))
+    (is (= [{-2 4 -1 4} #{[4 :email "new"] [4 :code 7] [4 :name "B"]} #{}]
+           (change db [{:db/id -2 :email "new"} {:db/id -1 :code 7 :name "B"} [:db/add -2 :code 7]])))
+    ;; Once it has, it stays too.
+    (is (= two (message #(d/with db [{:db/id -2 :email "new"} [:db/add -2 :code 2]
+                                     [:db/add -2 :email "e1"]]))))))
+
+(deftest a-lookup-ref-never-upserts
+  (let [db (people)]
+    ;; The lookup ref finds a new entity. A value that entity 1 holds is
+    ;; then an ordinary clash, as it is for an ID.
+    (is (= "Unique value already in use"
+           (message #(d/with db [{:email "new" :score 1} {:db/id [:email "new"] :code 9}
+                                 {:db/id [:email "new"] :code 1}]))))
+    (is (= "Unique value already in use"
+           (message #(d/with db [{:email "new" :score 1} [:db/add [:email "new"] :code 1]]))))
+    ;; A later edit can free the value.
+    (is (= [{} #{[4 :email "new"] [4 :score 1] [4 :code 1] [1 :code 8]} #{[1 :code 1]}]
+           (change db [{:email "new" :score 1} [:db/add [:email "new"] :code 1] [:db/add 1 :code 8]])))
+    ;; A value that nobody holds is added to the new entity.
+    (is (= [{-1 4} #{[4 :email "new"] [4 :code 9] [4 :score 2]} #{}]
+           (change db [{:db/id -1 :email "new"} {:db/id [:email "new"] :code 9}
+                       [:db/add [:code 9] :score 2]])))))
+
+(deftest a-clash-reports-ids-the-caller-knows
+  (let [db (people)]
+    ;; A new entity is the temporary ID it was created under.
+    (is (= {:ids [1 -2] :tempid -1}
+           (select-keys (data #(d/with db [{:db/id -2 :email "new"} {:db/id -1 :email "e1"}
+                                           {:db/id -1 :email "new"}]))
+                        [:ids :tempid])))
+    ;; One that a map with no ID created is left out.
+    (is (= {:ids [1] :tempid -3}
+           (select-keys (data #(d/with db [{:email "n1" :name "A"} {:db/id -3 :email "e1"}
+                                           {:db/id -3 :email "n1"}]))
+                        [:ids :tempid])))
+    (is (= [2] (:ids (data #(d/with db [{:email "n1" :name "A"} {:email "n1" :code 2}])))))
+    (is (= [1 2] (:ids (data #(d/with db [{:email "e1" :code 2}])))))))
+
+(deftest the-loader-leaves-the-last-id-to-the-editor
+  ;; The loader counts a new entity for the second map before it can see
+  ;; that the map names the first.
+  (let [tx [{:db/id 4294967295 :email "a"} {:email "a" :score 1}]
+        loaded (d/db-with (d/empty-db keyed) tx)]
+    (is (= #{[4294967295 :email "a"] [4294967295 :score 1]} (kept loaded)))
+    (is (= (kept loaded) (kept (:db-after (d/with (d/empty-db keyed) tx)))))
+    (is (= "No entity IDs are left"
+           (message #(d/db-with (d/empty-db keyed) [{:db/id 4294967295 :email "a"} {:email "b"}]))))
+    (is (= "No entity IDs are left"
+           (message #(d/db-with (d/empty-db {:score {:type :int}})
+                                [{:db/id 4294967295 :score 1} {:score 2}]))))))
+
+(deftest a-lookup-ref-without-an-attribute
+  (let [db (people)]
+    (is (= "Unknown attribute" (message #(d/pull db [:score] [nil "x"]))))
+    (is (= "Unknown attribute" (message #(d/entid db [nil "x"]))))
+    (is (= "Unknown attribute" (message #(d/pull-many db [:score] [[nil "x"]]))))
+    (is (= "Unknown attribute" (message #(d/pull-many db [:score] [[:email "e1"] [nil "x"]]))))))
+
+(deftest a-retraction-for-nobody-still-checks-its-value
+  ;; The lookup ref names no entity, so nothing is retracted. The value is
+  ;; checked as it is for an ID that has no facts.
+  (let [db (people)]
+    (doseq [[a v] [[:score "junk"] [:boss -1] [:boss [:score 10]] [:boss [:email]] [:boss [:nope 1]]
+                   [:boss [:email "yy"]] [:nope 1]]]
+      (let [by-id (message #(d/with db [[:db/retract 99 a v]]))]
+        (is (some? by-id) (pr-str a v))
+        (is (= by-id (message #(d/with db [[:db/retract [:email "zz"] a v]]))) (pr-str a v))))
+    (is (= [{} #{} #{}]
+           (change db [[:db/retract [:email "zz"] :score 10] [:db/retract [:email "zz"] :boss 2]
+                       [:db/retract [:email "zz"] :boss [:email "e1"]] [:db/retract [:email "zz"] :score]
+                       [:db/retractEntity [:email "zz"]]])))))

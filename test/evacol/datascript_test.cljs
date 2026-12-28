@@ -291,6 +291,64 @@
                        (= other (renamed #(get id % %) facts tempids))))
                    (orderings fresh)))))
 
+(defn- gives-identity?
+  "Whether tx gives the temporary ID t a value of an identity attribute."
+  [tx t]
+  (some (fn [form]
+          (if (map? form)
+            (and (= t (:db/id form)) (some #{:email :code :alias} (keys form)))
+            (and (= :db/add (first form)) (= t (nth form 1)) (#{:email :code :alias} (nth form 2)))))
+        tx))
+
+(defn- merged-by-defect?
+  "Whether DataScript gave two temporary IDs of tx one entity although
+   neither carries an identity value and EvaCol kept them apart.
+   DataScript 1.8.1 does that after it reads a transaction again for an
+   upsert: a temporary ID that it numbered as a reference before the
+   second reading keeps that ID, and the next new entity is given the
+   same one. One of the two then loses its facts."
+  [tx [_ ours] [_ theirs]]
+  (boolean (some (fn [[t e]]
+                   (some (fn [[u f]]
+                           (and (< t u) (= e f) (not= (ours t) (ours u))
+                                (not (gives-identity? tx t)) (not (gives-identity? tx u))))
+                         theirs))
+                 theirs)))
+
+(defn- retracts-by-lookup-refs?
+  "Whether a form retracts a reference named by a lookup ref from an
+   entity named by one."
+  [form]
+  (and (vector? form) (= 4 (count form)) (= :db/retract (first form))
+       (vector? (nth form 1)) (vector? (nth form 3))))
+
+(defn- named-maps
+  "tx with a temporary ID of its own on every map that has no :db/id."
+  [tx]
+  (vec (map-indexed (fn [i form]
+                      (if (and (map? form) (nil? (:db/id form))) (assoc form :db/id (- -100 i)) form))
+                    tx)))
+
+(defn- with-ids
+  "tx with each temporary ID replaced by the ID that tempids gives it."
+  [tx tempids]
+  (let [id #(if (and (number? %) (neg? %)) (tempids %) %)
+        entry (fn [a v]
+                (cond
+                  (#{:db/id :boss} a) (id v)
+                  ;; Several references, or one that may be a lookup ref.
+                  (= :peers a) (if (and (vector? v) (not (keyword? (first v)))) (mapv id v) (id v))
+                  :else v))]
+    (mapv (fn [form]
+            (if (map? form)
+              (into {} (map (fn [[a v]] [a (entry a v)])) form)
+              (let [[op e a v] form]
+                (case (count form)
+                  4 [op (id e) a (entry a v)]
+                  3 [op (id e) a]
+                  [op (id e)]))))
+          tx)))
+
 (defn- outcome
   "The result of running f: its value, or the message it threw."
   [f]
@@ -356,21 +414,27 @@
                    (let [report (ref/transact conn (into-array (map keyed-form tx)))]
                      (renumbered (reference-facts (ref/db conn))
                                  (into {} (map (fn [[k v]] [(js/parseInt k) v])) (reported report))))))
-        tally (volatile! {:same 0 :renumbered 0 :both-refuse 0 :ours-refuses 0 :theirs-refuses 0})]
-    (doseq [tx (take 6000 (random-transactions 20261228))]
+        tally (volatile! {:same 0 :renumbered 0 :both-refuse 0 :ours-refuses 0 :theirs-refuses 0
+                          :theirs-merges 0})]
+    (doseq [tx (concat (take 6000 (random-transactions 20261228)) (take 6000 (random-transactions 11)))]
       (let [[mine a] (outcome #(ours tx))
             [other b] (outcome #(theirs tx))]
         (cond
           (and (= :ok mine) (= :ok other))
-          (if (= a b)
-            (vswap! tally update :same inc)
-            (do (vswap! tally update :renumbered inc)
-                (is (same-but-for-ids? a b) (pr-str tx))))
+          (cond
+            (= a b) (vswap! tally update :same inc)
+            (merged-by-defect? tx a b) (vswap! tally update :theirs-merges inc)
+            :else (do (vswap! tally update :renumbered inc)
+                      (is (same-but-for-ids? a b) (pr-str tx))))
           (= :error mine other) (vswap! tally update :both-refuse inc)
-          ;; EvaCol alone refuses a new entity that is left with no fact.
+          ;; EvaCol alone refuses a new entity that is left with no fact. It
+          ;; also checks the reference that a retraction names when the
+          ;; entity of the retraction is a lookup ref that names nobody.
           (= :error mine)
           (do (vswap! tally update :ours-refuses inc)
-              (is (= "A new entity needs at least one fact" a) (pr-str tx)))
+              (is (or (= "A new entity needs at least one fact" a)
+                      (and (= "A lookup ref names no entity" a) (some retracts-by-lookup-refs? tx)))
+                  (pr-str tx)))
           ;; DataScript checks a unique value as each operation is applied,
           ;; EvaCol once the transaction has been read. DataScript also gives
           ;; up on a temporary ID that is found to be an entity twice over.
@@ -380,7 +444,38 @@
     ;; The supply has to reach every outcome to be worth running.
     (is (< 3000 (:same @tally)) (pr-str @tally))
     (is (< 500 (:both-refuse @tally)) (pr-str @tally))
-    (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))))
+    (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))
+    (println "random comparison" (pr-str @tally))))
+
+(deftest a-temporary-id-means-what-its-id-means
+  ;; A transaction gives the result of the same transaction with the ID
+  ;; that each temporary ID came to stand for written in its place. A map
+  ;; with no ID is first given a temporary ID of its own, which changes
+  ;; nothing.
+  (let [db (d/db-with (d/empty-db keyed) keyed-base)
+        stored #(into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms % a)))) (keys keyed))
+        run (fn [tx]
+              (let [report (d/with db tx)]
+                [(stored (:db-after report)) (:max-id (:db-after report)) (:tempids report)]))
+        tally (volatile! {:same 0 :refused 0 :found 0})]
+    (doseq [seed [3 20261229]
+            tx (take 10000 (random-transactions seed))]
+      (let [named (named-maps tx)
+            [plain a] (outcome #(run tx))
+            [status b] (outcome #(run named))]
+        (if (= :error status)
+          (do (vswap! tally update :refused inc)
+              (is (= [:error b] [plain a]) (pr-str tx)))
+          (let [[facts mark tempids] b]
+            (vswap! tally update :same inc)
+            (when (some #(<= % 3) (vals tempids)) (vswap! tally update :found inc))
+            (is (= [:ok [facts mark]] [plain (when (= :ok plain) (subvec a 0 2))]) (pr-str tx))
+            (is (= [:ok [facts mark]] (outcome #(subvec (run (with-ids named tempids)) 0 2)))
+                (pr-str tx))))))
+    (println "substitution" (pr-str @tally))
+    (is (< 8000 (:same @tally)) (pr-str @tally))
+    (is (< 2000 (:found @tally)) (pr-str @tally))
+    (is (< 2000 (:refused @tally)) (pr-str @tally))))
 
 (deftest the-loader-and-the-editor-agree-on-random-additions
   ;; d/db-with packs additions into an empty database with the loader, and
@@ -509,6 +604,58 @@
       (is (= {-2 4 -1 5} (first (ours tx))))
       (is (= {-1 4 -2 5} (first (theirs tx)))))
     (is (= {-2 4 -1 5} (first (both [{:db/id -2 :score 6 :boss -1} {:db/id -1 :score 5}]))))
+    ;; A retraction between a reference written with a temporary ID and
+    ;; the upsert value that shows which entity the ID names.
+    (is (= [{-1 1} #{} #{[2 :boss 1]}]
+           (both [[:db/add 2 :boss -1] [:db/retract 2 :boss 1] {:db/id -1 :email "e1"}])))
+    (is (= [{-1 2} #{} #{}]
+           (both [[:db/add 1 :peers -1] [:db/retract 1 :peers [:email "e2"]] [:db/add -1 :code 2]])))
+    ;; A name that has joined the new entity of another name stays with
+    ;; it. The name that created the entity can still turn out to be an
+    ;; older one.
+    (refuse #"name two entities" #"Conflicting upsert"
+            [{:db/id -2 :email "new" :label ["N"]} {:db/id -1 :email "new"} [:db/add -1 :code 2]])
+    (is (= [{-2 2 -1 2} #{[2 :email "new"]} #{[2 :email "e2"]}]
+           (both [{:db/id -2 :email "new"} {:db/id -1 :email "new"} [:db/add -2 :code 2]])))
+    ;; A lookup ref that finds a new entity does not upsert in either.
+    (refuse #"already in use" #"(?i)conflict|unique"
+            [{:email "new" :score 1} {:db/id [:email "new"] :code 9} {:db/id [:email "new"] :code 1}])
+    ;; A temporary ID that is found to be an entity after it has a fact:
+    ;; DataScript leaves a gap in the IDs that follow and EvaCol leaves none.
+    (let [tx [{:db/id -1 :score 1} {:db/id -2 :score 2} {:db/id -3 :score 3} [:db/add -2 :email "e1"]]]
+      (is (= {-1 4 -2 1 -3 5} (first (ours tx))))
+      (is (= {-1 4 -2 1 -3 6} (first (theirs tx)))))
+    ;; Naming the value in the retraction gets past DataScript only when
+    ;; the value is the entity's own.
+    (let [tx [{:code 2} [:db/retract 2 :code 1]]]
+      (is (= [{} #{} #{}] (ours tx)))
+      (is (thrown? js/Error (theirs tx))))
+    ;; A temporary ID with a fact of its own, which an upsert value then
+    ;; resolves to the new entity of another name. DataScript had numbered
+    ;; it by then and leaves that ID unused.
+    (let [tx [[:db/add -1 :score 1] {:db/id -2 :alias ["q"]} [:db/add -1 :alias "q"]]]
+      (is (= [{-1 4 -2 4} #{[4 :score 1] [4 :alias "q"]} #{}] (ours tx)))
+      (is (= [{-1 5 -2 5} #{[5 :score 1] [5 :alias "q"]} #{}] (theirs tx))))
+    ;; The name that created that entity then turns out to be entity 2, and
+    ;; both names go there. DataScript refuses to resolve -1 a second time.
+    (let [tx [[:db/add -1 :score 1] {:db/id -2 :alias ["q"]} [:db/add -1 :alias "q"]
+              [:db/add -2 :email "e2"] {:db/id -3 :alias ["q"] :score 8}]]
+      (is (= [{-1 2 -2 2 -3 2} #{[2 :score 8] [2 :alias "q"]} #{}] (ours tx)))
+      (is (thrown-with-msg? js/Error #"Conflicting upsert" (theirs tx))))
+    ;; A retraction whose entity is a lookup ref that names nobody: EvaCol
+    ;; still checks the reference it names, and DataScript does not.
+    (let [tx [[:db/retract [:email "zz"] :boss [:email "yy"]]]]
+      (is (thrown-with-msg? js/Error #"names no entity" (ours tx)))
+      (is (= [{} #{} #{}] (theirs tx))))
+    ;; A defect of DataScript 1.8.1 that the random comparison steps over:
+    ;; -1 and -3 get one ID and the score of -3 is lost.
+    (let [tx [[:db/add -2 :boss -1] {:db/id -2 :email "e1"} {:db/id -3 :score 7} {:db/id -1 :score 8}]
+          mine (ours tx)
+          [ids added] (theirs tx)]
+      (is (= [{-2 1 -1 4 -3 5} #{[1 :boss 4] [4 :score 8] [5 :score 7]} #{}] mine))
+      (is (= (ids -1) (ids -3)))
+      (is (not-any? #(= 7 (peek %)) added))
+      (is (merged-by-defect? tx [nil (first mine)] [nil ids])))
     ;; DataScript resolves a lookup ref in a query. To EvaCol it is plain
     ;; data, and d/entid resolves it first.
     (is (= [[10]] (js->clj (ref/q "[:find ?v :where [[\"email\" \"e1\"] \"score\" ?v]]" other))))
