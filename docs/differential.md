@@ -547,6 +547,12 @@ value the pattern found. A collection of departments placed after
 entity and one test of membership, where binding the department first
 would look each entity up once for every department.
 
+An input that no clause names joins after the last clause when
+`:find` or `:with` shows one of its variables. When nothing shows
+them, its elements cannot change the result and it adds no step. An
+input with no elements leaves the view empty for good, since no match
+can start.
+
 A scalar or a tuple input is not a step. Its values are in the
 starting binding.
 

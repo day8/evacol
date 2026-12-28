@@ -83,6 +83,7 @@ evaluated as a function.
 | [Predicate](#predicates) | `[(>= ?pay 100000)]` | Keeps a match when a test of two bound values holds. |
 | [Arithmetic expression](#arithmetic) | `[(/ ?pay 12) ?monthly]` | Computes a number and binds it to a new variable. |
 | [Negation](#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
+| [Disjunction](#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. |
 | [View clause](#view-clauses) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. |
 
 ## A pattern has three positions and a declared attribute { #patterns }

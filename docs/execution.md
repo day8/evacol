@@ -290,7 +290,7 @@ clauses that remain and on `:find`.
 | Shape of the query | Strategy |
 | --- | --- |
 | Every clause is a membership test. `:find` is the entity variable. | [ID intersection](#id-intersection). |
-| Every clause is a membership test. `:find` holds only `(count ?e)` or `(count-distinct ?e)`. | A [count shortcut](#count-shortcuts) or a [fused count](#fused-counts) where one applies. Otherwise the length of the intersected array of IDs. |
+| Every clause is a membership test. `:find` holds only `(count ?e)` or `(count-distinct ?e)`, alone or beside `:in` inputs. | A [count shortcut](#count-shortcuts) or a [fused count](#fused-counts) where one applies. Otherwise the length of the intersected array of IDs. |
 | One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](#counts-for-each-value), fused with the test where it can be. |
 | The membership tests are followed by one pattern that reaches the tested entity through a single-valued reference. `:find` only counts the referring entity. | [Set sizes in the reference's reverse index](#counts-through-a-reference). |
 | `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](#late-materialisation). |
