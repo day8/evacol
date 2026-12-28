@@ -32,24 +32,28 @@ Datalog views.
 
 ## Columnar indexes?
 
-EvaCol implements a variation on the traditional
-[covering indexes](about-indexes.md#covering-indexes)
-(EAV, AEV, AVE). Each of those is a sorted copy of every fact.
-EvaCol stores a fact once, in one workhorse index, and adds two
-helpers:
+An EAV database with Datalog is usually built on three
+[covering indexes](about-indexes.md#covering-indexes): EAV, AEV and
+AVE. Each is a sorted copy of the facts, so each fact is stored two or
+three times. (AVE is sometimes partial, covering only some
+attributes.) EvaCol also has three indexes, but only the first holds
+every fact:
 
 * **[EV per A](storage.md)** is the workhorse. Each attribute
   (A) has its own EV table of two columns, entity IDs and values. The
   table is stored as two parallel vectors, one per column, built on
   JavaScript typed arrays for vectorised scans, with WebAssembly SIMD
   as an option.
-* **[The entity directory](ea.md)** is an `EA` index. It maps each
-  entity ID to the set of its attributes. A Datalog query never reads
-  it; `d/pull` does, to put an entity back together.
-* **[Reverse indexes](indexes.md)** are optional `VE per A` indexes.
-  They go from an exact value (V) to its entities (E). References and
-  unique attributes get one automatically. Any other attribute gets one
-  only if you declare it, and you probably won't need to.
+* **[The entity directory](ea.md)** is an `EA` index, and almost
+  trivial. It maps each entity ID to the set of its attributes and
+  holds no values. A Datalog query never reads it; `d/pull` does, to
+  put an entity back together.
+* **[Reverse indexes](indexes.md)** are `VE per A` indexes, partial
+  and mostly optional. They go from an exact value (V) to its entities
+  (E), so an attribute that has one keeps its facts a second time.
+  References and unique attributes get one automatically. Any other
+  attribute gets one only if you declare it, and you probably won't
+  need to.
 
 Three structures are listed, but `EV per A` does nearly all the work.
 `EA` matters only when a whole entity is read (`d/pull`) or removed,
