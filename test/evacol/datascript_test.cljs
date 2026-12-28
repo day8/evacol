@@ -225,6 +225,7 @@
    :email {:type :string :unique? true :upsert? true}
    :code {:type :int :unique? true :upsert? true}
    :badge {:type :int :unique? true}
+   :alias {:type :string :unique? true :upsert? true :many? true}
    :score {:type :int}
    :boss {:type :ref}
    :peers {:type :ref :many? true}})
@@ -234,13 +235,14 @@
        "email" #js {":db/unique" ":db.unique/identity"}
        "code" #js {":db/unique" ":db.unique/identity"}
        "badge" #js {":db/unique" ":db.unique/value"}
+       "alias" #js {":db/unique" ":db.unique/identity" ":db/cardinality" ":db.cardinality/many"}
        "boss" #js {":db/valueType" ":db.type/ref"}
        "peers" #js {":db/valueType" ":db.type/ref" ":db/cardinality" ":db.cardinality/many"}})
 
 (def ^:private keyed-base
-  [{:db/id 1 :label ["one"] :email "e1" :code 1 :badge 1 :score 10}
+  [{:db/id 1 :label ["one"] :email "e1" :code 1 :badge 1 :score 10 :alias ["a1" "a2"]}
    {:db/id 2 :label ["two"] :email "e2" :code 2 :badge 2 :boss 1}
-   {:db/id 3 :label ["three"] :email "e3" :peers [1 2]}])
+   {:db/id 3 :label ["three"] :email "e3" :peers [1 2] :alias ["a3"]}])
 
 (defn- keyed-part [x]
   (cond
@@ -307,12 +309,13 @@
         pick (fn [xs] (nth xs (roll (count xs))))
         counter (volatile! 0)
         label #(str "L" (vswap! counter inc))
-        refs [1 2 3 1 2 3 -1 -2 -1 [:email "e1"] [:code 2] [:badge 1] [:email "e2"] [:email "e3"]
+        refs [1 2 3 1 2 3 -1 -2 -1 [:email "e1"] [:code 2] [:badge 1] [:email "e2"] [:alias "a3"]
               [:email "e4"]]
         fixed [1 2 3 1 2 3 [:email "e1"] [:badge 2] [:email "e3"] [:code 1] [:email "e4"] [:email "e5"]]
-        subjects [-1 -2 -3 -1 -2 -1 1 2 3 [:email "e2"] [:code 2] [:badge 1] [:email "e4"]]
+        subjects [-1 -2 -3 -1 -2 -1 1 2 3 [:email "e2"] [:code 2] [:badge 1] [:alias "a2"] [:email "e4"]]
         fact (fn []
-               (case (roll 9)
+               (case (roll 10)
+                 9 [:alias (str "a" (inc (roll 5)))]
                  (0 1) [:label (label)]
                  (2 3) [:email (str "e" (inc (roll 5)))]
                  4 [:code (inc (roll 5))]
@@ -325,6 +328,7 @@
                            row (reduce (fn [m _]
                                          (let [[a v] (fact)]
                                            (assoc m a (cond (= :label a) [v]
+                                                            (= :alias a) (if (zero? (roll 2)) [v] [v (str "a" (inc (roll 5)))])
                                                             (= :peers a) [v (pick refs)]
                                                             :else v))))
                                        {} (range (inc (roll 3))))]
@@ -377,3 +381,22 @@
     (is (< 3000 (:same @tally)) (pr-str @tally))
     (is (< 500 (:both-refuse @tally)) (pr-str @tally))
     (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))))
+
+(deftest the-loader-and-the-editor-agree-on-random-additions
+  ;; d/db-with packs additions into an empty database with the loader, and
+  ;; hands a batch to the ordered editor when a lookup ref or a repeated
+  ;; upsert value needs the order. d/with always uses the editor.
+  (let [empty-db (d/empty-db keyed)
+        stored #(into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms % a)))) (keys keyed))
+        addition? #(or (map? %) (= :db/add (first %)))
+        tally (volatile! {:same 0 :both-refuse 0})]
+    (doseq [tx (take 4000 (map #(filterv addition? %) (random-transactions 7)))]
+      (let [[loaded a] (outcome #(stored (d/db-with empty-db tx)))
+            [edited b] (outcome #(stored (:db-after (d/with empty-db tx))))]
+        (is (= loaded edited) (pr-str tx))
+        (if (= :ok loaded edited)
+          (do (vswap! tally update :same inc)
+              (is (= a b) (pr-str tx)))
+          (vswap! tally update :both-refuse inc))))
+    (is (< 1000 (:same @tally)) (pr-str @tally))
+    (is (< 500 (:both-refuse @tally)) (pr-str @tally))))

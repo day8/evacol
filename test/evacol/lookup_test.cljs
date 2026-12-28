@@ -458,6 +458,20 @@
         (is (= #{1} (into #{} (map first) (facts loaded))) (pr-str tx))
         (is (= {:db/id 1 :name "A" :score 2} (d/pull loaded [:name :score] 1)) (pr-str tx))
         (is (= 2 (next-id loaded)) (pr-str tx))))
+    ;; A value that found an entity and was then replaced leaves no repeat
+    ;; behind. The batch still goes to the editor, because the value goes.
+    (doseq [tx [[{:db/id 3 :email "a@x.com"} {:db/id -1 :email "a@x.com" :score 2}
+                 {:db/id -1 :email "b@x.com"}]
+                [{:db/id 3 :email "a@x.com"} {:db/id -1 :email "a@x.com" :score 2}
+                 {:db/id 3 :email "b@x.com"}]]]
+      (is (= #{[3 :email "b@x.com"] [3 :score 2]}
+             (facts (d/db-with empty tx)) (facts (:db-after (d/with empty tx))))
+          (pr-str tx)))
+    ;; Two maps share a plain unique value and an upsert value. They are one
+    ;; entity, which holds the unique value once.
+    (is (= #{[1 :badge 7] [1 :email "a@x.com"] [1 :name "B"]}
+           (facts (d/db-with empty [{:badge 7 :email "a@x.com" :name "A"}
+                                    {:badge 7 :email "a@x.com" :name "B"}]))))
     ;; Two explicit IDs with one value are still two entities, which is an error.
     (is (= "Unique value already in use"
            (message #(d/db-with empty [{:db/id 1 :email "a@x.com"} {:db/id 2 :email "a@x.com"}]))))

@@ -490,6 +490,15 @@
     (when (and ref? (> v (.-top alloc))) (set! (.-top alloc) v))
     v))
 
+(defn- new-cells
+  "The staged values of one attribute by entity. The cells of an upsert
+   attribute are marked, so that the loader can tell without reading the
+   specification for every fact."
+  [spec]
+  (let [cells (js/Map.)]
+    (when (:upsert? spec) (unchecked-set cells "upsert" true))
+    cells))
+
 (defn- load-column [directory needed? ^Alloc alloc real [db changes] a cells]
   (let [spec (get-in db [:schema a])
         refs? (and (.-refs? alloc) (= :ref (:type spec)))
@@ -510,13 +519,10 @@
       (when (:unique? spec)
         (dotimes [i (alength rows)]
           (let [v (second (aget rows i))]
-            (when (> (storage/seek-count t v) 1)
-              ;; Two entities of the batch share the value. Under an upsert
-              ;; attribute they can be one entity, and which facts it keeps
-              ;; depends on their order.
-              (throw (if (:upsert? spec)
-                       ordered
-                       (ex-info "Unique value already in use" {:attribute a :value v})))))))
+            ;; Two entities of the batch share the value. The editor
+            ;; reports it, unless an upsert value shows them to be one
+            ;; entity, which then has the value once.
+            (when (> (storage/seek-count t v) 1) (throw ordered)))))
       ;; Reuse the final pairs while they are still available. An observed
       ;; parent needs a full handoff. Named plans need only their sources.
       [(assoc-in db [:tables a] t)
@@ -552,11 +558,18 @@
         add (fn [columns e a v]
               (let [spec (spec-of a)
                     existing (get columns a)
-                    cells (or existing (js/Map.))]
+                    cells (or existing (new-cells spec))]
                 ;; Numeric IDs have JS map equality. Values, including :any,
                 ;; use ClojureScript equality for cardinality-many membership.
                 (.set cells e (let [v (note! alloc spec a e v)]
-                                (if (:many? spec) (conj (or (.get cells e) #{}) v) v)))
+                                (cond
+                                  (:many? spec) (conj (or (.get cells e) #{}) v)
+                                  ;; The value that goes was there for a
+                                  ;; while, and an entity named in between
+                                  ;; may have been found by it.
+                                  (and (unchecked-get cells "upsert")
+                                       (.has cells e) (not= v (.get cells e))) (throw ordered)
+                                  :else v)))
                 (if existing columns (assoc columns a cells))))
         staged (reduce (fn [cols form]
                          (if (map? form)
@@ -582,9 +595,10 @@
 (defn load-initial
   "Pack additions into an empty database. Return the database and just the
    changes needed by readers, or nil to use the ordered editor. The editor
-   takes every batch with a lookup ref, which can name an entity added
-   earlier in the batch, and every batch that gives one upsert value to
-   two entities."
+   takes every batch whose result can depend on the order of its
+   operations: one with a lookup ref, which names an entity added earlier
+   in the batch, one that gives a unique value to two entities, and one
+   that replaces an upsert value."
   [db tx observed?]
   (when (every? addition? tx)
     (try
