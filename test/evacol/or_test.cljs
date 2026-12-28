@@ -192,8 +192,15 @@
             '[:find ?e ?b :where (or-join [?e] [?e :boss ?b])]]
            ["Expected a binary predicate or an arithmetic expression with a fresh output"
             '[:find ?e :where (or [?e :dept :eng] [(> ?l 3)])]]
-           ["Expected a binary predicate or an arithmetic expression with a fresh output"
+           ["A branch of or-join uses ?l from outside it. List a variable in the vector of the or-join to use its value in a branch"
             '[:find ?e :where [?e :level ?l] (or-join [?e] [(> ?l 3)])]]
+           ["A branch of or-join uses ?l from outside it. List a variable in the vector of the or-join to use its value in a branch"
+            '[:find ?e :where [?e :level ?l] (or-join [?e] [?e :dept :eng] (and [?e :name _] (not [?e :level ?l])))]]
+           ;; A name from outside that the branch binds for itself is a new variable.
+           [nil '[:find ?e :where [?e :level ?l] (or-join [?e] [?e :boss ?l])]]
+           ;; The hint is only for a branch that the listing would repair.
+           ["Expected [entity known-attribute value]"
+            '[:find ?e :where [?e :level ?l] (or-join [?e] (and [?e :absent ?l] [(> ?l 3)]))]]
            ["Negation requires bound variables or wildcards. Nil is not a fact."
             '[:find ?e :where (or [?e :dept :eng] (not [?e :level 5]))]]
            ["Expected [entity known-attribute value]"
@@ -206,6 +213,72 @@
             '[:find ?e :where (or [?e :dept :eng] [(:view :nowhere) ?e])]]]]
     (is (= expected (message #(d/q q db))) (pr-str q))
     (is (= expected (message #(d/materialise db :v q))) (pr-str q))))
+
+(deftest an-input-inside-or-join-must-be-listed
+  (let [hidden '[:find ?e :in $ ?least :where (or-join [?e] (and [?e :level ?l] [(> ?l ?least)]))]
+        listed '[:find ?e :in $ ?least :where (or-join [?e ?least] (and [?e :level ?l] [(> ?l ?least)]))]
+        expected "A branch of or-join uses ?least from outside it. List a variable in the vector of the or-join to use its value in a branch"]
+    (is (= expected (message #(d/q hidden db 3))))
+    (is (= expected (message #(d/materialise db :v hidden 3))))
+    (is (= #{[2] [3]} (d/q listed db 3) (d/view (d/materialise db :v listed 3) :v)))))
+
+(deftest or-join-leaves-a-symbol-inside-a-constant-alone
+  ;; The vector [?x 1] and the list (?y 2) are stored values. Only a variable
+  ;; in a position of a pattern or of an expression is renamed for its branch.
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :data {:type :any}})
+                      [{:db/id 1 :name "a" :data ['?x 1]} {:db/id 2 :name "b" :data (list '?y 2)}
+                       {:db/id 3 :name "c" :data [1 2]}])
+        views [[:bare '[:find ?e :where [?e :data [?x 1]]]]
+               [:plain '[:find ?e :where (or [?e :data [?x 1]])]]
+               [:joined '[:find ?e :where (or-join [?e] [?e :data [?x 1]])]]
+               [:listed '[:find ?e :where (or-join [?e] [?e :data (?y 2)])]]
+               [:negated '[:find ?e :where [?e :name _]
+                           (or-join [?e] (and [?e :name _] (not [?e :data [?x 1]])))]]
+               [:compared '[:find ?e :where (or-join [?e] (and [?e :data ?x] [(= ?x [?x 1])]))]]
+               [:nested '[:find ?e :where (or-join [?e] (or-join [?e] [?e :data [?x 1]]) [?e :data (?y 2)])]]]
+        start (m/register db views)]
+    (doseq [k [:bare :plain :joined :compared]]
+      (is (= #{[1]} (d/view start k)) (str k)))
+    (is (= #{[2]} (d/view start :listed)))
+    (is (= #{[2] [3]} (d/view start :negated)))
+    (is (= #{[1] [2]} (d/view start :nested)))
+    (doseq [[k q] views]
+      (is (= (d/q q db) (d/view start k)) (str k)))
+    (m/follow start views [[[:db/add 3 :data ['?x 1]]]
+                           [[:db/retract 1 :data ['?x 1]]]
+                           [[:db/add 1 :data (list '?y 2)]]
+                           [{:db/id 4 :name "d" :data ['?x 2]}]
+                           [[:db/add 2 :data ['?x 1]]]])))
+
+(deftest or-join-keeps-one-binding-for-each-outer-binding
+  ;; Everyone who qualifies has many witnesses for each or-join: 12 reports
+  ;; or 40 admirers. A fresh query sends one binding on from each step, as
+  ;; a view's weights do. Six such steps in a row would otherwise carry the
+  ;; product of the witnesses, more than a hundred million for each person.
+  (let [n 60
+        db (d/db-with (d/empty-db {:name {:type :string} :level {:type :int} :boss {:type :ref}
+                                   :friend {:type :ref :many? true}})
+                      (vec (for [e (range 1 (inc n))]
+                             {:db/id e :name (str "n" e) :level (mod e 4) :boss (inc (mod e 5))
+                              :friend (mapv #(inc (mod (+ e %) 6)) (range 4))})))
+        witnessed '[(or-join [?e] [?r :boss ?e]) (or-join [?e] [?f :friend ?e])
+                    (or-join [?e] [?g :boss ?e]) (or-join [?e] [?h :friend ?e])
+                    (or-join [?e] [?i :boss ?e]) (or-join [?e] [?j :friend ?e])]
+        views [[:count (into '[:find (count ?e) :where [?e :name _]] witnessed)]
+               [:sum (into '[:find (sum ?l) (count ?e) :where [?e :level ?l]] witnessed)]
+               [:rows (-> '[:find ?e ?l :where [?e :level ?l]] (into witnessed) (conj '(not [?e :level 2])))]
+               [:shared '[:find ?e ?b :where [?e :level 1]
+                          (or-join [?e ?b] (and [?e :boss ?b] [?x :boss ?b]) (and [?e :friend ?b] [?y :friend ?b]))
+                          (or-join [?b] [?z :friend ?b])]]]
+        start (m/register db views)]
+    (is (= #{[5]} (d/q (second (views 0)) db) (d/view start :count)))
+    (is (= #{[7 5]} (d/q (second (views 1)) db) (d/view start :sum)))
+    (is (= #{[1 1] [3 3] [4 0] [5 1]} (d/q (second (views 2)) db) (d/view start :rows)))
+    (is (= (d/q (second (views 3)) db) (d/view start :shared)))
+    (is (seq (d/view start :shared)))
+    (m/follow start views [[[:db/add 7 :boss 9]] [[:db/add 8 :friend 9]] [[:db/add 2 :level 3]]
+                           [[:db/retract 8 :friend 9]] [{:db/id 61 :name "new" :level 1 :boss 9 :friend [9 1]}]
+                           [[:db/add 9 :level 2]] [[:db/add 7 :boss 3]]])))
 
 (deftest a-branch-checks-its-operands-when-a-match-reaches-it
   (is (= "Expected numeric operands"

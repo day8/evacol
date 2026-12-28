@@ -220,11 +220,14 @@ query.
   it when `d/q` returns. Building it reads every row of the source,
   however few of them the query goes on to use. On an attribute,
   `d/q` rarely builds one. For a single binding, one scan of the V
-  column for that value does the job. For several, it groups the
-  bindings by the value each asks for and reads the column once,
-  handing each row to the bindings that want its value. It builds the
-  arrangement only when more bindings arrive than the attribute has
-  rows, or when the pattern is negated. A fresh query does not use an
+  column for that value does the job. For several, it notes the
+  values that the bindings ask for and reads the column once, keeping
+  the IDs of the rows that hold one of them. Each binding then takes
+  the IDs for its value, and the joined bindings are produced one at
+  a time, so the join holds no more than the column however many
+  bindings come out of it. It builds the arrangement only when more
+  bindings arrive than the attribute has rows, or when the pattern is
+  negated. A fresh query does not use an
   arrangement that the database keeps for a view.
 * **A materialised view** has its arrangements built by
   `d/materialise` and stored in the database value. Each transaction
@@ -299,10 +302,50 @@ clauses that remain and on `:find`.
 
 A query that begins with a
 [collection input](queries.md#collection-inputs) can use these
-strategies as well. When the collection has at most 64 elements and
-the clauses that follow it start with a membership test, `d/q` runs
-those clauses once for each element, with the element as a constant,
-and unites the answers. It does so when `:find` has no aggregate, or
+strategies as well. When the clauses that follow the collection start
+with a membership test, `d/q` can run those clauses once for each
+element, with the element as a constant, and unite the answers. The
+other way is a single pass: the elements become bindings, and the
+first pattern joins them all at once, as any [step](#clause-order)
+does.
+The runs give each element the strategies above, and the single pass
+reads the pattern's column once however many elements there are.
+`d/q` chooses by what one run reads and what it builds.
+
+| What each run does | Elements that get a run each |
+| --- | --- |
+| Finds its element in a [reverse index](indexes.md#reverse-index), so it reads only the matching rows. | Any number. |
+| Scans a numeric or a string column and only counts the matches. | Up to 64. |
+| Scans a string column and builds rows, other aggregates or IDs. | Up to 32. |
+| Scans a numeric column and builds rows or other aggregates. | Up to 16. |
+| Scans a numeric column and returns the IDs alone. | Up to 4. |
+| Scans a `:keyword` or `:any` column. | Up to 2. |
+
+The column in the table is the first one that the clauses test
+without a reverse index. A run that builds rows scans that column and
+reads the others only for the rows that match. A run that counts or
+returns IDs alone scans every column it tests, so its limit is divided
+by the number of those columns. A larger collection is answered by the
+single pass.
+
+The limits come from timing both ways in turn on 20,000 rows, with
+elements that match 10 rows each. The runs cost as much as the single
+pass at about 128 elements for a count over a numeric column and 46
+over a string column, at about 20 for rows from a numeric column, at
+about 5 for IDs alone, between 30 and 42 for rows or IDs from a string
+column and at 2 for a keyword column. Each limit sits below its point.
+
+The rule does not know how many rows an element matches, and that
+moves the point. A run that counts or intersects IDs costs the same
+however many rows match, while the single pass builds a binding for
+every match. Where each element matched 1% of the rows or more, the
+runs were ahead at every size timed, from 2 to 64 elements: by 6 to 8
+times for a count, and by about 2 times for pairs of a name and an
+age. So a collection just past a limit can be answered up to 6 times
+slower than the runs would have managed, and one just under a limit
+up to 2.3 times slower than the single pass.
+
+The answers of the runs unite only when `:find` has no aggregate, or
 when the collection's variable is one of its grouping terms, so that
 no two elements share a group. In every other case the query runs
 step by step from the rows of the collection.

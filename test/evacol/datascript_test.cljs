@@ -803,6 +803,30 @@
            (both '[:find ?e :where [?e :pay _] (or [?e :team "Legal"] (not [?e :pay 100] [?e :team "Sales"]))])))
     (is (= [#{[2]} :refused]
            (both '[:find ?e :where [?e :pay _] (or [?e :team "Legal"] (not-join [?e] [?e :team "Sales"]))])))
+    ;; DataScript lets a binding of blanks alone ignore its argument.
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [_ ...] :where [?e :team "Sales"]] [1 2])))
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [_ _] :where [?e :team "Sales"]] [1 2])))
+    (is (= [#{[1]} :refused] (both '[:find ?e :in $ [[_ _]] :where [?e :team "Sales"]] [[1 2]])))
+    ;; DataScript takes the variables of or-join as a list too.
+    (is (= [#{[1]} :refused] (both '[:find ?e :where [?e :team _] (or-join (?e) [?e :pay 100])])))
+    ;; DataScript refuses an or whose branch holds an or-join with a local
+    ;; variable. Here the local variable ends inside the branch.
+    (is (= [:refused #{[2]}]
+           (both '[:find ?e :where [?e :team _]
+                   (or [?e :pay 77] (or-join [?e] (and [?e :mentor ?m] [?m :pay 100])))])))
+    ;; A variable in both positions of the pattern that first binds it:
+    ;; DataScript takes the value of any fact, and here the fact must point
+    ;; at its own entity. Once the variable is bound, both compare.
+    (is (= [#{[1]} #{}] (both '[:find ?x :where [?x :mentor ?x]])))
+    (is (= [#{} #{}] (both '[:find ?m :where [?e :mentor ?m] [?m :mentor ?m]])))
+    ;; Both accept a predicate whose two operands are one variable.
+    (is (= [#{[1] [2]} #{[1] [2]}] (both '[:find ?e :where [?e :pay ?p] [(= ?p ?p)]])))
+    (is (= [#{} #{}] (both '[:find ?e :where [?e :pay ?p] [(< ?p ?p)]])))
+    ;; DataScript reads a JavaScript array as a collection. Here a collection
+    ;; is a ClojureScript collection or sequence, lazy or not.
+    (is (= [#{[1]} :refused] (both by-team #js ["Sales"])))
+    (is (= [#{[1]} #{[1]}] (both by-team (map identity ["Sales" "Nowhere"]))))
+    (is (= [#{[1] [2]} #{[1] [2]}] (both by-team (concat (list "Sales") (keys {"Legal" 1})))))
     ;; An empty collection gives no rows in both, even for a variable nothing uses.
     (is (= [#{} #{}] (both by-team [])))
     (is (= [#{} #{}] (both '[:find ?e :in $ [?x ...] :where [?e :team "Sales"]] [])))))

@@ -222,10 +222,14 @@ nothing.
 
 Four rules cover the edges.
 
-* **The collection is a vector, a list or a set.** A map is accepted
-  too, and its elements are its `[key value]` entries. Any other
-  argument, such as a keyword or a string, is an error. So is a lazy
-  sequence, such as the result of `map` or `filter`: wrap it in `vec`.
+* **The collection is any ClojureScript collection or sequence.** A
+  vector, a list and a set are accepted, and so is a sequence such as
+  the result of `map`, `filter`, `keys` or `range`. A map is accepted
+  too, and its elements are its `[key value]` entries. The argument is
+  copied into a vector when the query is compiled, so a sequence has
+  to end: an endless one never returns. `nil`, a string, a number, a
+  keyword and a JavaScript array or object are not collections, and
+  each is an error.
 * **An empty collection gives an empty result.** No element means no
   match can start, whatever the clauses say.
 * **A repeated element counts once.** The collection is read as a set,
@@ -236,16 +240,14 @@ Four rules cover the edges.
   threshold.
 
 The calls below show these rules in order: an argument that is not a
-collection, a lazy sequence and its fix, an empty collection, a count
-over a collection that repeats an element, and two collections.
+collection, a lazy sequence, an empty collection, a count over a
+collection that repeats an element, and two collections.
 
 ```clojure
 (try (d/q in-depts db :sales) (catch :default error (ex-message error)))
-;; => "A collection input must be a vector, list, set or map"
+;; => "A collection input must be a collection or a sequence, such as a vector, a set or the result of map"
 
-(try (d/q in-depts db (map identity [:sales])) (catch :default error (ex-message error)))
-;; => "Queries and inputs must use immutable finite values"
-(d/q in-depts db (vec (map identity [:sales]))) ;; => #{["Nora"]}
+(d/q in-depts db (map identity [:sales])) ;; => #{["Nora"]}
 
 (d/q in-depts db []) ;; => #{}
 
@@ -267,8 +269,8 @@ is a value like any other, and the query does not look inside it.
 
 A **tuple input** passes several values in one argument. Its binding
 is a vector of variables, such as `[?dept ?minimum]`, and its argument
-is a vector or a list. Each variable takes the item in its own
-position. A `_` in the binding skips a position, items past the last
+is a vector, a list or any other sequence. Each variable takes the
+item in its own position. A `_` in the binding skips a position, items past the last
 position are ignored, and an argument with too few items is an error.
 Like a scalar, a tuple binds each variable once.
 
@@ -306,10 +308,15 @@ give no rows, and a repeated tuple counts once.
   or one too many is an error.
 * A variable is named in `:in` once, across all the bindings.
 * No argument is `nil`, and none holds a `nil`.
-* Each argument is a plain immutable value: a finite number, a string,
-  a keyword, a boolean, a symbol or a UUID, or a ClojureScript vector,
-  list, set or map of those. `NaN`, an infinity, a JavaScript array,
-  a JavaScript object and a lazy sequence are rejected.
+* The argument of a scalar binding is a plain immutable value: a
+  finite number, a string, a keyword, a boolean, a symbol or a UUID,
+  or a ClojureScript vector, list, set or map of those. `NaN`, an
+  infinity, a JavaScript array, a JavaScript object and a lazy
+  sequence are rejected.
+* The argument of a collection, tuple or relation binding is a
+  collection or a sequence, and each of its elements is a plain
+  immutable value by the same rule. A tuple inside a relation may be
+  a sequence as well.
 * A query without `:in` takes no arguments after the database.
 
 The call below leaves out the second argument.
@@ -626,11 +633,28 @@ bound must be bound by every branch. One that is already bound may be
 left out of a branch. The vector lists each variable once and is not
 empty.
 
+A value from outside reaches a branch only through the vector, and an
+`:in` input is no exception. A branch that compares against a
+variable it never binds has nothing to compare with. When that
+variable is bound outside the `or-join`, the error names it. Listing
+`?least` in the vector makes the query below valid.
+
+```clojure
+(try (d/q '[:find ?name
+            :in $ ?least
+            :where [?e :name ?name]
+            (or-join [?e] (and [?e :salary ?pay] [(> ?pay ?least)]))]
+          db 100000)
+     (catch :default error (ex-message error)))
+;; => "A branch of or-join uses ?least from outside it. List a variable in the vector of the or-join to use its value in a branch"
+```
+
 A local variable never multiplies a match. However many values it
 takes, the match is kept once, as with any two ways of satisfying an
-`or`. This makes an `or-join` with one branch a way to ask whether
-anything fits without keeping what was found. The query below counts
-the people who have somebody reporting to them.
+`or`, and the clauses after the `or-join` run once for it. This makes
+an `or-join` with one branch a way to ask whether anything fits
+without keeping what was found. The query below counts the people who
+have somebody reporting to them.
 
 ```clojure
 (d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
@@ -783,8 +807,10 @@ In `:in`:
 * **More than one database.** `:in` names one database, `$`.
 * **Nested bindings.** A binding has one of the
   [four shapes](#inputs). A binding inside a binding, such as
-  `[[?x ?y] ...]` or `[?x [?y ...]]`, is rejected. So are a lone `_`,
-  which would ignore its argument, and the rules input `%`.
+  `[[?x ?y] ...]` or `[?x [?y ...]]`, is rejected. So is a binding
+  that names no variable and would ignore its argument: a lone `_`,
+  `[_ ...]`, `[_ _]` and `[[_ _]]`. The rules input `%` is rejected
+  too.
 
 In `:find`:
 

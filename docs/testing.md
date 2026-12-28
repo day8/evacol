@@ -126,6 +126,11 @@ ClojureScript build.
   [disjunction tests](https://github.com/day8/evacol/blob/main/test/evacol/or_test.cljs)
   run every binding shape and every kind of branch as a fresh query
   and as a view, and pin the message of each form that is refused.
+  Every kind of ClojureScript collection and sequence is passed as an
+  argument and must come back from a snapshot as a vector. A symbol
+  that begins with `?` inside a stored vector must stay a constant
+  inside an `or-join`, and a chain of `or-join` clauses whose local
+  variables have many values each must answer as its view does.
   Each view is followed through a list of transactions: after every
   one it must equal its query run fresh, and the change it reported
   must be exactly the difference from its result before. Two
@@ -133,7 +138,11 @@ ClojureScript build.
   query with a collection input must equal the union of the same
   query run with each element as a scalar input, and a query with an
   `or` must equal the union of the queries that take one branch from
-  each `or`.
+  each `or`. The first of these is also checked for collections of 1
+  to 130 elements over a numeric, a string, a keyword and an indexed
+  column, so that each size on either side of every
+  [limit of the per-element strategy](execution.md#strategies) is
+  covered.
 * **Transitive closure.** The
   [closure tests](https://github.com/day8/evacol/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that

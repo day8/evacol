@@ -218,15 +218,75 @@
            (d/q '[:find ?dept :in $ [[_ ?dept]] :where [_ :dept ?dept]]
                 db [[1 :eng] [2 :ops] [3 :legal]])))))
 
+(def ^:private not-a-collection
+  "A collection input must be a collection or a sequence, such as a vector, a set or the result of map")
+
+(def ^:private not-a-tuple
+  "A tuple input must be a vector, a list or a sequence with a value for each position")
+
+(deftest any-collection-or-sequence-is-an-argument
+  ;; The argument is copied into a vector when the query is compiled, so a
+  ;; view and its snapshot hold a value that cannot change.
+  (let [stored (fn [db] (first (:definitions (d/snapshot db))))
+        check (fn [label q expected arg copy]
+                (is (= expected (d/q q db arg)) label)
+                (let [v (d/materialise db :v q arg)]
+                  (is (= expected (d/view v :v)) label)
+                  (is (= [:materialise :v q [copy]] (stored v)) label)
+                  (is (vector? (get-in (stored v) [3 0])) label)
+                  (is (every? vector? (filter coll? (get-in (stored v) [3 0]))) label)
+                  (is (= expected (d/view (d/restore (d/snapshot v)) :v)) label)
+                  (is (= expected (d/view (d/db-with v [{:db/id 9 :name "Zed"}]) :v)) label)))]
+    (testing "a collection binding"
+      (doseq [[label arg] [["map" (map identity [:eng :ops])]
+                           ["keys" (keys {:eng 1 :ops 2})]
+                           ["vals" (vals {1 :eng 2 :ops})]
+                           ["seq" (seq [:eng :ops])]
+                           ["sort" (sort [:ops :eng])]
+                           ["reverse" (reverse [:ops :eng])]
+                           ["take" (take 2 (cycle [:eng :ops]))]
+                           ["concat" (concat [:eng] [:ops])]
+                           ["distinct" (distinct [:eng :eng :ops])]
+                           ["rest" (rest [:x :eng :ops])]
+                           ["cons" (cons :eng [:ops])]
+                           ["subvec" (subvec [:x :eng :ops] 1)]
+                           ["queue" (conj cljs.core/PersistentQueue.EMPTY :eng :ops)]
+                           ["list" (list :eng :ops)]
+                           ["set" #{:eng :ops}]]]
+        (check label in-depts #{["Ann"] ["Bob"] ["Cy"]} arg (vec arg)))
+      (check "range" (quote [:find ?e ?name :in $ [?e ...] :where [?e :name ?name]])
+             #{[1 "Ann"] [2 "Bob"]} (range 1 3) [1 2])
+      (check "an empty sequence" in-depts #{} (filter nil? [:eng]) []))
+    (testing "a tuple binding"
+      (let [q (quote [:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]])]
+        (doseq [arg [(list :eng 5) (map identity [:eng 5]) (concat [:eng] [5 :spare]) (seq [:eng 5])]]
+          (check (pr-str arg) q #{[2]} arg (vec arg)))))
+    (testing "a relation binding, whose tuples are sequences too"
+      (let [q (quote [:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]])]
+        (doseq [arg [(map vector [:eng :ops] [5 5])
+                     (for [d [:eng :ops]] (list d 5))
+                     (map (fn [d] (map identity [d 5])) [:eng :ops])
+                     (seq {:eng 5 :ops 5})
+                     #{[:eng 5] (list :ops 5)}]]
+          (check (pr-str arg) q #{[2] [3]} arg (mapv vec arg)))))))
+
 (deftest inputs-that-are-refused
   (doseq [[expected q & inputs]
-          [["A collection input must be a vector, list, set or map" in-depts :eng]
-           ["A collection input must be a vector, list, set or map" in-depts "eng"]
-           ["A collection input must be a vector, list, set or map" in-depts 7]
+          [[not-a-collection in-depts :eng]
+           [not-a-collection in-depts "eng"]
+           [not-a-collection in-depts 7]
            ["Queries and inputs must use immutable finite values" in-depts [:eng nil]]
-           ["Queries and inputs must use immutable finite values" in-depts nil]
-           ["Queries and inputs must use immutable finite values" in-depts (map identity [:eng])]
-           ["Queries and inputs must use immutable finite values" in-depts #js [:eng]]
+           [not-a-collection in-depts nil]
+           [not-a-collection in-depts #js [:eng]]
+           [not-a-collection in-depts #js {:eng 1}]
+           ;; An element is a value, as a scalar input is. A sequence is not one.
+           ["Queries and inputs must use immutable finite values" in-depts [(map identity [:eng])]]
+           ["Queries and inputs must use immutable finite values" in-depts (map identity [:eng nil])]
+           ["Queries and inputs must use immutable finite values"
+            (quote [:find ?e :in $ ?d :where [?e :dept ?d]]) (map identity [:eng])]
+           [not-a-tuple (quote [:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]]) nil]
+           [not-a-tuple (quote [:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]]) #js [:eng 5]]
+           [not-a-tuple (quote [:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]]) [#js [:eng 5]]]
            ["Queries and inputs must use immutable finite values" in-depts [js/NaN]]
            ["Expected :find, :where and one argument for each :in binding" in-depts]
            ["Expected :find, :where and one argument for each :in binding" in-depts [:eng] [:ops]]
@@ -236,15 +296,15 @@
             '[:find ?e :in $ [?d ?d] :where [?e :dept ?d]] [:eng :eng]]
            ["An :in variable is bound twice"
             '[:find ?e :in $ [[?d ?x]] [?x ...] :where [?e :dept ?d]] [] []]
-           ["A tuple input must be a vector or list with a value for each position"
+           [not-a-tuple
             '[:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]] [:eng]]
-           ["A tuple input must be a vector or list with a value for each position"
+           [not-a-tuple
             '[:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]] #{:eng 5}]
-           ["A tuple input must be a vector or list with a value for each position"
+           [not-a-tuple
             '[:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]] :eng]
-           ["A tuple input must be a vector or list with a value for each position"
+           [not-a-tuple
             '[:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]] [[:eng 5] [:ops]]]
-           ["A tuple input must be a vector or list with a value for each position"
+           [not-a-tuple
             '[:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]] [:eng 5]]
            ["Queries and inputs must use immutable finite values"
             '[:find ?e :in $ [?d ?l] :where [?e :dept ?d] [?e :level ?l]] [:eng nil]]
@@ -252,7 +312,7 @@
             '[:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]] [[:eng 5] [nil 5]]]
            ["Queries and inputs must use immutable finite values"
             '[:find ?e :in $ [?d _] :where [?e :dept ?d]] [:eng nil]]
-           ["A collection input must be a vector, list, set or map"
+           [not-a-collection
             '[:find ?e :in $ [[?d ?l]] :where [?e :dept ?d] [?e :level ?l]] :eng]
            ["Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]"
             '[:find ?e :in $ [?d ... ?x] :where [?e :dept ?d]] [:eng]]
@@ -379,3 +439,53 @@
              (str i " " chosen " " least))
          db))
      (d/empty-db schema) (range 300))))
+
+(deftest a-join-on-an-unindexed-value-reads-the-column-once
+  ;; Several bindings ask a column that has no index for a value. A fresh
+  ;; query notes what they ask for and reads the column once.
+  (let [pairs '[:find ?e ?f :where [?e :city ?c] [?f :city ?c]]
+        v (d/materialise db :v pairs)]
+    (is (= [:scan :arranged] (mapv :access (:steps (d/explain v :v)))))
+    (is (= #{[1 1] [1 3] [3 1] [3 3] [2 2] [2 5] [5 2] [5 5] [4 4]} (d/q pairs db) (d/view v :v)))
+    (is (= #{[9]} (d/q '[:find (count ?f) :with ?e :where [?e :city ?c] [?f :city ?c]] db)))
+    (is (= #{[5]} (d/q '[:find (count ?f) :where [?e :city ?c] [?f :city ?c]] db)))
+    (testing "a wildcard entity binds nothing, and a value nobody holds matches nothing"
+      (is (= #{[1] [2] [3] [4] [5]} (d/q '[:find ?e :where [?e :city ?c] [_ :city ?c]] db)))
+      (is (= #{} (d/q '[:find ?e :where [?e :name ?c] [_ :city ?c]] db))))
+    (testing "a column that holds several values for an entity"
+      (is (= #{[1 1] [1 2] [2 1] [2 2] [4 4]} (d/q '[:find ?e ?f :where [?e :tags ?t] [?f :tags ?t]] db))))
+    (testing "a join far larger than the column"
+      (let [n 400
+            big (d/db-with (d/empty-db {:group {:type :int}})
+                           (vec (for [e (range 1 (inc n))] {:db/id e :group (mod e 7)})))
+            sizes (vals (frequencies (map #(mod % 7) (range 1 (inc n)))))]
+        (is (= #{[n]} (d/q '[:find (count ?x) :where [?e :group ?g] [?x :group ?g]] big)))
+        (is (= #{[(reduce + (map #(* % %) sizes))]}
+               (d/q '[:find (count ?x) :with ?e :where [?e :group ?g] [?x :group ?g]] big)))))))
+
+(deftest a-collection-of-any-size-is-the-union-of-its-elements
+  ;; A fresh query answers a small collection with one run for each element
+  ;; and a larger one in a single pass. Where it changes over depends on the
+  ;; column and on what :find asks for, so each size on either side of every
+  ;; limit must give the rows that the elements give one at a time.
+  (let [n 300
+        wide (d/db-with (d/empty-db {:code {:type :int} :label {:type :string} :kind {:type :keyword}
+                                     :team {:type :string :index? true} :age {:type :int}})
+                        (vec (for [e (range 1 (inc n))]
+                               {:db/id e :code (mod (* e 7) 90) :label (str "l" (mod (* e 11) 80))
+                                :kind (keyword (str "k" (mod e 70))) :team (str "t" (mod e 75))
+                                :age (+ 20 (mod e 9))})))
+        element {:code #(* 2 %) :label #(str "l" (* 2 %)) :kind #(keyword (str "k" (* 2 %))) :team #(str "t" (* 2 %))}]
+    (doseq [a [:code :label :kind :team]
+            [find tail] [['[?e ?x] []]
+                         ['[?x (count ?e)] []]
+                         ['[?e ?x ?age] '[[?e :age ?age]]]
+                         ['[?e] '[[?e :age 24]]]
+                         ['[?x (sum ?age)] '[[?e :age ?age]]]
+                         ['[?x (count ?e)] '[[?e :age 24]]]]
+            k [1 2 3 4 5 8 9 15 16 17 31 32 33 63 64 65 130]]
+      (let [many (-> [:find] (into find) (into '[:in $ [?x ...] :where]) (conj ['?e a '?x]) (into tail))
+            one (-> [:find] (into find) (into '[:in $ ?x :where]) (conj ['?e a '?x]) (into tail))
+            xs (mapv (element a) (range k))]
+        (is (= (into #{} (mapcat #(d/q one wide %)) xs) (d/q many wide xs)) (pr-str many k))))))
+

@@ -244,6 +244,17 @@ query here.
 ;; => "Expected [entity known-attribute value]"
 ```
 
+A variable written in both positions of one pattern is one value in
+EvaCol, so `[?x :manager ?x]` matches only an entity that is its own
+manager. DataScript 1.8.1 does not compare the two positions in the
+pattern that first binds the variable. It answers `#{[101]}` to the
+query below, the value of Bob's `:manager` fact. Where an earlier
+clause has bound the variable, the two libraries agree.
+
+```clojure
+(d/q '[:find ?x :where [?x :manager ?x]] team) ;; => #{}
+```
+
 ### Inputs and disjunction differ only in what is accepted { #inputs-and-or }
 
 [Collection, tuple and relation inputs](queries.md#collection-inputs),
@@ -255,16 +266,18 @@ is only a branch, and a variable outside the list of an `or-join` is
 local to its branch. A match that two branches accept is one row and
 counts once in an aggregate.
 
-The libraries part in the forms and values they accept. EvaCol
-refuses each of the following with an error.
+The libraries part in the forms and values they accept. The tests pin
+the differences below, and a form that neither list names is
+untested. EvaCol refuses each of the following with an error.
 
 | Form or value | DataScript 1.8.1 | EvaCol |
 | --- | --- | --- |
 | `nil` as the argument of a collection binding | Reads it as an empty collection and returns no rows | Refused |
-| A lazy sequence or a JavaScript array as that argument | Accepted | Refused. The argument is a vector, list, set or map. |
+| A JavaScript array as that argument | Accepted | Refused. The argument is a ClojureScript collection or sequence, lazy or not. |
 | A binding inside a binding, such as `[[?x ?y] ...]` or `[[?x [?y ...]]]` | Accepted | Refused |
-| A lone `_` as a binding | Ignores its argument | Refused |
+| A binding that names no variable: a lone `_`, `[_ ...]`, `[_ _]` or `[[_ _]]` | Ignores its argument | Refused |
 | `(or-join [[?x] ?y] …)` | Requires `?x` to be bound before the clause | Refused |
+| `(or-join (?x) …)`, with the variables in a list | Accepted | Refused. The variables are in a vector. |
 | `(not …)` around several clauses, or `not-join`, as a branch | Accepted | Refused. A negation holds one pattern. |
 
 For example, `nil` in place of a collection is an error here.
@@ -272,7 +285,21 @@ For example, `nil` in place of a collection is an error here.
 ```clojure
 (try (d/q '[:find ?e :in $ [?name ...] :where [?e :name ?name]] team nil)
      (catch :default error (ex-message error)))
-;; => "Queries and inputs must use immutable finite values"
+;; => "A collection input must be a collection or a sequence, such as a vector, a set or the result of map"
+```
+
+One form goes the other way. DataScript refuses an `or` whose branch
+holds an `or-join` with a local variable, because it counts the local
+variable among those that the branches must share. EvaCol accepts the
+query, since a local variable ends inside its `or-join`.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or [?e :dept :sales]
+           (or-join [?e] (and [?e :manager ?boss] [?boss :dept :engineering])))]
+     team)
+;; => #{["Bob"] ["Nora"]}
 ```
 
 The results of the shared part are

@@ -281,6 +281,30 @@
       (close-both!)
       (is (nil? (team-index child))))))
 
+(deftest equal-collections-of-any-type-keep-one-view
+  ;; A subscription may build its argument afresh on every run. A list, a
+  ;; lazy sequence and a vector with the same elements are one argument, so
+  ;; the reaction keeps its view and advances it.
+  (let [db (example)
+        query '[:find ?e :in $ [?t ...] :where [?e :team ?t]]
+        handler (live/query [] query)
+        argument (volatile! ["A" "B"])
+        [read! close!] (reaction #(handler % [:teams @argument]))]
+    (is (= #{[1] [2] [3]} (read! db)))
+    (let [end (reduce (fn [before [i same]]
+                        (let [child (d/db-with before [{:db/id (+ 10 i) :team (if (odd? i) "A" "C")}])]
+                          (vreset! argument same)
+                          (is (= (d/q query child ["A" "B"]) (read! child)) (pr-str same))
+                          (is (= 1 (:builds (live/status read!))) (pr-str same))
+                          (is (= (inc i) (:advances (live/status read!))) (pr-str same))
+                          child))
+                      db
+                      (map-indexed vector [(list "A" "B") (map identity ["A" "B"]) (concat ["A"] ["B"])
+                                           (seq ["A" "B"]) (subvec ["x" "A" "B"] 1) ["A" "B"]]))]
+      (is (= #{[1] [2] [3] [11] [13] [15]} (read! end)))
+      (close!)
+      (is (nil? (team-index end))))))
+
 (deftest a-live-query-with-an-or-follows-edits-and-lets-go
   (let [db (example)
         query '[:find ?e ?peer :in $ [?t ...]

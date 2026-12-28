@@ -79,7 +79,9 @@ The inputs given to `d/materialise` belong to the view's definition.
 The view is kept current for those values and no others. A different
 value needs a second view under another name, or a fresh query. A
 [collection input](queries.md#collection-inputs) is fixed in the same
-way: the view follows exactly the elements it was registered with.
+way: the view follows exactly the elements it was registered with. A
+collection given as a sequence is copied into a vector when the view
+is registered, and the view and its snapshot keep the copy.
 
 For example, the query below takes its threshold as the input
 `?minimum`. The view `:six-figures` is registered with 100000. A

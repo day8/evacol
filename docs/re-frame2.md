@@ -73,8 +73,10 @@ query's [inputs](queries.md#inputs). They are matched in order to the
 bindings that follow `$` in `:in`, and there must be exactly as many
 arguments as bindings. The argument for a
 [collection binding](queries.md#collection-inputs) is a collection, as
-in `[::people-on ["team-0" "team-1"]]`. A query with no `:in` takes a
-subscription vector that holds the ID alone.
+in `[::people-on ["team-0" "team-1"]]`. A list or a lazy sequence with
+the same elements is the same argument, and a subscription that
+builds its collection afresh keeps its view. A query with no `:in`
+takes a subscription vector that holds the ID alone.
 
 For example, the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs)

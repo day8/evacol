@@ -106,7 +106,8 @@
 (defn- register [db k spec query inputs]
   (check-name db k)
   (let [[prepared loaded] (flow/prepare db query inputs)]
-    (install prepared k spec (assoc loaded :inputs (vec inputs) :advance flow/advance)
+    ;; The plan holds its own copy of a collection, tuple or relation input.
+    (install prepared k spec (assoc loaded :inputs (or (:inputs loaded) (vec inputs)) :advance flow/advance)
              (get-in loaded [:projection :result]))))
 
 (defn materialise
