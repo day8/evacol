@@ -126,12 +126,18 @@ pattern for the entity that the reference names. That entity's map
 takes the place of its ID, and a many-valued reference becomes a set
 of maps.
 
-Throws when `attrs` is not a vector, when it names an attribute that is
-not in the schema, when a map's key is not a reference attribute, or
-when `id` is not a valid entity ID.
+An underscore before the name of a reference attribute reads it
+backwards. `:_manager` returns the set of IDs of the entities whose
+`:manager` is `id`, and `{:_manager [:name]}` returns the set of
+their maps.
 
-Explained in [Pull](pull.md#pull) and
-[A map in the pattern follows a reference](pull.md#nested).
+Throws when `attrs` is not a vector, when it names an attribute that is
+not in the schema, when a map's key or an attribute read backwards is
+not a reference, or when `id` is not a valid entity ID.
+
+Explained in [Pull](pull.md#pull),
+[A map in the pattern follows a reference](pull.md#nested) and
+[An underscore reads a reference backwards](pull.md#reverse).
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 

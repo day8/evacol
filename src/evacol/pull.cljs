@@ -4,6 +4,23 @@
   (:require [evacol.facts :as facts]
             [evacol.storage :as storage]))
 
+(defn- backwards
+  "The attribute that an entry such as :_manager reads from value to
+   entity, or nil. A declared attribute of that very name is read as itself."
+  [db x]
+  (when (and (keyword? x) (not (contains? (:tables db) x)) (= "_" (subs (name x) 0 1)))
+    (let [a (keyword (namespace x) (subs (name x) 1))]
+      (when (contains? (:tables db) a) a))))
+
+(defn- check-reference [db x]
+  (let [a (or (backwards db x) x)]
+    (facts/table db a)
+    (when-not (= :ref (get-in db [:schema a :type]))
+      (throw (ex-info (if (= a x)
+                        "A nested pull needs a reference attribute"
+                        "A reverse pull needs a reference attribute")
+                      {:attribute a})))))
+
 (defn- check-pattern
   "Throw unless every entry of a pattern can be read, at every depth."
   [db attrs]
@@ -13,13 +30,11 @@
           (cond
             (or (= :db/id x) (= '* x)) nil
             (map? x)
-            (reduce-kv (fn [_ a sub]
-                         (facts/table db a)
-                         (when-not (= :ref (get-in db [:schema a :type]))
-                           (throw (ex-info "A nested pull needs a reference attribute"
-                                           {:attribute a})))
+            (reduce-kv (fn [_ k sub]
+                         (check-reference db k)
                          (check-pattern db sub))
                        nil x)
+            (backwards db x) (check-reference db x)
             :else (facts/table db x)))
         attrs))
 
@@ -34,6 +49,10 @@
                   (if (many? a)
                     (storage/lookup (get tables a) e)
                     (storage/lookup-one (get tables a) e)))
+          ;; Every entity that refers to this one through a, as a set.
+          referrers (fn [k]
+                      (when-some [a (backwards db k)]
+                        (seq (storage/seek-value (get tables a) e))))
           ;; A reference always names its target. The map of a target
           ;; with no facts holds that ID and nothing else.
           child (fn [sub id] (or (nested db sub id) {:db/id id}))
@@ -44,14 +63,20 @@
                         {:db/id e}
                         (if (some #(= '* %) attrs) present attrs))]
       (reduce (fn [m x]
-                (if (map? x)
-                  (reduce-kv (fn [m a sub]
+                (cond
+                  (map? x)
+                  (reduce-kv (fn [m k sub]
                                (cond
-                                 (not (contains? present a)) m
-                                 (many? a) (assoc m a (into #{} (map #(child sub %)) (value a)))
-                                 :else (assoc m a (child sub (value a)))))
+                                 (contains? present k)
+                                 (assoc m k (if (many? k)
+                                              (into #{} (map #(child sub %)) (value k))
+                                              (child sub (value k))))
+                                 (referrers k)
+                                 (assoc m k (into #{} (map #(child sub %)) (referrers k)))
+                                 :else m))
                              m x)
-                  m))
+                  (referrers x) (assoc m x (set (referrers x)))
+                  :else m))
               plain attrs))))
 
 (defn pull [db attrs e]

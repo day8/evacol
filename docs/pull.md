@@ -50,7 +50,7 @@ it.
 ### The pattern lists what to return { #attribute-vector }
 
 Most elements of a pattern are attributes declared in the schema, and
-the result has an entry for each one the entity has. Three other
+the result has an entry for each one the entity has. Four other
 elements have a meaning of their own.
 
 * **`*`** asks for every attribute the entity has. It is a symbol, so
@@ -60,6 +60,8 @@ elements have a meaning of their own.
   nothing.
 * **A map** such as `{:manager [:name]}`
   [follows a reference](#nested) to another entity.
+* **An attribute with an underscore before its name**, such as
+  `:_manager`, [reads a reference backwards](#reverse).
 
 The empty pattern `[]` asks for no attributes, so the result is
 `:db/id` alone. That makes it a test of whether an entity exists. The
@@ -241,6 +243,79 @@ for. `:name` is a string, so it can't be followed.
 (try (d/pull staff [{:name [:name]}] 102)
      (catch :default error (ex-message error)))
 ;; => "A nested pull needs a reference attribute"
+```
+
+### An underscore reads a reference backwards { #reverse }
+
+A reference is a fact about the entity that refers. Bob's fact
+`[102 :manager 101]` belongs to Bob, and Maya has no fact that names
+him. A pull of Maya can still ask who refers to her. An underscore
+before the attribute's name turns the reference around: **`:_manager`**
+stands for every entity whose `:manager` is the entity being pulled.
+
+It goes in the two places where a reference attribute goes.
+
+* **As a plain element**, `:_manager` returns the IDs of those
+  entities.
+* **As the key of a map**, `{:_manager [:name]}` returns their maps,
+  each pulled with the inner pattern.
+
+Either way the result is a set under the key `:_manager`, because any
+number of entities can refer to the same one. That holds whether
+`:manager` is single-valued or many-valued. When no entity refers to
+this one, the key is left out.
+
+Three limits apply.
+
+* **The entity must have facts of its own.**
+  [An entity exists](#result) while a fact has it as its entity. An ID
+  that other entities refer to, and that has no facts, still pulls as
+  `nil`.
+* **`*` does not include it.** The wildcard returns the entity's own
+  attributes. A reference read backwards has to be named.
+* **The attribute must be a reference.** `:_name` throws, because
+  `:name` holds a string. Where the schema itself declares an
+  attribute whose name begins with an underscore, that attribute is
+  read as itself.
+
+In a namespaced attribute the underscore goes before the name, so
+`:org/_parent` reads `:org/parent` backwards.
+[Every reference has a reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
+so reading one backwards is a lookup in that index and no table is
+scanned.
+
+In `staff`, Bob reports to Maya and Nora reports to Bob. The pulls
+below ask who reports to each of the three.
+
+```clojure
+(d/pull staff [:name :_manager] 101)
+;; => {:db/id 101 :name "Maya" :_manager #{102}}
+(d/pull staff [:name {:_manager [:name]}] 102)
+;; => {:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}
+(d/pull staff [:name :_manager] 103)
+;; => {:db/id 103 :name "Nora"}
+```
+
+Maya's map holds the set of IDs `#{102}`. Bob's holds a set of one
+map, for Nora. Nobody reports to Nora, so her map has no `:_manager`
+key.
+
+The two directions combine. The pull below goes forwards from Nora to
+her manager and then backwards to everyone who reports to him.
+
+```clojure
+(d/pull staff [:name {:manager [:name {:_manager [:name]}]}] 103)
+;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}}
+```
+
+In `teams`, `:members` is many-valued and is read backwards in the
+same way. Member `104` is named by the team and has no facts, so it
+pulls as `nil` whatever the pattern asks.
+
+```clojure
+(d/pull teams [:name :_members] 101)
+;; => {:db/id 101 :name "Maya" :_members #{201}}
+(d/pull teams [:_members] 104) ;; => nil
 ```
 
 ## `d/pull-many` returns one result for each ID, in the order given { #pull-many }

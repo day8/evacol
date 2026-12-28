@@ -25,19 +25,26 @@
 (defn- db [] (d/db-with (d/empty-db schema) staff))
 
 ;; Independent oracle. It reads each entity with the wildcard alone and
-;; follows the references itself.
+;; follows the references itself. A query finds who refers to an entity.
+(defn- referrers [db k e]
+  (let [a (keyword (namespace k) (subs (name k) 1))]
+    (not-empty (into #{} (map first)
+                     (d/q [:find '?e :in '$ '?v :where ['?e a '?v]] db e)))))
+
 (defn- oracle [db pattern e]
   (when-some [whole (d/pull db '[*] e)]
-    (let [target #(or (oracle db %1 %2) {:db/id %2})]
-      (reduce (fn [m [a sub]]
-                (let [v (get whole a)]
+    (let [target #(or (oracle db %1 %2) {:db/id %2})
+          value #(if (= "_" (subs (name %) 0 1)) (referrers db % e) (get whole %))
+          plain (filter keyword? pattern)]
+      (reduce (fn [m [k sub]]
+                (let [v (value k)]
                   (cond
                     (nil? v) m
-                    (set? v) (assoc m a (into #{} (map #(target sub %)) v))
-                    :else (assoc m a (target sub v)))))
-              (if (some #{'*} pattern)
-                whole
-                (select-keys whole (cons :db/id (filter keyword? pattern))))
+                    (set? v) (assoc m k (into #{} (map #(target sub %)) v))
+                    :else (assoc m k (target sub v)))))
+              (reduce (fn [m k] (if-some [v (value k)] (assoc m k v) m))
+                      (if (some #{'*} pattern) whole {:db/id e})
+                      (remove #{:db/id} plain))
               (mapcat seq (filter map? pattern))))))
 
 (deftest a-map-replaces-a-reference-with-its-entity
@@ -122,8 +129,66 @@
     (is (fails-with? "Entity IDs must be positive uint32 integers"
                      #(d/pull-many a [{:boss [:name]}] [1 4294967296])))))
 
+(deftest an-underscore-reads-a-reference-backwards
+  (let [a (db)]
+    (is (= {:db/id 1 :name "Ada" :_boss #{2}} (d/pull a [:name :_boss] 1)))
+    (is (= {:db/id 2 :_boss #{{:db/id 3 :name "Mary"}}} (d/pull a [{:_boss [:name]}] 2)))
+    ;; Two entities have Grace as mentor or boss, one through each attribute.
+    (is (= {:db/id 2 :_mentor #{4} :_boss #{3}} (d/pull a [:_mentor :_boss] 2)))
+    ;; A many-valued reference is read backwards in the same way.
+    (is (= {:db/id 1 :_follows #{{:db/id 2 :name "Grace"} {:db/id 3 :name "Mary"}}}
+           (d/pull a [{:_follows [:name]}] 1)))
+    ;; Nobody refers to entity 5, so both keys are left out.
+    (is (= {:db/id 5 :name "Lone"} (d/pull a [:name :_boss {:_follows [:name]}] 5)))
+    ;; Entities 99 and 77 are referred to and have no facts of their own.
+    (is (nil? (d/pull a [:_boss] 99)))
+    (is (nil? (d/pull a [{:_follows [:name]}] 77)))
+    ;; The wildcard covers the entity's own attributes alone.
+    (is (= (d/pull a '[*] 1) (dissoc (d/pull a '[* :_boss] 1) :_boss)))
+    (is (= #{2} (:_boss (d/pull a '[* :_boss] 1))))
+    ;; Forwards and back again: Mary's boss with everyone who reports to him.
+    (is (= {:db/id 3 :boss {:db/id 2 :name "Grace" :_boss #{{:db/id 3 :name "Mary"}}}}
+           (d/pull a [{:boss [:name {:_boss [:name]}]}] 3)))
+    (is (= [{:db/id 1 :_boss #{2}} nil {:db/id 4} {:db/id 1 :_boss #{2}}]
+           (d/pull-many a [:_boss] [1 99 4 1])))))
+
+(deftest a-reverse-entry-follows-the-current-facts
+  (let [a (db)
+        b (d/db-with a [[:db/add 4 :boss 1] [:db/retract 2 :boss 1] [:db/add 5 :follows 1]])
+        c (d/db-with b [[:db/retractEntity 4]])]
+    (is (= #{2} (:_boss (d/pull a [:_boss] 1))))
+    (is (= #{4} (:_boss (d/pull b [:_boss] 1))))
+    (is (= {:db/id 1} (d/pull c [:_boss] 1)))
+    (is (= #{2 3 5} (:_follows (d/pull b [:_follows] 1))))
+    (is (= #{2 3} (:_follows (d/pull a [:_follows] 1))))))
+
+(deftest reverse-names-resolve-against-the-schema
+  (let [a (d/db-with (d/empty-db {:_x {:type :int} :x {:type :ref}
+                                  :org/parent {:type :ref} :label {:type :string}})
+                     [{:db/id 1 :_x 7 :label "root"} {:db/id 2 :x 1 :org/parent 1}
+                      {:db/id 3 :org/parent 1}])]
+    ;; A declared attribute keeps its name, underscore and all.
+    (is (= {:db/id 1 :_x 7} (d/pull a [:_x] 1)))
+    (is (= {:db/id 1 :org/_parent #{2 3}} (d/pull a [:org/_parent] 1)))
+    (is (= {:db/id 1 :org/_parent #{{:db/id 2 :x 1} {:db/id 3}}}
+           (d/pull a [{:org/_parent [:x]}] 1)))
+    (doseq [[message pattern] [["A reverse pull needs a reference attribute" [:_label]]
+                               ["A reverse pull needs a reference attribute" [{:_label [:x]}]]
+                               ["A nested pull needs a reference attribute" [{:_x [:label]}]]
+                               ["Unknown attribute" [:_missing]]
+                               ["Unknown attribute" [{:_missing []}]]
+                               ["A reverse pull needs a reference attribute" [:__x]]
+                               ["Unknown attribute" [:parent]]
+                               ["Unknown attribute" [{:org/_parent [:_label2]}]]]
+            id [1 2 99]]
+      (is (fails-with? message #(d/pull a pattern id)) (pr-str pattern))
+      (is (fails-with? message #(d/pull-many a pattern [])) (pr-str pattern)))))
+
 (def ^:private patterns
   '[[{:boss [:name]}]
+    [:name :_boss :_follows]
+    [{:_boss [:name {:_boss [:name :_mentor]}]}]
+    [* :_mentor {:_follows [* {:boss [:_boss]}] :boss [{:_follows []}]}]
     [:name {:boss [:name :salary {:boss [:name]}]}]
     [:name :tags {:follows [:name {:boss [:name]}]}]
     [* {:follows [* {:follows [:db/id]}] :mentor []}]
@@ -150,7 +215,9 @@
             :above #{{:db/id 3 :name "Mary"} {:db/id 2 :name "Grace"} {:db/id 1 :name "Ada"}}}
            (d/pull a [:name {:above [:name]}] 4)))
     (is (= (oracle a '[* {:above [:name {:above [:name]}]}] 4)
-           (d/pull a '[* {:above [:name {:above [:name]}]}] 4)))))
+           (d/pull a '[* {:above [:name {:above [:name]}]}] 4)))
+    (is (= {:db/id 2 :_above #{{:db/id 3 :name "Mary"} {:db/id 4 :name "Joan"}}}
+           (d/pull a [{:_above [:name]}] 2)))))
 
 (deftest a-larger-graph-in-any-request-order
   (let [n 600
@@ -159,7 +226,9 @@
                    (pos? (mod e 5)) (assoc :boss (inc (quot e 5)))
                    (zero? (mod e 3)) (assoc :salary e)))
         a (d/db-with (d/empty-db schema) people)
-        pattern [:name :salary {:boss [:name {:boss [:salary]}] :follows [:name {:boss [:name]}]}]]
+        pattern [:name :salary :_boss {:boss [:name {:boss [:salary]}]
+                                        :follows [:name {:boss [:name]}]
+                                        :_follows [:name {:_boss [:salary]}]}]]
     (doseq [ids [(range 1 (inc n)) (range n 0 -1) (map #(inc (mod (* 37 %) n)) (range 200))
                  [600 1 600 4000 2] (range 100 140)]]
       (is (= (mapv #(oracle a pattern %) ids) (d/pull-many a pattern ids))))))

@@ -123,13 +123,20 @@
                      [{:leader [:name {:leader [:last-name {:leader [:age]}]}]}]
                      [:sex {:follows [:age {:follows [:name {:leader [:salary]}]}]
                             :leader [{:follows [:name]}]}]
-                     [{:follows []}]]
+                     [{:follows []}]
+                     [:name {:_follows [:name :age]}]
+                     [{:_leader [:name {:_leader [:age] :follows [:name]}]}]
+                     [{:leader [:name {:_leader [:name] :_follows [:sex]}]}]]
             ids [(range 1 (inc n)) [n 13 1 13 2] [7]]]
       (pulled [:pull pattern] pattern db ref ids))
     ;; Without :db/id in its pattern DataScript drops the target that has
     ;; no facts, and then drops the person whose map is left empty.
     (check :no-facts #{{:db/id 4000}} (:follows (d/pull db [{:follows [:name]}] n)))
-    (check :dropped nil (ds/pull ref [{:follows [:name]}] n))))
+    (check :dropped nil (ds/pull ref [{:follows [:name]}] n))
+    ;; DataScript reads a reference backwards from an ID with no facts.
+    (check :not-an-entity #{{:db/id 4000}} (:follows (d/pull db [{:follows [:_follows]}] n)))
+    (check :referred-to [{:db/id 4000 :_follows [{:db/id n}]}]
+           (:follows (ds/pull ref [{:follows [:db/id :_follows]}] n)))))
 
 (def history-queries
   (into f/queries

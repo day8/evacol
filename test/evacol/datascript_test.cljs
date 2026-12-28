@@ -96,4 +96,12 @@
     (is (nil? (read-ref "[{\"mentor\" [\"team\"]}]" 3)))
     (is (= {:db/id 3} (d/pull db [{:mentor [:team]}] 3)))
     (is (= {":db/id" 2 "team" "Sales" "mentor" {":db/id" 9}} (read-ref "[*]" 2)))
-    (is (= {:db/id 2 :team "Sales" :mentor 9} (d/pull db '[*] 2)))))
+    (is (= {:db/id 2 :team "Sales" :mentor 9} (d/pull db '[*] 2)))
+    ;; Backwards, DataScript wraps each ID in a map and EvaCol returns a set
+    ;; of IDs. DataScript answers for entity 9 too, which has no facts.
+    (is (= {"_friend" [{":db/id" 1}]} (read-ref "[\"_friend\"]" 2)))
+    (is (= {:db/id 2 :_friend #{1}} (d/pull db [:_friend] 2)))
+    (is (= {"_mentor" [{"team" "Sales"}]} (read-ref "[{\"_mentor\" [\"team\"]}]" 9)))
+    (is (nil? (d/pull db [{:_mentor [:team]}] 9)))
+    (is (= {:db/id 2 :_mentor #{{:db/id 1 :team "Engineering"}}}
+           (d/pull db [{:_mentor [:team]}] 2)))))
