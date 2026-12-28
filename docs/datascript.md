@@ -162,14 +162,20 @@ version 1.8.1.
 | A pair under a many-valued reference attribute in an entity map | One lookup ref when its attribute is `:db.unique/identity`. Otherwise two references. | One lookup ref whenever it is a vector of two elements that begins with a keyword. |
 | When a unique value is checked | As each edit is applied. A transaction in which two entities exchange their values throws. | Once, [on the result](values.md#uniqueness), so the exchange succeeds. |
 | A lookup ref or an upsert value while two entities hold the value | Cannot happen. | Throws, because the value names neither entity. |
-| An explicit ID given an identity value that another entity holds | Throws at that edit, as a conflicting upsert. | Throws when the transaction ends, as a value in use, unless a later edit takes the value from the other entity. |
+| An explicit ID or a lookup ref given an identity value that another entity holds | Throws at that edit, as a conflicting upsert. | Throws when the transaction ends, as a value in use, unless a later edit takes the value from the other entity. |
+| A temporary ID that an upsert value resolved to another new entity after it had a fact of its own, when the temporary ID that created that entity is then resolved to an existing one | Throws, because the first temporary ID would be resolved a second time. | Both temporary IDs name the existing entity. |
+| A retraction whose entity is a lookup ref that names no entity | Does nothing, and does not look at the value. | Changes nothing, after checking the attribute and the value. A reference value that names no entity throws. |
 | A new entity that a later edit of the transaction leaves with no facts | Stores nothing and reports an ID for it. | Throws. An entity exists only through its facts. |
-| `[:db/retract e a]` on an identity attribute of an entity that the same transaction named by an upsert value | Can throw, as a conflicting upsert. Naming the value in the retraction avoids it. | Removes the values. |
+| `[:db/retract e a]` on an identity attribute of an entity that the same transaction named by an upsert value | Can throw, as a conflicting upsert. Naming a value in the retraction avoids it only when the value is the entity's own. | Removes the values. |
 | A lookup ref as a query input or in a pattern | Resolved to the entity's ID. | [Plain data](queries.md#limits), which matches nothing. `d/entid` resolves it before the query runs. |
 
-New entities are numbered as [the section above](#temporary-ids)
-describes, whether or not the transaction also uses a lookup ref or an
-upsert value.
+An upsert changes how DataScript numbers new entities in one case.
+When a temporary ID has a fact before an upsert value resolves it to
+another entity, DataScript has numbered it by then, and it leaves that
+ID unused. The new entities numbered after it are one higher than in
+EvaCol, which chooses IDs once it has read the whole transaction and
+leaves no gap. Otherwise new entities are numbered as
+[the section above](#temporary-ids) describes.
 
 ## Which queries port { #queries }
 

@@ -560,8 +560,8 @@ lookup ref stands.
 * **The entity of an addition.** The edit has no entity to add to, and
   it throws.
 * **The entity of a retraction.** The edit changes nothing, as the
-  retraction of an ID with no facts changes nothing. Its attribute is
-  still checked.
+  retraction of an ID with no facts changes nothing. Its attribute and
+  its value are still checked, as they are for such an ID.
 * **The value of a `:ref` attribute.** The edit throws, in an addition
   and in a retraction.
 
@@ -633,7 +633,9 @@ The same holds for `[:db/add e a v]` whose `e` is a temporary ID.
 Every use of one temporary ID in a transaction names one entity, so a
 temporary ID that one edit finds to be an existing entity names that
 entity in every other edit: in the edits that come before it and in
-every reference to it. The `:tempids` of the
+every reference to it. The transaction has the result it would have
+with the ID of that entity written wherever the temporary ID stands.
+The `:tempids` of the
 [report](#transaction-report) map the temporary ID to the ID of that
 entity. This is how a program learns which entity a record turned out
 to be.
@@ -646,18 +648,27 @@ it and the second finds it.
 Three rules limit what an upsert does.
 
 * **It applies only to an entity named without an ID.** An edit with
-  an explicit ID, or with a lookup ref that finds an existing entity,
-  already says which entity it is about. Giving that entity a value
-  that another entity holds is a [uniqueness](#uniqueness) conflict. A
-  lookup ref that finds an entity created earlier in the transaction
-  is one more mention of that new entity.
+  an explicit ID or with a lookup ref already says which entity it is
+  about. That holds also when the lookup ref finds an entity that the
+  transaction created. Giving the entity a value that another entity
+  holds is a [uniqueness](#uniqueness) conflict.
 * **It needs `:upsert? true`.** A value of a plain `:unique?`
   attribute never redirects an edit. It is a conflict when another
   entity holds it.
-* **All the upsert values of one entity must agree.** A map can carry
-  several, under several attributes or under one many-valued
-  attribute, and a temporary ID can gather them from several edits.
-  When they belong to two entities, the transaction throws.
+* **A name is resolved once.** A temporary ID, or one map with no
+  `:db/id`, is a name. A name begins by standing for a new entity of
+  its own. An upsert value that another entity holds resolves the name
+  to that entity, and the facts already given under the name go with
+  it. The other entity can be a stored one or one that another name
+  created earlier in the transaction, because an entity created
+  earlier in the transaction counts as an entity. Once a name is
+  resolved, an upsert value under it that any other entity holds makes
+  the transaction throw. So does a map whose upsert values belong to
+  two entities.
+
+A name that created a new entity is not resolved by creating it. A
+later upsert value can still resolve it to another entity, and the
+names that were resolved to its entity go with it.
 
 For example, `directory` below has the schema of the earlier examples
 with `:email` made an upsert attribute. The transaction that follows
@@ -687,10 +698,12 @@ department and added a skill. Rae's address was new, and she became
 entity `103`. Her map refers to `-2` before the third map shows that
 `-2` is Maya, and her manager is `101`.
 
-Each of the next three transactions is a conflict. The first gives
+Each of the next four transactions is a conflict. The first gives
 Bob, named by his ID, the address that Maya holds. In the second, one
-temporary ID carries the addresses of two people. The third is applied
-to `team`, whose `:email` is unique and does not upsert.
+temporary ID carries the addresses of two people. In the third, `-1`
+creates Rae and her address resolves `-2` to her, so `-2` cannot
+then carry Bob's address. The fourth is applied to `team`, whose
+`:email` is unique and does not upsert.
 
 ```clojure
 (error-message #(d/with directory [{:db/id 102 :email "maya@example.com"}]))
@@ -698,6 +711,11 @@ to `team`, whose `:email` is unique and does not upsert.
 
 (error-message #(d/with directory [{:db/id -1 :email "bob@example.com"}
                                    {:db/id -1 :email "maya@example.com"}]))
+;; => "Upsert values name two entities"
+
+(error-message #(d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
+                                   {:db/id -2 :email "rae@example.com" :dept :sales}
+                                   [:db/add -2 :email "bob@example.com"]]))
 ;; => "Upsert values name two entities"
 
 (error-message #(d/db-with team [{:email "bob@example.com" :dept :sales}]))
