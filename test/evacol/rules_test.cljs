@@ -55,6 +55,8 @@
     [(deep ?e) (or-join [?e] (and [?e :dept :eng] (or-join [?e] [?e :tags :a] [?e :level 5])) [?e :tags :flag])]
     [(vip ?p) (or (senior ?p) [?p :dept :sales])]
     [(managed ?p) (reports ?p _)]
+    ;; The or-join lists nothing, so its ?p is not the ?p of the head.
+    [(bare ?p) [?p :name _] (or-join [] [?p :dept :eng] (and [?p :level ?l] [(> ?l 5)]))]
     [(own-boss ?m) [?m :boss ?m]]
     [(linked ?a ?b) [?a :boss ?b]]
     [(linked ?a ?b) [?b :boss ?a]]
@@ -281,6 +283,8 @@
    ;; A blank leaves the rule a variable of its own, which a branch of or cannot bring.
    [:blank-inside-or '[:find ?p :in $ % :where [?p :name _] (or (reports ?p _) [?p :dept :sales])] [:rules]
     '[:find ?p :where [?p :name _] (or [?p :boss _] [?p :dept :sales])] []]
+   [:or-join-that-lists-nothing-in-a-body '[:find ?p :in $ % :where (bare ?p)] [:rules]
+    '[:find ?p :where [?p :name _] (or-join [] [?x :dept :eng] (and [?x :level ?l] [(> ?l 5)]))] []]
    [:bracketed-head '[:find ?p :in $ % :where (in-dept-at :eng 5 ?p)] [:rules]
     '[:find ?p :where [?p :dept :eng] [?p :level ?l] [(>= ?l 5)]] []]])
 

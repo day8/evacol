@@ -148,7 +148,7 @@ ClojureScript build.
   covered.
 * **Rules.** The
   [rule tests](https://github.com/day8/evacol/blob/main/test/evacol/rules_test.cljs)
-  write 57 queries twice, once with calls to
+  write 58 queries twice, once with calls to
   [rules](queries.md#rules) and once with the clauses written out,
   and the two must return the same rows. Each pair is registered as
   two views and followed through 150 transactions. After every one

@@ -1155,14 +1155,14 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   size uses three fresh pages. Each page uses five warmups and 21 samples,
   or two warmups and seven samples for employee loads, writes, new entities,
   transactions that name entities by value, three-attribute view builds
-  and graphs. The queries with rules use the first. The tables use the median of
+  and graphs. The tables use the median of
   the three page medians. Ratios use those times before display rounding.
 * The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls, the nested pulls, the new entities, the lookup refs
-  and upserts, the inputs and disjunctions and the block-size controls
-  are specific to this comparison.
+  and upserts, the inputs and disjunctions, the queries with rules and
+  the block-size controls are specific to this comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,

@@ -959,8 +959,7 @@ arguments, and when an argument is a list, since a call does not
 evaluate its arguments. An error in a clause that a rule gave names
 the rule whose body holds the clause.
 
-Two limits keep a set of rules from growing a query without bound. A
-call can stand at most 100 rules deep, and one query can replace at
+A call can stand at most 100 rules deep, and one query can replace at
 most 1,000 calls, a number that rules of several definitions reach
 quickly when they call one another, because each definition repeats
 the calls of its body.
