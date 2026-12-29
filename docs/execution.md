@@ -87,6 +87,21 @@ ID for each binding and adds the value it finds, or the default. It
 drops no binding. After the last step, `:find` turns the bindings
 into rows, and the result set holds each distinct row once.
 
+The bindings move through the steps one at a time. A step hands each
+binding on as it makes it, and the step after it takes that binding
+before the next one is made, so a query keeps no collection of
+bindings between two steps. Its time and its memory therefore grow in
+proportion to the bindings that pass through its steps. Two kinds of
+step do collect the bindings that reach them before they go on. An
+`or` step collects them because every branch reads them, and a pattern
+step on the [`:arranged`](#access-paths) path collects them because it
+[counts them](#arrangements) to decide how to read its column.
+
+For example, a query that groups 200,000 people by last name, counts
+each group and sums its salaries passes 200,000 bindings through two
+steps. In Chromium 147 one call of it took 0.6 s, and the same query
+over 20,000 people took 0.05 s.
+
 A [pull expression](queries.md#pull-in-find) is not a step. The steps
 and `:find` produce rows that hold an entity ID in its column. The
 distinct IDs of the column are then sorted and pulled in

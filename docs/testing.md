@@ -301,6 +301,25 @@ ClojureScript build.
   checks each against the other. The two share the query compiler,
   the row matcher, the [access-path](execution.md#access-paths) lookup
   and the storage layer, so this comparison does not test those.
+* **Growth of a fresh query.** The
+  [growth tests](https://github.com/day8/evacol/blob/main/test/evacol/growth_test.cljs)
+  run thirteen queries that send the many rows of one step into a step
+  of another kind, over columns in blocks of 512 rows and over columns
+  held in one block each. While a query runs they count how often the
+  first item is taken off an array of more than 1,024 items, which is
+  how a step that held its rows back would hand them on, and the count
+  must be zero. Two of the queries are also timed with 6,000 and with
+  100,000 people, and the larger must take less than a hundred times
+  as long.
+* **What a plan keeps.** The
+  [retention tests](https://github.com/day8/evacol/blob/main/test/evacol/retention_test.cljs)
+  hold what an application holds: a query vector, a later database
+  with a view in it, a subscription to a live query. For seventeen
+  queries they drop the database that the plan was compiled against,
+  force a collection and ask a weak reference whether that database is
+  gone. A live query must still hold the database it last read. The
+  test takes its collector from Node while it runs and fails where
+  there is none.
 
 These tests run in Node. Their generated histories come from fixed
 seeds, so every run repeats the same cases, and a pass says nothing
