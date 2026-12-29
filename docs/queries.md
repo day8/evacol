@@ -847,7 +847,8 @@ Four consequences follow from the result being a set of vectors.
 The first result has its columns in `:find` order, salary first. The
 second has two rows for three employees, because Maya and Bob give the
 same row. The third matches nothing. The last line takes the single
-value out of a one-row, one-column result with `ffirst`.
+value out of a one-row, one-column result with `ffirst`. The
+[scalar form](#find-forms) asks the query for that value directly.
 
 A term that is an aggregate changes what a row stands for. The result
 then has one row for each group of matches.
