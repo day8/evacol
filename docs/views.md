@@ -83,6 +83,13 @@ way: the view follows exactly the elements it was registered with. A
 collection given as a sequence is copied into a vector when the view
 is registered, and the view and its snapshot keep the copy.
 
+A set of [rules](queries.md#rules) is an input as well. Each call to
+a rule is replaced by the clauses of the rule when the view is
+registered, so the view is maintained exactly as a view of the query
+written out would be, and it does the same work for a transaction.
+The view keeps the rules it was given, and a
+[snapshot](values.md#save-and-restore) saves them with the query.
+
 For example, the query below takes its threshold as the input
 `?minimum`. The view `:six-figures` is registered with 100000. A
 fresh query with 95000 returns a different result and has no effect
