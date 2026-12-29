@@ -381,7 +381,9 @@
 (defn- differ
   "The next window as a vector, and the rows that entered and left it.
    Both windows are in order, so one pass finds them. A window with the
-   same rows is the vector that was there."
+   same rows is the vector that was there, and a row that stays is the
+   object that was there, whichever equal object the chunks hold: after a
+   view is built again they hold the rows of the new build."
   [order was next]
   (let [n (count was)
         m (alength next)]
@@ -399,7 +401,7 @@
           (cond
             (neg? c) (recur (inc i) j (assoc! out a -1))
             (pos? c) (recur i (inc j) (assoc! out b 1))
-            :else (recur (inc i) (inc j) out)))))))
+            :else (do (aset next j a) (recur (inc i) (inc j) out))))))))
 
 (defn advance
   "Carry a change of rows into the order and its window. delta maps each

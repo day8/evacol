@@ -398,14 +398,16 @@
                                   :readers (persistent! (aget readers i))})
                          (range n)))
        (persistent! @delta)
-       @pulled]
-      [stage {} @pulled])))
+       @pulled
+       (pos? (.-size moved))]
+      [stage {} @pulled false])))
 
 (defn advance
   "Carry a change of the rows of IDs, and of the facts, into the rows of
-   maps. Return the next state, the rows that entered and left, and the
-   number of entities that were pulled. before is the database that the
-   changes were made to.
+   maps. Return the next state, the rows that entered and left, the
+   number of entities that were pulled, and whether a row that stays shows
+   a map that changed. before is the database that the changes were made
+   to.
 
    A row that leaves takes its row of maps with it. An entity whose pull
    read a changed fact is pulled again, with the entities that the rows
@@ -430,37 +432,55 @@
     (if (and (zero? (alength gone)) (zero? (alength added))
              (not (some #(pos? (.-size %)) wants)))
       ;; No row moved and no pull read a changed fact.
-      [stage {} 0]
+      [stage {} 0 false]
       (guarded pulls #(carry db pulls stage gone added wants)))))
 
 (defn window
   "Carry a change of a window into its rows of maps. bases is the window
    as rows of IDs in order, and entered the rows that entered and left it.
-   The stage holds what advance keeps for those rows, the row of maps that
-   stands for each row of IDs, and the window as a vector of rows of maps.
-   Return the next stage, the rows of maps that entered and left, and the
-   number of entities that were pulled.
+   The stage holds what advance keeps for those rows, and the window twice:
+   as the rows of IDs that it last saw, and as rows of maps, each at the
+   place of its row of IDs. Return the next stage, the rows of maps that
+   entered and left, and the number of entities that were pulled.
 
-   A row whose maps did not change is the row that was there, and a window
-   in which no row changed is the vector that was there. With every? each
-   entity is pulled again, as for advance."
+   Both windows are in order and a row of IDs that stays is the object it
+   was, so one pass pairs them. A row at its place keeps its row of maps,
+   unless a map in it changed. A row that is not at its place entered, or
+   the row at that place left, which entered says. So a window in which a
+   row enters costs that row and a pass over the rest, and no row is
+   hashed or looked up. With every? each entity is pulled again, as for
+   advance."
   [before db pulls stage bases entered changes every?]
   (guarded
    pulls
    (fn []
-     (let [stage (or stage {:pulled (start pulls) :faces {} :result []})
-           [pulled out read] (advance before db pulls (:pulled stage) entered changes every?)]
+     (let [stage (or stage {:pulled (start pulls) :bases [] :result []})
+           [pulled out read moved?] (advance before db pulls (:pulled stage) entered changes every?)]
        (if (zero? (count out))
-         [(if (identical? pulled (:pulled stage)) stage (assoc stage :pulled pulled)) out read]
-         (let [faces (:faces stage)
+         [(if (and (identical? pulled (:pulled stage)) (identical? bases (:bases stage)))
+            stage
+            (assoc stage :pulled pulled :bases bases))
+          out read]
+         (let [was (:bases stage)
+               held (:result stage)
+               n (count was)
+               m (count bases)
                positions (into-array (map :pos pulls))
                maps (into-array (map :maps (:els pulled)))
                find (fn [i id] (get (aget maps i) id))
-               ;; A row of maps that left is in out. One that is not there stays.
-               result (mapv (fn [base]
-                              (let [old (get faces base)]
-                                (if (and (some? old) (not (contains? out old)))
-                                  old
-                                  (shown positions find base))))
-                            bases)]
-           [{:pulled pulled :faces (zipmap bases result) :result result} out read]))))))
+               result (loop [i 0 j 0 result (transient [])]
+                        (if (== j m)
+                          (persistent! result)
+                          (let [base (-nth bases j)]
+                            (cond
+                              (and (< i n) (identical? base (-nth was i)))
+                              (let [old (-nth held i)]
+                                ;; A row of maps that changed is in out, as one that left.
+                                (recur (inc i) (inc j)
+                                       (conj! result (if (and moved? (contains? out old))
+                                                       (shown positions find base)
+                                                       old))))
+                              (or (== i n) (pos? (get entered base 0)))
+                              (recur i (inc j) (conj! result (shown positions find base)))
+                              :else (recur (inc i) j result)))))]
+           [{:pulled pulled :bases bases :result result} out read]))))))

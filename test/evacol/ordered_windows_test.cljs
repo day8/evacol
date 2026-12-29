@@ -104,3 +104,135 @@
         (is (= [[4 {:db/id 3 :name "Cy"}]]
                (d/q (conj q :offset 3) unled)
                (d/view (d/materialise unled :o (conj q :offset 3)) :o)))))))
+
+;; ---------------------------------------------------------------------------
+;; Live queries: the rows and the maps that stay, after a build.
+
+(def ^:private pay-schema
+  {:name {:type :string} :salary {:type :long}})
+
+(defn- reaction [compute]
+  (let [close (volatile! nil)
+        adapter (live/adapter {:make-derived-value (fn [_ f] (fn [x] (f x)))
+                               :add-on-dispose! (fn [_ f] (vreset! close f))
+                               :dispose! (fn [_] (@close))})]
+    [((:make-derived-value adapter) [:state] compute) #(@close)]))
+
+(defn- kept
+  "Of the members of a vector that were in the one before: how many are
+   the object that was there, and how many there are."
+  [was now]
+  (let [before (zipmap was was)
+        staying (filter #(contains? before %) now)]
+    [(count (filter #(identical? (get before %) %) staying)) (count staying)]))
+
+(def ^:private windows-of-rows
+  [["rows" '[:find ?e ?s :where [?e :salary ?s] :order-by [?s :desc] :limit 5] 4]
+   ["rows as maps" '[:find ?e ?s :keys id pay :where [?e :salary ?s] :order-by [?s :desc] :limit 5] 4]
+   ["rows with pulled maps" '[:find ?s (pull ?e [:name]) :where [?e :salary ?s] :order-by [?s :desc] :limit 5] 4]
+   ["pulled maps under :strs" '[:find ?s (pull ?e [:name]) :strs pay who :where [?e :salary ?s]
+                                :order-by [?s :desc] :limit 5] 4]
+   ["every row" '[:find ?e ?s :where [?e :salary ?s] :order-by [?s :desc]] 39]
+   ["every row as maps" '[:find ?e ?s :syms id pay :where [?e :salary ?s] :order-by [?s :desc]] 39]
+   ["a page" '[:find ?e ?s :where [?e :salary ?s] :order-by ?s :limit 6 :offset 3] 5]])
+
+(deftest a-live-query-built-again-keeps-the-rows-that-stay
+  ;; A restore or an undo builds a live query again. A build that finds
+  ;; the result that was there shows the value that was there. The change
+  ;; after it moves the window, and a row that stays must still be the
+  ;; object that a reader holds, in rows as in maps, as it is for a live
+  ;; query with no order.
+  (let [db (d/db-with (d/empty-db pay-schema)
+                      (for [e (range 1 41)] {:db/id e :name (str "n" e) :salary (* 100 e)}))]
+    (doseq [[label query staying] windows-of-rows]
+      (testing label
+        (let [handler (live/query [] query)
+              [read! close!] (reaction #(handler % [:rows]))
+              shown (read! db)
+              rebuilt (d/restore (d/snapshot db))
+              again (read! rebuilt)]
+          (is (identical? shown again) "the value stays through the build")
+          (is (= 2 (:builds (live/status read!))))
+          ;; One salary rises past every other: a row enters at one end
+          ;; and a row leaves, and the rest stay.
+          (let [changed (d/db-with rebuilt [[:db/add 1 :salary 5000]])
+                now (read! changed)]
+            (is (= (d/q query changed) now))
+            (is (= [staying staying] (kept shown now)) "the first change after the build")
+            (let [later (d/db-with changed [[:db/add 2 :salary 6000]])
+                  then (read! later)]
+              (is (= (d/q query later) then))
+              (is (= (kept now then) [(second (kept now then)) (second (kept now then))]) "the change after it")
+              (is (pos? (second (kept now then))))
+              (testing "an undo to a database that was read before builds again, and keeps the rows as well"
+                (let [back (read! changed)
+                      on (d/db-with changed [[:db/add 3 :salary 7000]])
+                      after (read! on)]
+                  (is (= now back))
+                  (is (= (d/q query on) after))
+                  (is (= (kept back after) [(second (kept back after)) (second (kept back after))]))))))
+          (is (= 3 (:builds (live/status read!))) "each change was carried, not built")
+          (close!))))
+    (testing "the same holds with no order"
+      (let [query '[:find ?e ?s :where [?e :salary ?s]]
+            handler (live/query [] query)
+            [read! close!] (reaction #(handler % [:rows]))
+            shown (read! db)
+            rebuilt (d/restore (d/snapshot db))
+            _ (read! rebuilt)
+            now (read! (d/db-with rebuilt [[:db/add 1 :salary 5000]]))]
+        (is (= [39 39] (kept (vec shown) (vec now))))
+        (close!)))))
+
+;; ---------------------------------------------------------------------------
+;; What a view keeps for a window, and what a change costs.
+
+(defn- plan-of [db k] (get-in db [:plans k]))
+
+(deftest a-window-in-a-form-keeps-its-rows-and-their-maps-and-no-index-of-them
+  ;; The maps of a window stand beside its rows, each at the place of its
+  ;; row, and a change pairs the window with the one before by place. So
+  ;; nothing is kept for a row but the row and its map, and nothing is
+  ;; kept for a row that left.
+  (let [pick (random-generator 4242)
+        queries {:maps '[:find ?e ?s :keys id pay :where [?e :salary ?s] :order-by [?s :desc] :limit 20]
+                 :cards '[:find ?s (pull ?e [:name]) :where [?e :salary ?s] :order-by [?s :desc] :limit 20]
+                 :card-maps '[:find ?s (pull ?e [:name]) :keys pay who :where [?e :salary ?s]
+                              :order-by [?s :desc] :limit 20 :offset 5]}
+        start (reduce-kv d/materialise
+                         (d/db-with (d/empty-db pay-schema)
+                                    (for [e (range 1 201)] {:db/id e :name (str "n" e) :salary (pick 100000)}))
+                         queries)
+        db (reduce (fn [db i]
+                     (let [next (d/db-with db (case (pick 4)
+                                                0 [[:db/add (inc (pick 200)) :name (str "m" i)]]
+                                                1 [[:db/retractEntity (inc (pick 200))]]
+                                                [[:db/add (inc (pick 200)) :salary (pick 100000)]
+                                                 [:db/add (inc (pick 200)) :name (str "k" i)]]))]
+                       (when (zero? (mod i 50))
+                         (doseq [[k q] queries] (is (= (d/q q next) (d/view next k)) (str k " at " i))))
+                       next))
+                   start (range 600))]
+    (doseq [[k q] queries]
+      (is (= (d/q q db) (d/view db k)) (str k))
+      (is (= 20 (count (d/view db k))) (str k)))
+    (testing "rows as maps: the maps and the rows they were made of, and no index"
+      (let [plan (plan-of db :maps)]
+        (is (identical? (:shown plan) (d/view db :maps)))
+        (is (identical? (:shown-of plan) (get-in plan [:projection :result])))
+        (is (= 20 (count (:shown plan)) (count (:shown-of plan))))
+        (is (= (:shown plan) (mapv (fn [[e s]] {:id e :pay s}) (:shown-of plan))))
+        (is (not-any? #(contains? plan %) [:shown-faces :faces]))
+        (is (empty? (filter (fn [[_ v]] (and (map? v) (vector? (first (keys v))))) plan))
+            "no key of the plan holds a map from rows")))
+    (testing "rows with pulled maps: the window twice, and the entities of the window"
+      (doseq [k [:cards :card-maps]]
+        (let [plan (plan-of db k)
+              stage (:projection plan)]
+          (is (= #{:pulled :bases :result} (set (keys stage))) (str k))
+          (is (identical? (:bases stage) (:result (:window plan))) (str k))
+          (is (= 20 (count (:bases stage)) (count (:result stage))) (str k))
+          (is (= (mapv first (:bases stage)) (mapv first (:result stage))) (str k))
+          (is (= (mapv second (:bases stage)) (mapv (comp :db/id second) (:result stage))) (str k))
+          (is (= 20 (count (:result (:pulled stage)))) (str k))
+          (is (= 20 (get-in (d/explain db k) [:pulls 0 :entities])) (str k)))))))
