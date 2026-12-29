@@ -217,15 +217,16 @@ Queries fall into three groups.
   the scalar, collection, tuple and relation forms, arithmetic,
   comparison predicates, `get-else` on a single-valued attribute,
   `missing?`, `(not [...])` around one pattern, `or` and
-  `or-join` with `(and …)` groups as branches, `:with` and the six
-  aggregates. Keep the
+  `or-join` with `(and …)` groups as branches, `:with`, the six
+  aggregates, the collection, tuple and scalar forms of `:find`, and
+  `:keys`, `:strs` and `:syms`. The forms
+  [differ at the edges](#find-forms). Keep the
   [clause order](queries.md#clause-order), so that a variable is bound
   before a predicate or a negation uses it.
 * **Ports with a different result.** A pull expression inside `:find`
   is accepted, and its maps have
   [EvaCol's shape](#pull-in-find), not DataScript's.
-* **Needs rewriting.** Scalar, collection, tuple and map return forms,
-  attribute variables, several databases, a binding nested inside
+* **Needs rewriting.** Attribute variables, several databases, a binding nested inside
   another, arbitrary functions and built-ins such as `get-some` and
   `ground`, `not-join`, a `not` around several clauses, required
   variables in `or-join` and rules. For one recursive rule,
@@ -342,6 +343,43 @@ For example, a many-valued attribute is an error here.
 ```
 
 DataScript 1.8.1 answers `#{[1 "a"]}` to the same query.
+
+### The forms of a result differ at the edges { #find-forms }
+
+The [collection, tuple and scalar forms](queries.md#find-forms) of
+`:find` are written as DataScript writes them, and so are
+[`:keys`, `:strs` and `:syms`](queries.md#return-maps). Each term can
+be a variable, an aggregate or a pull expression in both libraries.
+Both return `[]` for a collection with no match and `nil` for a
+tuple or a scalar, the count of nothing included. The two part in the
+cases below.
+
+| Case | DataScript 1.8.1 | EvaCol |
+| --- | --- | --- |
+| A collection, or rows, under `:with` and no aggregate | One value or row for each binding of the `:with` variables, so a value can repeat | Each distinct value or row once. [`:with` changes nothing](aggregates.md#with) where there is no aggregate. |
+| A tuple with `:keys` and no match | A map of each name to `nil` | `nil` |
+| The same name twice in `:keys` | Accepted. The later position has the key. | Refused |
+| A name that is not a symbol, as in `:keys "name"` | The section is ignored, and plain rows are returned | Refused |
+| An empty tuple, `[:find [] …]` | `[]` | Refused |
+| Several rows under the tuple or the scalar form | One of them | One of them. A [view](views.md#forms) goes on showing the row it shows while that row is in the result. |
+| A collection, a tuple or a scalar of [pulled maps](#pull-in-find) | DataScript's maps | EvaCol's maps, with the differences listed below |
+
+Both libraries refuse `:keys` beside the collection or the scalar
+form, a count of names that differs from the count of `:find` terms,
+two sections of names in one query, and a collection or a tuple
+written beside another term.
+
+```clojure
+(sort (d/q '[:find [?dept ...] :with ?e :where [?e :dept ?dept]] team))
+;; => (:engineering :sales)
+
+(d/q '[:find [?name ?pay] :keys name pay :where [999 :name ?name] [999 :salary ?pay]] team)
+;; => nil
+```
+
+DataScript 1.8.1 answers the first query with `:engineering` twice,
+once for each engineer, and the second with
+`{:name nil :pay nil}`.
 
 ### A pull in `:find` returns EvaCol's maps { #pull-in-find }
 

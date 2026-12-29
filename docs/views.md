@@ -107,9 +107,9 @@ on the view.
 
 ## `d/view` returns the stored result { #reading-a-view }
 
-`(d/view db name)` returns the view's result. It is a set of rows,
-equal to what `d/q` returns for the view's query and inputs on that
-database. `d/view` runs nothing. The result is stored in the database
+`(d/view db name)` returns the view's result. It is a set of rows, or
+the [form that the query asks for](#forms), equal to what `d/q`
+returns for the view's query and inputs on that database. `d/view` runs nothing. The result is stored in the database
 value and is fetched by name. A name the database doesn't have throws
 `Unknown view`.
 
@@ -296,6 +296,96 @@ leaves its rows unchanged stops there. Keeping only the columns the
 other queries need makes that more likely. A single query is better
 left whole, because the extra view also takes time and memory to build
 and update.
+
+## A view shows the form its query asks for { #forms }
+
+A view's query can be written in any
+[form of `:find`](queries.md#find-forms), with or without
+[`:keys`](queries.md#return-maps). `d/view` then returns what `d/q`
+returns for that query: a vector of values, one row, one value, or
+maps in place of rows. **The view still keeps rows.** A form is a way
+of showing rows, so the view maintains its rows as every view does
+and keeps the value it shows beside them.
+
+For example, `:payroll` is the total of the engineers' salaries as
+one number, and `:names` is their names as a vector.
+
+```clojure
+(def shown
+  (-> db2
+      (d/materialise :payroll
+        '[:find (sum ?pay) . :with ?e :where [?e :dept :engineering] [?e :salary ?pay]])
+      (d/materialise :names
+        '[:find [?name ...] :where [?e :dept :engineering] [?e :name ?name]])))
+
+(d/view shown :payroll)      ;; => 235000
+(sort (d/view shown :names)) ;; => ("Bob" "Maya")
+
+(def hire [{:db/id 104 :name "Asha" :dept :engineering :salary 90000}])
+(def hired (d/db-with shown hire))
+
+(d/view hired :payroll)      ;; => 325000
+(sort (d/view hired :names)) ;; => ("Asha" "Bob" "Maya")
+```
+
+Whatever reads the rows of a view reads them as before.
+
+* **A transaction reports rows.** `:view-changes` lists the rows that
+  entered and left, and `:work` counts rows, whatever the view shows.
+* **A view clause matches rows.** `[(:view :names) ?name]` matches
+  each name, and `[(:view :payroll) ?total]` matches the one row of
+  the total.
+* **`d/explain` counts rows** under `:rows`, and names the form under
+  `:form`.
+
+```clojure
+(:view-changes (d/with shown hire))
+;; => {:payroll {[235000] -1 [325000] 1} :names {["Asha"] 1}}
+
+(d/q '[:find (count ?name) . :where [(:view :names) ?name]] hired) ;; => 3
+
+(select-keys (d/explain hired :names) [:form :rows]) ;; => {:form :collection :rows 3}
+```
+
+**The value shown keeps its identity as the rows do.** A transaction
+that leaves the rows unchanged returns the very same vector or map.
+When rows change, each form keeps what it can.
+
+* **Rows as maps.** The set is new, and the map of every row that
+  stayed is the same object. One map is built for each row that
+  entered.
+* **A collection.** The vector is built again from the rows, so the
+  cost of a change grows with the length of the vector, where a set
+  of rows is updated at a cost that does not. Each value that stayed
+  is the same object, which matters where the values are
+  [pulled maps](#pulled-columns).
+* **One row or one value.** When the query matches several rows, the
+  tuple and the scalar form show one of them. The view goes on
+  showing that row for as long as it is in the result, and turns to
+  another only when it leaves. A fresh query has no earlier answer to
+  keep to, so `d/q` and `d/view` can show different rows of such a
+  result.
+
+```clojure
+(def nora (d/db-with hired [{:db/id 103 :name "Nora B"}]))
+
+(identical? (d/view hired :names) (d/view nora :names))  ;; => true
+(identical? (d/view shown :names) (d/view hired :names)) ;; => false
+```
+
+Nora is in Sales, so her new name changes no row of `:names` and the
+vector is the same object. The hire changed a row and built a new
+vector.
+
+In [the comparison](datascript-benchmarks.md#forms), a view that shows
+2,500 IDs as a vector takes FORMS_IDS to follow a transaction that
+adds one and build the vector again. A view of one count takes
+FORMS_COUNT for the same transaction.
+
+A [derived attribute](derive.md#derive) stores rows of an entity and
+a value, and `d/derive` rejects a query in any other form. A
+[snapshot](values.md#save-and-restore) saves the query of a view, so
+a restored view shows the same form.
 
 ## A pulled column follows every fact its pull read { #pulled-columns }
 

@@ -1,9 +1,10 @@
 # Datalog queries: the clauses, inputs and limits EvaCol supports
 
-An EvaCol **query** is a vector of plain data with up to four
+An EvaCol **query** is a vector of plain data with up to five
 sections. `:find` names what to return, `:where` lists the clauses
-that must hold, `:in` names the inputs and `:with` changes how
-aggregates count. A **clause** is one entry of `:where`. There are
+that must hold, `:in` names the inputs, `:with` changes how
+aggregates count and `:keys` names the positions of a row. A
+**clause** is one entry of `:where`. There are
 eight kinds: a pattern, a predicate, an arithmetic expression, an
 optional value, a test for absence, a negation, a disjunction and a
 view clause.
@@ -13,9 +14,10 @@ accept. It covers patterns over declared attributes, joins, inputs
 that bind one value or many, comparison predicates, arithmetic, three
 text predicates, a default for a value that is absent with `get-else`,
 the test `missing?`, the negation of one pattern, disjunction with
-`or` and `or-join`, six aggregates, and a pull expression in `:find`.
-It has no attribute variables, no rules and no result shape other
-than a set of rows. [What the language omits](#limits) gives the full list.
+`or` and `or-join`, six aggregates, a pull expression in `:find`,
+and the collection, tuple and scalar forms of a result. It has no
+attribute variables, no rules and no section that sorts a result.
+[What the language omits](#limits) gives the full list.
 
 [EAV and Datalog](eav.md) explains the ideas these forms rest on:
 what a pattern matches, how a shared variable joins two patterns and
@@ -38,26 +40,28 @@ to. Bob reports to Maya, and Nora reports to Bob.
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
 ```
 
-## A query is a vector with up to four sections { #query-shape }
+## A query is a vector with up to five sections { #query-shape }
 
 Each section starts with its keyword and runs to the next keyword, or
 to the end of the vector.
 
 | Section | Holds | Required |
 | --- | --- | --- |
-| `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](#pull-in-find) such as `(pull ?e [:name])`. | Yes |
+| `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](#pull-in-find) such as `(pull ?e [:name])`. The terms can be written in a [form](#find-forms) that returns a vector of values, one row or one value. | Yes |
+| `:keys`, `:strs` or `:syms` | One name for each `:find` term. Each row is then [returned as a map](#return-maps). | No |
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
 | `:in` | `$` for the database, then one binding for each [input](#inputs). | No |
 | `:where` | One or more clauses. | Yes |
 
 The sections are conventionally written in the order shown. Each may
-appear once. A second `:find`, a keyword other than these four, or a
-query written as a list in place of a vector is rejected.
+appear once. A second `:find`, a keyword that is not in the table, or
+a query written as a list in place of a vector is rejected.
 
 `(d/q query db & inputs)` runs a query. It takes the query, a
 [database](values.md#database-values) and one further argument for
-each input that `:in` names. It returns a set of rows. The quote in
-front of the vector
+each input that `:in` names. It returns a set of rows, or the
+[form that `:find` asks for](#find-forms). The quote in front of the
+vector
 [passes it to `d/q` as data](eav.md#in-clojurescript).
 
 For example, the query below has the two required sections and a
@@ -824,8 +828,9 @@ Four consequences follow from the result being a set of vectors.
   [leaving a variable out of `:find` can return fewer rows](eav.md#many-values).
 * **The rows have no order.** A printed result may list them in any
   order.
-* **The shape never varies.** A query for a single value still returns
-  a set holding one row with one entry.
+* **A single value still comes in a row.** A query for one value
+  returns a set holding one row with one entry, unless `:find` asks
+  for [the value alone](#find-forms).
 
 ```clojure
 (d/q '[:find ?pay ?name :where [?e :name ?name] [?e :salary ?pay]] db)
@@ -846,6 +851,115 @@ value out of a one-row, one-column result with `ffirst`.
 
 A term that is an aggregate changes what a row stands for. The result
 then has one row for each group of matches.
+
+## `:find` can ask for a vector of values, one row or one value { #find-forms }
+
+A set of rows is the general result. Three other forms serve the
+cases where it is more than the caller wants: a list of single
+values, a query that matches one row, and a query for one value.
+**Each form presents the same rows in another way.** The clauses find
+the rows as they always do, and the form says what to make of them.
+
+| Form | `:find` is written | `d/q` returns | With no match |
+| --- | --- | --- | --- |
+| Relation | `:find ?name ?pay` | A set of rows | `#{}` |
+| Collection | `:find [?name ...]` | A vector that holds the one value of each row | `[]` |
+| Tuple | `:find [?name ?pay]` | One row, as a vector | `nil` |
+| Scalar | `:find ?name .` | The one value of one row | `nil` |
+
+The collection and the scalar form take one term, and the tuple form
+takes one or more. A term is what it is in a row: a variable, an
+aggregate or a pull expression. The three dots and the single dot are
+written as they appear here.
+
+```clojure
+(sort (d/q '[:find [?name ...] :where [?e :name ?name]] db))
+;; => ("Bob" "Maya" "Nora")
+
+(d/q '[:find [?name ?pay] :where [102 :name ?name] [102 :salary ?pay]] db)
+;; => ["Bob" 95000]
+
+(d/q '[:find ?pay . :where [102 :salary ?pay]] db) ;; => 95000
+
+(d/q '[:find (count ?e) . :where [?e :dept :engineering]] db) ;; => 2
+
+(d/q '[:find [(min ?pay) (max ?pay)] :where [?e :salary ?pay]] db)
+;; => [95000 120000]
+```
+
+**A collection holds each distinct value once, in no order.** It is
+made from the rows, and the rows are a set. Two employees in one
+department give that department once. The vector can be counted and
+walked, and a caller who needs an order sorts it, as the first example
+does.
+
+```clojure
+(sort (d/q '[:find [?dept ...] :where [?e :dept ?dept]] db))
+;; => (:engineering :sales)
+```
+
+**The tuple and the scalar form are for a query with one row.** When
+the query matches several rows, the form returns one of them, and
+which one is not defined. A query that can match many rows either
+reduces them to one row with an aggregate, as the count does above,
+or is written in the relation or the collection form.
+
+**No match gives `nil`, for an aggregate too.** An aggregate over
+[no matches has no row](aggregates.md#empty-input), so a count of
+nothing in the scalar form is `nil` and not 0.
+
+```clojure
+(d/q '[:find (count ?e) . :where [?e :dept :legal]] db) ;; => nil
+(or (d/q '[:find (count ?e) . :where [?e :dept :legal]] db) 0) ;; => 0
+```
+
+A form is the whole of `:find`. A collection or a tuple beside
+another term, a dot that does not end the section and a collection
+of two terms are each rejected when the query is compiled, with a
+message that shows the form.
+
+```clojure
+(try (d/q '[:find [?name ...] ?pay :where [?e :name ?name] [?e :salary ?pay]] db)
+     (catch :default error (ex-message error)))
+;; => "A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find"
+```
+
+A [materialised view](views.md#forms) and a
+[live query](re-frame2.md#forms) accept every form and show the same
+value that `d/q` returns. A [derived attribute](derive.md#derive) is
+made of rows of an entity and a value, so its query is in the
+relation form.
+
+### `:keys`, `:strs` and `:syms` return each row as a map { #return-maps }
+
+A row is read by position, and the positions are those of `:find`. A
+section of names lets the caller read a row by name. `:keys` takes
+one symbol for each `:find` term, and each row becomes a map from
+those names, as keywords, to the values of the row. `:strs` gives the
+same map with strings as its keys, and `:syms` with symbols.
+
+```clojure
+(d/q '[:find ?name ?pay :keys name pay
+       :where [?e :name ?name] [?e :salary ?pay] [(> ?pay 100000)]]
+     db)
+;; => #{{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}}
+
+(d/q '[:find [?name ?pay] :strs name pay :where [102 :name ?name] [102 :salary ?pay]] db)
+;; => {"name" "Bob" "pay" 95000}
+```
+
+The names go with a row. The relation form then returns a set of
+maps, and the tuple form one map, or `nil` when nothing matches. The
+collection and the scalar form return values and not rows, so a
+section of names is rejected with either. A query has one of the
+three sections, with as many names as `:find` has terms and no name
+twice.
+
+```clojure
+(try (d/q '[:find ?name ?pay :keys name :where [?e :name ?name] [?e :salary ?pay]] db)
+     (catch :default error (ex-message error)))
+;; => ":keys takes one name for each :find element: 2 here, and 1 given"
+```
 
 ## `(pull ?e pattern)` returns an entity's map in a row { #pull-in-find }
 
@@ -944,6 +1058,26 @@ then throws `A pulled map nests too deep for a row`, with the pattern
 in the message, and a view rejects the transaction that would nest a
 map that deep. A recursion with a depth, such as `{:manager 100}`,
 keeps the map shallow, and `d/pull` returns a chain of any length.
+
+**The collection form returns the maps and nothing else.** A query
+with one pulled column gives a set of rows that each hold one map.
+Written as `[(pull ?e pattern) ...]`, it returns a vector of the
+maps, one for each distinct entity. The scalar form returns one map.
+
+```clojure
+(d/q '[:find [(pull ?e [:name]) ...] :where [?e :dept :sales]] db)
+;; => [{:db/id 103 :name "Nora"}]
+
+(d/q '[:find (pull ?e [:name :dept]) . :where [?e :name "Bob"]] db)
+;; => {:db/id 102 :name "Bob" :dept :engineering}
+```
+
+A fresh query in the collection, the tuple or the scalar form puts no
+map in a set, so it hashes none. It costs less than the relation form
+for the same maps, as [the comparison](datascript-benchmarks.md#forms)
+measures, and the limit on depth above does not apply to it: such a
+query returns a map of any depth. A view keeps its rows as a set in
+every form, so the limit holds for a view.
 
 A pattern that is wrong is rejected with the message that `d/pull`
 gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)
@@ -1059,12 +1193,18 @@ In `:in`:
 
 In `:find`:
 
-* **Other result shapes.** The result is always a set of rows. The
-  scalar form `?x .`, the collection form `[?x ...]`, the tuple form
-  `[?x ?y]` and map results with `:keys` are rejected.
 * **Other aggregates.** There are
   [six aggregate functions](aggregates.md#aggregate-functions) and no
   way to add one.
-* **Ordering and limits.** No section sorts the rows or returns only
-  some of them. The result is a set, and the caller sorts or truncates
-  it.
+* **Ordering and paging.** There is no `:order-by`, `:limit` or
+  `:offset`. A result has no order, and the caller sorts it and takes
+  the part it wants.
+
+A database that is a server sorts and cuts a result to save sending
+rows that the client would discard. An EvaCol result is already a
+value in the program's memory. Sorting it is a call to `sort-by` at
+the place where the order is known, with any comparator the program
+can write, and the first page is a call to `take`.
+[A list in an order](re-frame2.md#ordering) shows the pattern for a
+result that stays current, and for a long list of maps of which one
+page is shown.

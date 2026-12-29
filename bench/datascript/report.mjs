@@ -297,7 +297,6 @@ function sections(rows, info) {
       ['order-edit+fresh', 'order-build', 'order-edit+view', 'order-edit+view+maps', 'order-maps-build',
         'order-maps-edit+view'].map(op => [labels.forms[op],
         ...suites.forms.map(n => ms(get('forms', op, n).a))])),
-    orderingFresh: comparison('forms', ['order-edit+fresh']),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

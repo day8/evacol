@@ -351,7 +351,8 @@ The last row is the same result got the older way: a query for the
 IDs of the Ivans, then one `d/pull-many` over the sorted IDs. It
 returns a vector of maps where the pull expression returns a set of
 rows, and building that set, which hashes every map, is the
-difference between the two rows.
+difference between the two rows. The
+[collection form](#forms) returns that vector from the one call.
 
 A [view](views.md#pulled-columns) keeps the maps current. The rows
 below build the nested maps of the Ivans as a view and then make four
@@ -392,6 +393,75 @@ rows time EvaCol alone, and each includes the transaction that makes
 the edit.
 [How a pulled column is maintained](differential.md#pulled-columns)
 describes the work behind them.
+
+### A vector of values, one row or one value { #forms }
+
+`:find` can ask for its rows in
+[another form](queries.md#find-forms). The collection form returns a
+vector of single values, the tuple form one row and the scalar form
+one value, and `:keys` turns each row into a map. DataScript has
+every one of these, so each row below runs the same query in both
+libraries. The people are those of the optional values, and 2,500 of
+the 20,000 are named Ivan.
+
+<!-- results:forms -->
+
+<!-- /results:forms -->
+
+A form is made from the rows once the query has found them, so the
+first four rows cost about what their rows cost. The scalar and the
+tuple take one row. The collection takes the first value of each row.
+`:keys` builds a map for each row and puts the maps in a set.
+
+The last three rows return the same 2,500 maps in three ways. As
+rows, each map goes into a set, and a set hashes its members. As a
+collection, EvaCol reads the maps of the distinct entities in one
+pass and hashes nothing. The last row is the older way to get that
+vector, a query for the IDs and then one `d/pull-many`, and the
+collection form costs less than those two calls.
+
+A [view shows the form](views.md#forms) that its query asks for. The
+rows below make one edit and read the result, from a fresh query in
+both libraries and from a view in EvaCol.
+
+<!-- results:formViews -->
+
+<!-- /results:formViews -->
+
+A view keeps the rows and makes the form from them. One row enters
+the count's result and one leaves, and the number shown is the new
+row's. The vector of IDs is built again from its 2,501 rows whenever a
+row enters or leaves, so its time grows with its length, and the
+difference between that row and the count's is the cost of building
+it. The vector of maps pulls the one entity that changed and is built
+again in the same way.
+
+### A list in an order { #sorting-in-the-caller }
+
+No section of a query sorts its result or returns a part of it. The
+[caller sorts](queries.md#limits), and
+[a subscription](re-frame2.md#ordering) is where a re-frame2
+application does it. The rows below time that work in EvaCol alone.
+Each changes one person's age, reads a row of age and ID for every
+person, sorts the rows with a comparator and takes the first 20.
+
+<!-- results:ordering -->
+
+<!-- /results:ordering -->
+
+The first row runs the query again after the edit, and the third
+reads a view of the same rows. Both sort every row, and the sort is
+most of the third row's time.
+
+The last three rows end with the maps of the 20 people. The fourth
+row takes the 20 IDs from the sorted rows and gives them to a query
+with a [collection input](queries.md#collection-inputs) that pulls
+their maps, so 20 maps are pulled however long the list is. The last
+two rows keep a view with every person's map beside the age and sort
+that. The view of maps costs more to build and holds a map for each
+person, and the sort has the same number of rows to put in order
+either way. Pulling the page alone removes the cost of the maps and
+leaves the cost of the sort.
 
 ### Fetching a page of records { #fetching-a-page-of-records }
 
@@ -922,10 +992,10 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all nine suites in one optimised
+`npm run bench:datascript` runs all eleven suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`nested`, `writes`, `create`, `keyed`, `choices` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
+`nested`, `writes`, `create`, `keyed`, `choices`, `optional`, `forms` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
 benchmark subdirectory, the command uses the installation in the
 repository root.
 
