@@ -551,7 +551,8 @@ That holds for the map that `d/pull` and `d/pull-many` return. A
 a row of a set, and a set hashes and compares its rows on the call
 stack. There a map nested some thousands of levels deep is refused
 with a message that names the pattern, and a depth in the pattern
-avoids it.
+avoids it. A view refuses such a map whatever the number of its rows,
+and a fresh query refuses it in a result of more than eight rows.
 
 A request for many entities should therefore be one `d/pull-many`
 call. A `d/pull` for each ID returns the same maps, and reads every

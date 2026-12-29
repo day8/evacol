@@ -474,10 +474,13 @@ A pulled column sets three limits on a view.
   A `get-else` default that feeds the variable must be an ID for the
   same reason: with a default of 0, retracting the attribute from one
   entity is such a transaction.
-* **A map can nest only as deep as a row can be compared.** A
-  transaction that would make a recursive pattern nest a map some
-  thousands of levels deep is rejected in the same way, as the
-  [fresh query](queries.md#pull-in-find) is.
+* **A map can nest only as deep as a row can be hashed.** A
+  recursive pattern that would nest a map some thousands of levels
+  deep is refused by `d/materialise`, and a transaction that would
+  nest one that deep is rejected in the same way. The limit is that of
+  a [fresh query](queries.md#pull-in-find), and it holds for a view of
+  any size and in any [form](#forms): a fresh query meets it only in a
+  result of more than eight rows.
 
 A view with a pulled column is updated after every other view in a
 transaction, whatever the order of registration. Its maps can show a

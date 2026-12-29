@@ -72,7 +72,8 @@
   "Run f, which puts pulled maps in rows. A set hashes its rows and
    compares them, and both descend a map on the call stack, so a map that
    a recursive pattern nested some thousands deep fails there. Say which
-   pattern it was, in place of the engine's own error."
+   pattern it was, in place of the engine's own error. A view hashes each
+   map of such a pattern as it enters, whatever the number of its rows."
   [pulls f]
   (if-some [spec (some #(when (:recursive? %) %) pulls)]
     (try
@@ -296,7 +297,7 @@
           (aset rows i (unlink (aget rows i) (nth base (aget positions i)) base)))))
     ;; Pull the entities that read a change, and those that are new.
     (dotimes [i n]
-      (let [{:keys [attrs flat?] :as spec} (nth pulls i)
+      (let [{:keys [attrs flat? recursive?] :as spec} (nth pulls i)
             pos (aget positions i)
             want (aget wants i)
             entering (js/Set.)]
@@ -316,9 +317,16 @@
             (dotimes [x (alength ids)]
               (let [r (aget ids x)
                     old (get (aget maps i) r)
-                    new (aget found x)]
+                    new (aget found x)
+                    ;; A set of eight rows or fewer compares its rows and
+                    ;; hashes none, so it would take a map that a recursive
+                    ;; pattern nested too deep to hash, and every later
+                    ;; transaction that read the map would fail on it. Such
+                    ;; a map is hashed as it enters, where the failure is
+                    ;; named, and a view holds no map that it cannot hash.
+                    known (when (or recursive? (some? old)) (hash new))]
                 ;; Equal maps have equal hashes, and a map keeps its hash.
-                (when-not (and (some? old) (== (hash old) (hash new)) (= old new))
+                (when-not (and (some? old) (== (hash old) known) (= old new))
                   (vreset! dirty true)
                   (aset maps i (assoc! (aget maps i) r new))
                   (when (some? old)

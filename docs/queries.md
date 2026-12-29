@@ -1054,11 +1054,15 @@ them, and both descend into a map on the call stack. A
 [recursive pattern](pull.md#recursion) lets the data decide how deep a
 map nests, and a map some thousands of levels deep is too deep for the
 stack: from about 1,500 levels in a development build and 3,000 in a
-release build on V8, in a result of more than eight rows. The query
-then throws `A pulled map nests too deep for a row`, with the pattern
-in the message, and a view rejects the transaction that would nest a
-map that deep. A recursion with a depth, such as `{:manager 100}`,
-keeps the map shallow, and `d/pull` returns a chain of any length.
+release build on V8. The query then throws
+`A pulled map nests too deep for a row`, with the pattern in the
+message. A fresh query meets the limit in a result of more than eight
+rows, since a smaller set compares its rows and hashes none. A view
+meets it whatever its size: it hashes each map as the map enters, so
+`d/materialise` throws for a map that deep, and the view rejects the
+transaction that would nest one that deep. A recursion with a depth,
+such as `{:manager 100}`, keeps the map shallow, and `d/pull` returns
+a chain of any length.
 
 **The collection form returns the maps and nothing else.** A query
 with one pulled column gives a set of rows that each hold one map.
@@ -1078,7 +1082,8 @@ map in a set, so it hashes none. It costs less than the relation form
 for the same maps, as [the comparison](datascript-benchmarks.md#forms)
 measures, and the limit on depth above does not apply to it: such a
 query returns a map of any depth. A view keeps its rows as a set in
-every form, so the limit holds for a view.
+every form, so the limit holds for a view in every form, at one row
+as at a thousand.
 
 A pattern that is wrong is rejected with the message that `d/pull`
 gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)
