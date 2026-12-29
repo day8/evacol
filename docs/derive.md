@@ -185,6 +185,16 @@ two colleagues. It is rejected, and `paired` is unchanged.
 (d/pull paired [:dept] 103) ;; => {:db/id 103 :dept :sales}
 ```
 
+The data of the error names the attribute and one entity that would
+have two values. When several would, as all three do here, it names
+the one with the lowest ID.
+
+```clojure
+(try (d/db-with paired [{:db/id 103 :dept :engineering}])
+     (catch :default e (select-keys (ex-data e) [:attribute :id])))
+;; => {:attribute :colleague :id 101}
+```
+
 With `:many? true` in the spec, the same transaction succeeds and each
 entity's value is a set.
 

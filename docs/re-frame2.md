@@ -265,8 +265,8 @@ with `d/q` keeps nothing.
 | | 2,000 people | 20,000 people |
 | --- | ---: | ---: |
 | One edit that moves a row into a page on screen | 20 µs | 29 µs |
-| Open another page as a live query | 13.5 ms | 94.7 ms |
-| Open a live query of the same rows with no order | 7.9 ms | 55.9 ms |
+| Open another page as a live query | 5.3 ms | 35 ms |
+| Open a live query of the same rows with no order | 3.6 ms | 26 ms |
 | A fresh query for the page, run once | 1.27 ms | 14.6 ms |
 
 A screen that stays on one page is well served by a live query for
@@ -303,7 +303,7 @@ rows 40 µs.
 **For a list that is paged through quickly, run a fresh query for
 each page.** A page that is on screen for a moment gains little from
 being kept current, and the table gives a fresh query for it as a
-sixth to a tenth of what opening a live one costs. A handler that
+quarter to two fifths of what opening a live one costs. A handler that
 calls `d/q` on the database value with the limit and the offset is
 such a query. It runs again whenever app-db changes while its page is
 on screen, so it suits a page that is soon left or a list that
