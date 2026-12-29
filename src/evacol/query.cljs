@@ -448,14 +448,15 @@
     (let [;; Rules are the argument of %. Each call to one is replaced by the
           ;; clauses it stands for, and what follows compiles those.
           at (.indexOf forms '%)
-          rules (when-not (neg? at)
+          rules? (not (neg? at))
+          rules (when rules?
                   (when-not (= at (.lastIndexOf forms '%))
                     (fail "% is given twice in :in. A query takes one set of rules" query))
-                  (data-query (nth inputs at)))
-          where (if rules (rules/expand rules where) where)
+                  (some-> (nth inputs at) data-query))
+          where (if rules? (rules/expand rules where) where)
           without (fn [xs] (let [xs (vec xs)] (into (subvec xs 0 at) (subvec xs (inc at)))))
-          forms (if rules (without forms) forms)
-          inputs (if rules (without inputs) inputs)
+          forms (if rules? (without forms) forms)
+          inputs (if rules? (without inputs) inputs)
           ;; Scalar inputs alone need none of the work below for a
           ;; collection or a relation, which joins through a step of its own.
           scalar? (every? variable? forms)
@@ -518,10 +519,10 @@
         shown (assoc :shape (:shape shown))
         ;; The plan keeps its own copy of the rules among its inputs, where
         ;; % stands, so that a view can be built again from what it holds.
-        rules (as-> plan
-                    (let [others (or (:inputs plan) (vec inputs))]
-                      (assoc plan :rules at
-                             :inputs (into (conj (subvec others 0 at) rules) (subvec others at)))))))))
+        rules? (as-> plan
+                     (let [others (or (:inputs plan) (vec inputs))]
+                       (assoc plan :rules at
+                              :inputs (into (conj (subvec others 0 at) rules) (subvec others at)))))))))
 
 (defn blank
   "What a query gives when it finds nothing, read from its :find alone."

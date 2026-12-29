@@ -40,7 +40,11 @@
     [(junior ?p) [(get-else $ ?p :level 0) ?l] [(< ?l 3)]]
     [(unranked ?p) [(missing? $ ?p :level)]]
     [(flagged ?p) [?p :tags :flag]]
-    [(led-by-flagged ?p) [?p :boss ?m] [?m :tags :flag]]])
+    [(led-by-flagged ?p) [?p :boss ?m] [?m :tags :flag]]
+    [(elder ?p) (senior ?p)]
+    [(marked ?p) (or-join [?p] [?p :tags :flag] (and [?p :tags ?t] [(= ?t :lead)]))]
+    [(marked-pair ?p ?q) (or-join [?p ?q] (and [?p :tags :flag] [?q :boss ?p])
+                                  (and [?p :tags ?t] [(= ?t :lead)] [?q :boss ?p]))]])
 
 (defn- message [f]
   (try (f) nil (catch :default error (if (instance? ExceptionInfo error) (ex-message error) (str "RAW " error)))))
@@ -167,7 +171,29 @@
     [[[:eng 4] [:ops 1] [:sales 0]]]]
    [:tuple-input '[:find ?p :in $ [?d ?city] % :where [?p :dept ?d] (local ?p ?city)] [[:ops "Lima"] :rules]
     '[:find ?p :in $ [?d ?city] :where [?p :dept ?d] [?p :city ?city]] [[:ops "Lima"]]]
-   [:source '[:find ?p :in $ % :where ($ flagged ?p)] [:rules] '[:find ?p :where [?p :tags :flag]] []]])
+   [:source '[:find ?p :in $ % :where ($ flagged ?p)] [:rules] '[:find ?p :where [?p :tags :flag]] []]
+   ;; A constant that reaches an or-join in the body of a rule takes the
+   ;; variable out of its vector, and may leave the vector nothing to list.
+   [:or-join-in-a-body '[:find ?p :in $ % :where (marked ?p)] [:rules]
+    '[:find ?p :where (or-join [?p] [?p :tags :flag] (and [?p :tags ?t] [(= ?t :lead)]))] []]
+   [:constant-into-or-join '[:find ?n :in $ % :where [?p :name ?n] (marked 5)] [:rules]
+    '[:find ?n :where [?p :name ?n]
+      (or-join [?u] (and [5 :tags :flag] [(+ 0 0) ?u]) (and [5 :tags ?t] [(= ?t :lead)] [(+ 0 0) ?u]))] []]
+   [:constant-into-or-join-none '[:find ?n :in $ % :where [?p :name ?n] (marked 2)] [:rules]
+    '[:find ?n :where [?p :name ?n]
+      (or-join [?u] (and [2 :tags :flag] [(+ 0 0) ?u]) (and [2 :tags ?t] [(= ?t :lead)] [(+ 0 0) ?u]))] []]
+   [:one-constant-into-or-join '[:find ?q :in $ % :where (marked-pair 3 ?q)] [:rules]
+    '[:find ?q :where (or-join [?q] (and [3 :tags :flag] [?q :boss 3])
+                               (and [3 :tags ?t] [(= ?t :lead)] [?q :boss 3]))] []]
+   [:constant-through-a-rule '[:find ?n :in $ % :where [?p :name ?n] (elder 2)] [:rules]
+    '[:find ?n :where [?p :name ?n]
+      (or-join [?u] (and [2 :level ?l] [(>= ?l 5)] [(+ 0 0) ?u]) (and [2 :tags :lead] [(+ 0 0) ?u]))] []]
+   [:constant-through-a-rule-none '[:find ?n :in $ % :where [?p :name ?n] (elder 4)] [:rules]
+    '[:find ?n :where [?p :name ?n]
+      (or-join [?u] (and [4 :level ?l] [(>= ?l 5)] [(+ 0 0) ?u]) (and [4 :tags :lead] [(+ 0 0) ?u]))] []]
+   [:constant-through-a-rule-in-or '[:find ?p :in $ % :where [?p :name _] (or (elder ?p) [?p :dept :sales])] [:rules]
+    '[:find ?p :where [?p :name _]
+      (or (or-join [?p] (and [?p :level ?l] [(>= ?l 5)]) [?p :tags :lead]) [?p :dept :sales])] []]])
 
 (defn- given [inputs] (mapv #(if (= :rules %) rules %) inputs))
 
@@ -314,6 +340,8 @@
            ["% is given twice" '[:find ?p :in $ % % :where (senior ?p)] rules rules]
            ["Rules are a vector of definitions" '[:find ?p :in $ % :where (senior ?p)] "[[(senior ?p) [?p :level 5]]]"]
            ["Rules are a vector of definitions" '[:find ?p :in $ % :where (senior ?p)] {:senior 1}]
+           ["Rules are a vector of definitions" '[:find ?p :in $ % :where (senior ?p)] nil]
+           ["Rules are a vector of definitions" '[:find ?p :in $ % :where [?p :name _]] nil]
            ["A rule is [(name ?variable …) clause …]" '[:find ?p :in $ % :where (senior ?p)] '[(senior ?p) [?p :level 5]]]
            ["Expected :find, :where and one argument" '[:find ?p :in $ % :where (senior ?p)]]
            ["No rule is named seniors. The rules given are: " '[:find ?p :in $ % :where (seniors ?p)] rules]
@@ -354,7 +382,16 @@
             '[:find ?p :in $ % :where (big ?p)] '[[(big ?p) [(> ?p 5)]]]]
            ["The clause comes from a call to rule tagged" '[:find ?p :in $ % :where [?p :name _] (or (tagged ?q) [?p :dept :ops])]
             rules]
-           ["Invalid :find term or unbound variable" '[:find ?l :in $ % :where (senior ?p)] rules]]]
+           ["Invalid :find term or unbound variable" '[:find ?l :in $ % :where (senior ?p)] rules]
+           ;; What an or-join cannot list is refused in a rule as it is in a query.
+           ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule needs"
+            '[:find ?p ?l :in $ % :where [?p :level ?l] (needs ?p ?l)]
+            '[[(needs ?p ?l) (or-join [[?l] ?p] [?p :dept :eng] (and [?p :city "Oslo"] [(> ?l 2)]))]]]
+           ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule needs"
+            '[:find ?p :in $ % :where (needs ?p 3)]
+            '[[(needs ?p ?l) (or-join [[?l] ?p] [?p :dept :eng] (and [?p :city "Oslo"] [(> ?l 2)]))]]]
+           ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule bare"
+            '[:find ?p :in $ % :where (bare ?p)] '[[(bare ?p) [?p :name _] (or-join [] [?p :dept :eng])]]]]]
     (let [said (message #(apply d/q query db inputs))]
       (is (and (some? said) (str/includes? said expected) (not (str/starts-with? said "RAW")))
           (str (pr-str query) " said " (pr-str said)))

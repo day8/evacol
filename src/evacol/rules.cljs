@@ -31,8 +31,11 @@
    or-join those are the ones its vector lists."
   [clause]
   (cond
-    (vector? clause) (filter variable? (tree-seq sequential? seq clause))
-    (and (seq? clause) (= 'or-join (first clause))) (filter variable? (second clause))
+    (vector? clause) (let [head (first clause)]
+                       ;; A pattern, or [(operator argument …) output].
+                       (filter variable? (if (seq? head) (concat (rest head) (rest clause)) clause)))
+    (and (seq? clause) (= 'or-join (first clause)))
+    (filter variable? (tree-seq sequential? seq (second clause)))
     (call? clause) (filter variable? (rest clause))
     (seq? clause) (mapcat visible (rest clause))
     :else nil))
@@ -71,6 +74,18 @@
        (update table rule (fnil conj []) {:head params :body (vec body)})))
    {} rules))
 
+(defn- with-unit
+  "An or-join lists at least one variable, and one whose branches share
+   none with the clauses around it has none to list. Each branch then
+   binds a variable of its own making to the same value, and the or-join
+   lists that."
+  [unit branches]
+  (apply list 'or-join [unit]
+         (map (fn [branch]
+                (concat (if (and (seq? branch) (= 'and (first branch))) branch (list 'and branch))
+                        [[(list '+ 0 0) unit]]))
+              branches)))
+
 (defn- substitute
   "Apply f to each variable of a clause that the scope around it can see.
    Inside an or-join that is each variable its vector lists. Any other
@@ -87,10 +102,19 @@
           (mapv term clause)))
       (and (seq? clause) (= 'or-join (first clause)) (vector? (second clause)))
       (let [[_ listed & branches] clause
-            seen (set listed)
-            inner #(if (contains? seen %) (f %) (g %))]
-        (apply list 'or-join (into [] (comp (map term) (filter variable?) (distinct)) listed)
-               (map #(substitute % inner g) branches)))
+            seen (set (filter variable? listed))
+            inner #(if (contains? seen %) (f %) (g %))
+            ;; Anything else in the vector stays, for the compiler to refuse.
+            kept (into []
+                       (comp (mapcat #(if (variable? %)
+                                        (let [given (f %)] (when (variable? given) [given]))
+                                        [%]))
+                             (distinct))
+                       listed)
+            branches (map #(substitute % inner g) branches)]
+        (if (and (empty? kept) (seq listed))
+          (with-unit (g (symbol "?unit@")) branches)
+          (apply list 'or-join kept branches)))
       (seq? clause) (apply list (first clause) (map #(substitute % f g) (rest clause)))
       :else clause)))
 
@@ -132,17 +156,15 @@
                                     body)}))
                 definitions)
           wrap? (or several? (and (= :or context) (:locals? (first bodies))))
-          ;; An or-join lists at least one variable. A call that gives only
-          ;; constants shares none, so each branch binds one that is its own.
-          unit (when (and wrap? (empty? shared)) (symbol (str "?unit@r" (vswap! ids inc))))
+          branches (map (fn [{:keys [clauses]}]
+                          (if (next clauses) (apply list 'and clauses) (first clauses)))
+                        bodies)
           mark #(with-meta % {:rule rule})]
-      (if wrap?
-        [(mark (apply list 'or-join (if unit [unit] shared)
-                      (map (fn [{:keys [clauses]}]
-                             (let [clauses (cond-> clauses unit (conj [(list '+ 0 0) unit]))]
-                               (if (next clauses) (apply list 'and clauses) (first clauses))))
-                           bodies)))]
-        (mapv mark (:clauses (first bodies)))))))
+      (cond
+        (not wrap?) (mapv mark (:clauses (first bodies)))
+        ;; A call that gives only constants shares no variable.
+        (empty? shared) [(mark (with-unit (symbol (str "?unit@r" (vswap! ids inc))) branches))]
+        :else [(mark (apply list 'or-join shared branches))]))))
 
 (defn- expand-all
   "Clauses with each call to a rule replaced, at any depth of or, or-join,
