@@ -486,6 +486,52 @@ binding, replacements and retractions. DataScript's
 and [core API](https://github.com/tonsky/datascript/blob/1.8.1/src/datascript/core.cljc)
 define what its side accepts.
 
+### Order, limit and offset are EvaCol's own { #order-and-limit }
+
+DataScript's `q` returns a set, and its query language has no section
+that orders the rows or returns some of them. A DataScript program
+sorts and cuts the result in the caller. EvaCol adds
+[`:order-by`, `:limit` and `:offset`](queries.md#order-and-limit),
+with which a query returns a vector of rows in order, and a view keeps
+such a window current. The three go with
+[every form of `:find`](queries.md#ordered-forms): maps in order
+under `:keys`, a collection in order, and the first row for the tuple
+and the scalar form, which in DataScript return one row of several
+without saying which.
+
+The three keywords are those of XTDB 1.x, which takes them as keys of
+its query map: `:order-by [[?pay :desc]]`, `:limit 10` and
+`:offset 90`. Datomic takes `:limit` and `:offset` as arguments beside
+the query, and has nothing that orders the rows. EvaCol writes the
+three as sections of its query vector.
+
+| | DataScript 1.8.1 | Datomic | XTDB 1.x | EvaCol |
+| --- | --- | --- | --- | --- |
+| Order | None | None | `:order-by` in the query map | `:order-by` section |
+| Limit and offset | None | Arguments beside the query | `:limit` and `:offset` in the query map | `:limit` and `:offset` sections |
+| A term that orders | — | — | `[element direction]`. An aggregate is restated as it is written in `:find`. | An element of `:find`, alone or as `[element direction]` |
+| Result with an order | — | — | A bag, which can hold a row twice | A vector in which each distinct row appears once |
+| Kept current | No | No | No | Yes, in a view or a live query |
+
+A query that must also run on DataScript leaves the three sections
+out and sorts in the caller. The rows are the same rows on both
+libraries.
+
+```clojure
+(d/q '[:find ?pay ?name
+       :where [?e :name ?name] [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 2]
+     team)
+;; => [[120000 "Maya"] [105000 "Nora"]]
+
+(->> (d/q '[:find ?pay ?name :where [?e :name ?name] [?e :salary ?pay]] team)
+     (sort-by first >)
+     (take 2)
+     vec)
+;; => [[120000 "Maya"] [105000 "Nora"]]
+```
+
 ## No connection: the program holds the current database { #no-connection }
 
 EvaCol has no connection object. `d/db-with` and `d/with` take a

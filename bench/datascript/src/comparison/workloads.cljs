@@ -652,3 +652,134 @@
                                                           (d/view (d/db-with mapped aged) :cards-by-age))))
                                nil)
                       :rows n)))}))
+
+(def ^:private ordered-batches
+  {:order-top-20 [4 1] :order-all [1 1] :order-names-20 [4 1] :order-names-all [1 1]
+   :order-cards-20 [4 1] :order-keys-20 [4 1] :order-first [4 1]})
+
+(defn- cut
+  "What a caller of DataScript does for a window: sort the rows, then take
+   the first of them."
+  [rows order limit]
+  (let [sorted (sort order rows)]
+    (vec (if limit (take limit sorted) sorted))))
+
+(defn- cards
+  "The 20 best paid as rows of maps, from DataScript: the query, the sort
+   and the take, then one pull-many for the people of the window."
+  [ref]
+  (let [top (cut (ds/q f/paid ref) f/highest-first 20)]
+    (mapv (fn [row m] [(nth row 0) m]) top (ds/pull-many ref f/best-paid-card (mapv #(nth % 1) top)))))
+
+(defn- window-view
+  "A view that keeps a window, read after one edit. The edit is checked
+   against the same query run fresh."
+  [pass view k label q tx batch]
+  (let [after (d/db-with view tx)]
+    (check [label :after] (d/q q after) (d/view after k))
+    (assoc (measure pass (str label "-edit+view") batch
+                    (fn [_] (count (d/view (d/db-with view tx) k))) nil)
+           :rows (count (d/view after k)))))
+
+(defn ordered [n pass]
+  (let [rows (mapv f/person (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/schema) rows)
+        ref (ds/db-with (ds/empty-db f/reference) rows)
+        scale (if (< n 10000) 8 1)
+        batch (fn [k] (mapv #(* scale %) (ordered-batches k)))
+        pair (fn [k q plain order limit]
+               (let [expected (cut (ds/q plain ref) order limit)
+                     actual (d/q q db)]
+                 (check [k :rows] expected actual)
+                 (assoc (measure pass (name k) (batch k)
+                                 (fn [_] (count (d/q q db)))
+                                 (fn [_] (count (cut (ds/q plain ref) order limit))))
+                        :rows (count actual))))
+        ranked (d/q f/paid-in-order db)
+        best (nth (nth ranked 0) 1)
+        inside (nth (nth ranked 5) 1)
+        [low below] (nth ranked (quot n 2))
+        ;; Three edits of a salary: one that stays below the window, one
+        ;; that enters it at the top, and one that takes the best paid out.
+        stay [[:db/add below :salary (dec low)]]
+        enter [[:db/add below :salary 100001]]
+        leave [[:db/add best :salary 0]]
+        top (d/materialise db :top f/best-paid)
+        ;; The window in two other forms. A caller of DataScript makes maps
+        ;; of the 20 rows it kept, and finds one row with a pass over the rows.
+        keyed (fn [rows] (mapv (fn [row] {:pay (nth row 0) :id (nth row 1)}) rows))
+        maps-by-hand (fn [source] (keyed (cut (ds/q f/paid source) f/highest-first 20)))
+        first-by-hand (fn [source]
+                        (reduce (fn [a b] (if (neg? (f/highest-first b a)) b a)) (ds/q f/paid source)))
+        maps-view (d/materialise db :maps f/best-paid-maps)
+        first-view (d/materialise db :first f/best-paid-one)
+        cards-view (d/materialise db :cards f/best-paid-cards)
+        all (d/materialise db :all f/paid-in-order)
+        ;; A view with no order. Its caller sorts the set and takes the window.
+        plain (d/materialise db :paid f/paid)
+        by-hand (fn [tx] (cut (d/view (d/db-with plain tx) :paid) f/highest-first 20))
+        aged (fn [e] [[:db/add e :age 101]])
+        pulled (fn [tx] (get-in (d/with cards-view tx) [:work :cards :entities-pulled]))]
+    (check :cards (cards ref) (d/q f/best-paid-cards db))
+    (check :maps (maps-by-hand ref) (d/q f/best-paid-maps db))
+    (check :first (first-by-hand ref) (d/q f/best-paid-one db))
+    (check :maps-view (d/q f/best-paid-maps db) (d/view maps-view :maps))
+    (check :first-view (d/q f/best-paid-one db) (d/view first-view :first))
+    (check :first-entered [100001 below] (d/view (d/db-with first-view enter) :first))
+    (check :kept-map true (identical? (first (d/view maps-view :maps))
+                                      (second (d/view (d/db-with maps-view enter) :maps))))
+    (check :window (d/q f/best-paid db) (d/view top :top))
+    (check :by-hand (d/view (d/db-with top enter) :top) (by-hand enter))
+    (check :unmoved true (identical? (d/view top :top) (d/view (d/db-with top stay) :top)))
+    (check :entered [100001 below] (first (d/view (d/db-with top enter) :top)))
+    (check :left false (contains? (set (map second (d/view (d/db-with top leave) :top))) best))
+    (check :kept-maps 20 (get-in (d/explain cards-view :cards) [:pulls 0 :entities]))
+    (check :kept-rows n (get-in (d/explain cards-view :cards) [:order :rows-in-order]))
+    (check :pulled-below 0 (pulled (aged below)))
+    (check :pulled-inside 1 (pulled (aged inside)))
+    (check :pulled-entering 1 (pulled enter))
+    (check :cards-unmoved true
+           (identical? (d/view cards-view :cards) (d/view (d/db-with cards-view (aged below)) :cards)))
+    {:n n :pass pass
+     :operations
+     [(pair :order-top-20 f/best-paid f/paid f/highest-first 20)
+      (pair :order-all f/paid-in-order f/paid f/highest-first nil)
+      (pair :order-names-20 f/first-surnames f/surnamed f/by-text 20)
+      (pair :order-names-all f/surnames-in-order f/surnamed f/by-text nil)
+      (assoc (measure pass "order-cards-20" (batch :order-cards-20)
+                      (fn [_] (count (d/q f/best-paid-cards db)))
+                      (fn [_] (count (cards ref))))
+             :rows 20)
+      (assoc (measure pass "order-keys-20" (batch :order-keys-20)
+                      (fn [_] (count (d/q f/best-paid-maps db)))
+                      (fn [_] (count (maps-by-hand ref))))
+             :rows 20)
+      (assoc (measure pass "order-first" (batch :order-first)
+                      (fn [_] (count (d/q f/best-paid-one db)))
+                      (fn [_] (count (first-by-hand ref))))
+             :rows 1)
+      (assoc (measure pass "order-enter-edit+fresh" (batch :order-top-20)
+                      (fn [_] (count (d/q f/best-paid (d/db-with db enter))))
+                      (fn [_] (count (cut (ds/q f/paid (ds/db-with ref enter)) f/highest-first 20))))
+             :rows 20)
+      (assoc (measure pass "order-view-build" 1 (fn [_] (d/materialise db :top f/best-paid)) nil)
+             :rows 20)
+      (assoc (measure pass "order-by-hand-edit+view" (batch :order-all)
+                      (fn [_] (count (by-hand enter))) nil)
+             :rows 20)
+      (window-view pass top :top "order-view-outside" f/best-paid stay 256)
+      (window-view pass top :top "order-view-enter" f/best-paid enter 256)
+      (window-view pass top :top "order-view-leave" f/best-paid leave 256)
+      (window-view pass maps-view :maps "order-keys-enter" f/best-paid-maps enter 256)
+      (assoc (window-view pass first-view :first "order-first-enter" f/best-paid-one enter 256)
+             :rows 1)
+      (assoc (measure pass "order-cards-build" 1
+                      (fn [_] (d/materialise db :cards f/best-paid-cards)) nil)
+             :rows 20)
+      (window-view pass cards-view :cards "order-cards-outside" f/best-paid-cards (aged below) 256)
+      (window-view pass cards-view :cards "order-cards-inside" f/best-paid-cards (aged inside) 256)
+      (window-view pass cards-view :cards "order-cards-enter" f/best-paid-cards enter 256)
+      (assoc (measure pass "order-all-build" 1 (fn [_] (d/materialise db :all f/paid-in-order)) nil)
+             :rows n)
+      ;; With no limit the window is every row, and a change builds it again.
+      (window-view pass all :all "order-all" f/paid-in-order enter 16)]}))

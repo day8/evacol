@@ -1,10 +1,11 @@
 # Datalog queries: the clauses, inputs and limits EvaCol supports
 
-An EvaCol **query** is a vector of plain data with up to five
+An EvaCol **query** is a vector of plain data with up to eight
 sections. `:find` names what to return, `:where` lists the clauses
 that must hold, `:in` names the inputs, `:with` changes how
-aggregates count and `:keys` names the positions of a row. A
-**clause** is one entry of `:where`. There are
+aggregates count and `:keys` names the positions of a row.
+`:order-by`, `:limit` and `:offset` put the rows in an order and
+return some of them. A **clause** is one entry of `:where`. There are
 nine kinds: a pattern, a predicate, an arithmetic expression, an
 optional value, a test for absence, a negation, a disjunction, a call
 to a rule and a view clause.
@@ -16,8 +17,9 @@ text predicates, a default for a value that is absent with `get-else`,
 the test `missing?`, the negation of one pattern, disjunction with
 `or` and `or-join`, rules that name a group of clauses, six
 aggregates, a pull expression in `:find`, and the collection, tuple
-and scalar forms of a result. It has no attribute variables, no
-recursive rules and no section that sorts a result.
+and scalar forms of a result. Beyond that subset, a query can put its
+rows in an order and return a window of them. It has no attribute
+variables and no recursive rules.
 [What the language omits](#limits) gives the full list.
 
 [EAV and Datalog](eav.md) explains the ideas these forms rest on:
@@ -41,7 +43,7 @@ to. Bob reports to Maya, and Nora reports to Bob.
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
 ```
 
-## A query is a vector with up to five sections { #query-shape }
+## A query is a vector with up to eight sections { #query-shape }
 
 Each section starts with its keyword and runs to the next keyword, or
 to the end of the vector.
@@ -53,6 +55,9 @@ to the end of the vector.
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
 | `:in` | `$` for the database, then one binding for each [input](#inputs), and `%` for a set of [rules](#rules). | No |
 | `:where` | One or more clauses. | Yes |
+| `:order-by` | One or more [order terms](#order-terms), which put the rows in an order. | No |
+| `:limit` | The largest number of rows to return. See [`:limit` and `:offset`](#limit-and-offset). | No |
+| `:offset` | The number of rows to skip first. | No |
 
 The sections are conventionally written in the order shown. Each may
 appear once. A second `:find`, a keyword that is not in the table, or
@@ -61,8 +66,9 @@ a query written as a list in place of a vector is rejected.
 `(d/q query db & inputs)` runs a query. It takes the query, a
 [database](values.md#database-values) and one further argument for
 each input that `:in` names. It returns a set of rows, or the
-[form that `:find` asks for](#find-forms). The quote in front of the
-vector
+[form that `:find` asks for](#find-forms), and a vector in place of
+the set when the query [asks for an order](#order-and-limit). The quote
+in front of the vector
 [passes it to `d/q` as data](eav.md#in-clojurescript).
 
 For example, the query below has the two required sections and a
@@ -1020,7 +1026,8 @@ Four consequences follow from the result being a set of vectors.
   `:find` term produce one row, so
   [leaving a variable out of `:find` can return fewer rows](eav.md#many-values).
 * **The rows have no order.** A printed result may list them in any
-  order.
+  order. A query with [`:order-by`](#order-and-limit) returns a vector
+  of rows in order instead.
 * **A single value still comes in a row.** A query for one value
   returns a set holding one row with one entry, unless `:find` asks
   for [the value alone](#find-forms).
@@ -1088,6 +1095,8 @@ walked, and a caller who needs an order sorts it, as the first example
 does. The order is not defined, and it can differ between a fresh
 query and a [view](views.md#forms) of the same query on the same
 database, so two collections are compared as sets or after sorting.
+A query [with an order](#ordered-forms) is the exception, and its
+collection is in that order.
 
 ```clojure
 (sort (d/q '[:find [?dept ...] :where [?e :dept ?dept]] db))
@@ -1098,7 +1107,9 @@ database, so two collections are compared as sets or after sorting.
 the query matches several rows, the form returns one of them, and
 which one is not defined. A query that can match many rows either
 reduces them to one row with an aggregate, as the count does above,
-or is written in the relation or the collection form.
+or is written in the relation or the collection form, or
+[puts its rows in an order](#ordered-forms) and so says which row is
+the first.
 
 **No match gives `nil`, for an aggregate too.** An aggregate over
 [no matches has no row](aggregates.md#empty-input), so a count of
@@ -1289,6 +1300,252 @@ expression and keep its maps current. A
 [derived attribute](derive.md#derive) does not, since it stores one
 value for each entity.
 
+## `:order-by`, `:limit` and `:offset` return a window of the rows in order { #order-and-limit }
+
+A screen that lists entities usually shows them sorted, and often
+shows one page of them. A set has no order and no first rows, so a
+caller with only a set must sort the whole result and cut it after
+every change. Three sections move that work into the query.
+`:order-by` puts the rows in an order, `:offset` skips rows from the
+front, and `:limit` keeps no more than the number of rows it names.
+The rows that remain are the **window**.
+
+**A query with any of the three sections returns a vector of rows in
+order, where it would otherwise return a set.** The rows are the same
+rows: each distinct row appears once, and each has one entry for each
+`:find` term.
+
+```clojure
+(d/q '[:find ?pay ?name
+       :where [?e :name ?name] [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 2]
+     db)
+;; => [[120000 "Maya"] [105000 "Nora"]]
+```
+
+The query finds three rows, puts the highest salary first and returns
+the first two.
+
+### An order term is an element of `:find` { #order-terms }
+
+`:order-by` holds one or more **order terms**. A term names an element
+of `:find` exactly as it is written there: a variable, or an
+[aggregate](aggregates.md) such as `(count ?e)`. Written alone, a term
+puts the lowest value first. Written as `[element :asc]` or
+`[element :desc]`, it gives the direction. The first term decides the
+order, and each later term decides between rows that the terms before
+it leave level.
+
+```clojure
+(d/q '[:find ?dept ?name
+       :where [?e :dept ?dept] [?e :name ?name]
+       :order-by ?dept [?name :desc]]
+     db)
+;; => [[:engineering "Maya"] [:engineering "Bob"] [:sales "Nora"]]
+```
+
+An aggregate is ordered by its value for each group, so a query can
+return the largest groups.
+
+```clojure
+(d/q '[:find ?dept (count ?e)
+       :where [?e :dept ?dept]
+       :order-by [(count ?e) :desc]
+       :limit 1]
+     db)
+;; => [[:engineering 2]]
+```
+
+A term must be in `:find` so that every row carries the values that
+place it. A term that names anything else is rejected with “An
+:order-by term must be an element of :find. Add it to :find to order
+by it”.
+
+A [pulled column](#pull-in-find) has no order of its own, and a term
+that names one is rejected with “A pulled column has no order. Order
+by a variable of :find”. To order the maps of entities, put the
+variable that orders them in `:find` beside the pull.
+
+```clojure
+(d/q '[:find ?pay (pull ?e [:name])
+       :where [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 2]
+     db)
+;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
+```
+
+The rows are put in order and cut before any entity is pulled, so the
+query above reads the names of two employees however many have a
+salary.
+
+### The rest of the row places rows that the terms leave level { #ties }
+
+No two rows of a result are level. Where every order term gives the
+same answer for two rows, the other elements of `:find` decide, from
+the left, lowest first. The order therefore depends on the rows alone,
+and a query run twice on the same database returns the same vector.
+
+The query below orders by department alone, highest first. Bob and
+Maya are level, and their names place them.
+
+```clojure
+(d/q '[:find ?dept ?name
+       :where [?e :dept ?dept] [?e :name ?name]
+       :order-by [?dept :desc]]
+     db)
+;; => [[:sales "Nora"] [:engineering "Bob"] [:engineering "Maya"]]
+```
+
+For a pulled column, the value that places a row is the ID of the
+pulled entity.
+
+### Values are compared in one fixed order { #order-of-values }
+
+Values of one type are in the order of that type.
+
+| Type | Order |
+| --- | --- |
+| Booleans | `false`, then `true`. |
+| Numbers | Numeric order. An entity ID is a number. |
+| Strings | By UTF-16 code unit, as JavaScript's `<` compares them. Every capital letter comes before every small letter, so `"Zed"` comes before `"adam"`, and no locale is applied. |
+| Keywords | By the full name as a string, namespace included: `:a/k` comes before `:k`. |
+| Vectors and lists | Element by element. Of two that begin alike, the shorter comes first. |
+| Sets and maps | A set by its elements in order, a map by its entries in the order of their keys. |
+
+A column of an [`:any` attribute](values.md#schema) can hold values of
+several types. They are placed by type first, in the order of the
+table: booleans, numbers, strings, keywords, symbols, UUIDs, vectors
+and lists, sets, then maps.
+
+Strings have no other order. No clause computes a string, so a query
+cannot order by a name in lower case unless an attribute holds it. An
+application that needs an order that ignores case, or the order of a
+language, either stores the key to sort by in an attribute of its own
+and orders by that, or leaves the three sections out and
+[sorts the result where it is used](re-frame2.md#ordering).
+
+### `:limit` and `:offset` cut the window { #limit-and-offset }
+
+`:offset n` skips the first `n` rows of the order. `:limit n` keeps at
+most `n` of the rows that follow. Each takes one whole number, zero
+or more. Either may be written without the other.
+
+Either may also be written without `:order-by`. The rows are then in
+the order that places level rows: the elements of `:find` from the
+left, lowest first.
+
+```clojure
+(d/q '[:find ?name :where [_ :name ?name] :limit 2] db)
+;; => [["Bob"] ["Maya"]]
+(d/q '[:find ?name :where [_ :name ?name] :offset 2] db)
+;; => [["Nora"]]
+```
+
+A window can be empty, and its value is then the empty vector. That is
+the answer for a limit of zero, for an offset at or past the number of
+rows, and for a query that matches nothing.
+
+```clojure
+(d/q '[:find ?name :where [_ :name ?name] :order-by ?name :offset 3] db) ;; => []
+```
+
+A limit or an offset can be an [`:in` variable](#inputs) that is given
+a whole number. One query then answers every page.
+
+```clojure
+(def page
+  '[:find ?name
+    :in $ ?size ?from
+    :where [_ :name ?name]
+    :order-by ?name
+    :limit ?size
+    :offset ?from])
+
+(d/q page db 2 0) ;; => [["Bob"] ["Maya"]]
+(d/q page db 2 2) ;; => [["Nora"]]
+```
+
+A [view](views.md#windows) accepts the same three sections and keeps
+its window current as transactions arrive.
+
+### Each form of `:find` shows the window { #ordered-forms }
+
+The three sections go with every [form of `:find`](#find-forms). The
+rows are put in order and cut as described above, and the form is
+then made from the window.
+
+| Form | With an order, `d/q` returns | With no match |
+| --- | --- | --- |
+| Relation | A vector of rows in order | `[]` |
+| Relation with `:keys`, `:strs` or `:syms` | A vector of maps in order | `[]` |
+| Collection | A vector of values in order | `[]` |
+| Tuple | The first row of the window | `nil` |
+| Scalar | The first value of the window | `nil` |
+
+```clojure
+(d/q '[:find ?name ?pay :keys name pay
+       :where [?e :name ?name] [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 2]
+     db)
+;; => [{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}]
+
+(d/q '[:find [?name ...] :where [?e :name ?name] :order-by [?name :desc]] db)
+;; => ["Nora" "Maya" "Bob"]
+```
+
+**The tuple and the scalar form return the first row of the order.**
+Without an order they return one row of several, and which one is not
+defined. With an order the row is the first after the offset, so the
+query below is the best-paid employee, and with `:offset 1` it is the
+second. Each takes one row, so a limit above one changes nothing, and
+a limit of zero gives `nil`.
+
+```clojure
+(def best-paid
+  '[:find [?name ?pay]
+    :where [?e :name ?name] [?e :salary ?pay]
+    :order-by [?pay :desc]])
+
+(d/q best-paid db)                     ;; => ["Maya" 120000]
+(d/q (into best-paid [:offset 1]) db) ;; => ["Nora" 105000]
+```
+
+**A collection is ordered by its one term.** The collection form has
+one term, and an order term is an element of `:find`, so a vector of
+names can be in the order of the names and in no other. A collection
+of [pulled maps](#pull-in-find) is in the order of the entities' IDs,
+since a pulled column is placed by its ID. To put maps in the order
+of a value, name the value in `:find` beside the pull and take rows,
+or maps of rows.
+
+```clojure
+(d/q '[:find ?pay (pull ?e [:name]) :keys pay person
+       :where [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 2]
+     db)
+;; => [{:pay 120000 :person {:db/id 101 :name "Maya"}} {:pay 105000 :person {:db/id 103 :name "Nora"}}]
+```
+
+### What the three sections reject { #order-refusals }
+
+| Form | Message |
+| --- | --- |
+| A term that is not an element of `:find` | “An :order-by term must be an element of :find. Add it to :find to order by it” |
+| A term in a vector that is not `[element :asc]` or `[element :desc]` | “An :order-by term is an element of :find, or [element :asc] or [element :desc]” |
+| A pull expression as a term | “A pulled column has no order. Order by a variable of :find” |
+| One element named by two terms | “An :order-by names each element once” |
+| `:order-by` with no term | “Expected at least one term after :order-by” |
+| A limit that is negative, not whole, not a number, missing, or a variable that `:in` does not bind to one value | “:limit takes a whole number, zero or more, or an :in variable that is given one” |
+| The same for an offset | “:offset takes a whole number, zero or more, or an :in variable that is given one” |
+
+[`d/derive`](derive.md#derive) refuses a query with any of the three
+sections, and a [view clause](#view-clauses) cannot read a view that
+has one. Both are described under [views](views.md#windows).
+
 ## A clause can use only what earlier clauses bound { #clause-order }
 
 The binding rules follow the order in which the clauses are written.
@@ -1337,7 +1594,7 @@ result never depends on that reordering.
 
 ## What the language omits { #limits }
 
-The language leaves out the forms below. All but the last belong to
+The language leaves out the forms below. All of them belong to
 Datalog as DataScript or Datomic define it. An unsupported section,
 `:find` term, input form or clause form is rejected with an error.
 [Differences from DataScript](datascript.md#queries) covers moving
@@ -1400,15 +1657,9 @@ In `:find`:
 * **Other aggregates.** There are
   [six aggregate functions](aggregates.md#aggregate-functions) and no
   way to add one.
-* **Ordering and paging.** There is no `:order-by`, `:limit` or
-  `:offset`. A result has no order, and the caller sorts it and takes
-  the part it wants.
-
-A database that is a server sorts and cuts a result to save sending
-rows that the client would discard. An EvaCol result is already a
-value in the program's memory. Sorting it is a call to `sort-by` at
-the place where the order is known, with any comparator the program
-can write, and the first page is a call to `take`.
-[A list in an order](re-frame2.md#ordering) shows the pattern for a
-result that stays current, and for a long list of maps of which one
-page is shown.
+* **An order that is not a value of `:find`.** [`:order-by`](#order-terms)
+  names elements of `:find` and compares
+  [values in one fixed order](#order-of-values), in which strings go by
+  code unit. An order by a computed key, an order that ignores case and
+  the order of a locale are a sort in the caller, and
+  [a subscription](re-frame2.md#ordering) is the place for it.

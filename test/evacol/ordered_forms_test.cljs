@@ -318,24 +318,23 @@
     (let [pick (random-generator 42)
           handler (live/query [] query)
           [read! close!] (reaction #(handler % (into [:rows] inputs)))]
-      (do
-        ;; Each transaction follows the read of the database before it, as
-        ;; in an application, so the query is advanced and not built again.
-        (loop [db (d/db-with (d/empty-db schema) (people pick)) was nil i 0]
-          (let [now (read! db)]
-            (is (= (expected case db) now) (str k))
-            (when (and (= was now) (some? now))
-              (is (identical? was now) (str k " keeps its value")))
-            (staying was now (str k " keeps its maps"))
-            (when (< i 60)
-              (recur (d/db-with db (random-tx pick)) now (inc i)))))
-        (is (= 1 (:builds (live/status read!))) (str k))
-        (testing "no database answers with the form's value for no rows"
-          (if single?
-            (is (nil? (read! nil)) (str k))
-            (do (is (= [] (read! nil)) (str k))
-                (is (vector? (read! nil)) (str k)))))
-        (close!)))))
+      ;; Each transaction follows the read of the database before it, as
+      ;; in an application, so the query is advanced and not built again.
+      (loop [db (d/db-with (d/empty-db schema) (people pick)) was nil i 0]
+        (let [now (read! db)]
+          (is (= (expected case db) now) (str k))
+          (when (and (= was now) (some? now))
+            (is (identical? was now) (str k " keeps its value")))
+          (staying was now (str k " keeps its maps"))
+          (when (< i 60)
+            (recur (d/db-with db (random-tx pick)) now (inc i)))))
+      (is (= 1 (:builds (live/status read!))) (str k))
+      (testing "no database answers with the form's value for no rows"
+        (if single?
+          (is (nil? (read! nil)) (str k))
+          (do (is (= [] (read! nil)) (str k))
+              (is (vector? (read! nil)) (str k)))))
+      (close!))))
 
 (deftest a-live-query-follows-a-limit-and-an-offset-that-change
   (let [pick (random-generator 8)

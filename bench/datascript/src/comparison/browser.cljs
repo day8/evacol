@@ -89,4 +89,5 @@
                      "optional" (workloads/optional n pass)
                      "forms" (workloads/forms n pass)
                      "rules" (workloads/rules n pass)
+                     "ordered" (workloads/ordered n pass)
                      "graphs" (workloads/graphs pass))))))

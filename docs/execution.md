@@ -832,6 +832,55 @@ lacks the entity is over the distinct values and runs step by step. So
 does an aggregate of a `:ref` or a non-numeric attribute, and one of a
 many-valued attribute that follows a membership test.
 
+## A window is selected, or cut from a sort { #windows }
+
+A query with [`:order-by`, `:limit` or `:offset`](queries.md#order-and-limit)
+runs its clauses as any query does and arrives at the same set of
+rows. The order is applied to that set, in one of two ways.
+
+* **Selection.** When the window ends early in the order, the query
+  never sorts the rows that come after it. It keeps the rows up to the
+  end of the window found so far, with the last of them at hand, and
+  compares each further row with that one row. Most rows cost one
+  comparison and are dropped. The rows kept are sorted at the end.
+* **A sort of every row**, from which the window is cut. This is the
+  cheaper way when the window reaches far into the result, and the
+  only way when there is no limit.
+
+The end of the window is the offset plus the limit, so an offset
+counts against selection: the page that starts at row 10,000 selects
+10,020 rows to return 20. Selection is used when the rows found are
+more than 32 times the rows up to the end of the window, for values
+that sort quickly, and more than 4 times for others.
+
+A sort compares the same rows many times, and reading a value out of
+a row is most of the cost of a comparison. When the values that the
+first order term compares are all numbers or all strings, the sort
+reads them once into an array of their own and compares them there. It
+reads two rows again only when those values are equal. This makes the
+sort about three times as fast, which is why it wins sooner for such
+values.
+
+```clojure
+(d/q '[:find ?pay ?name
+       :where [?e :name ?name] [?e :salary ?pay]
+       :order-by [?pay :desc]
+       :limit 1]
+     staff)
+;; => [[120000 "Maya"]]
+```
+
+A [pull expression](queries.md#pull-in-find) is filled in last, for
+the rows of the window alone. A
+[form of `:find`](queries.md#ordered-forms) is then made from the
+window. The tuple and the scalar form need its first row alone, so
+they ask for a window of one row.
+
+A fresh query does this work each time it runs. A
+[view with an order](views.md#windows) keeps the rows in order between
+transactions, so a transaction costs a search for each row it changes
+however deep the window is.
+
 ## The direction of a join decides its cost { #joins }
 
 A join between two entities is a step like any other, and its cost

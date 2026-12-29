@@ -519,14 +519,60 @@ cost of building the vector. With 251 IDs, among 2,000 people, the
 two took 21.48 µs and 17.97 µs. The vector of maps pulls the one entity that changed and is built
 again in the same way.
 
-### A list in an order { #sorting-in-the-caller }
+### Rows in order, and a window of them { #order-and-limit }
 
-No section of a query sorts its result or returns a part of it. The
-[caller sorts](queries.md#limits), and
-[a subscription](re-frame2.md#ordering) is where a re-frame2
-application does it. The rows below time that work in EvaCol alone.
-Each changes one person's age, reads a row of age and ID for every
-person, sorts the rows with a comparator and takes the first 20.
+A query can [put its rows in an order and return a window of
+them](queries.md#order-and-limit). DataScript has no order, so its
+column times what a DataScript program does instead: it runs the query
+without the three sections, sorts the rows in the caller with a
+comparator written for those rows, and takes the window. Both sides
+must return the same vector before either is timed. The people are
+those of the [queries](#filtering-and-projecting-several-fields).
+
+<!-- results:orderedQueries -->
+<!-- /results:orderedQueries -->
+
+EvaCol [selects a short window without sorting the
+rows](execution.md#windows), and sorts all of them when the window is
+the whole result. The last three rows are the window of 20 in
+[other forms](queries.md#ordered-forms). For the pulled maps, EvaCol
+pulls the 20 people of the window, and the DataScript side does the
+same with one `pull-many` after its sort. For rows as maps, the
+DataScript side makes maps of the 20 rows it kept. For the first row,
+it finds the row with one pass over the result and sorts nothing.
+
+A [view with an order](views.md#windows) keeps every row in order and
+shows the window. The rows below edit one fact and read the view. The
+first row is the alternative, the same edit followed by the query run
+again on each library.
+
+<!-- results:orderedViews -->
+<!-- /results:orderedViews -->
+
+The view rows time EvaCol alone, and each includes the transaction
+that makes the edit. A window of 20 costs the same whether the edit
+falls below it or moves a row into it, since either one replaces a
+row among the rows in order and then reads at most 20 rows. A view of
+rows as maps makes one map for the row that entered and keeps the
+other 19, and a view of the first row keeps a window of one. The view
+of pulled maps pulls a person only when a row enters the window or a
+map in it changes. The last row is a view with no limit, whose window is
+every row: each change builds that vector again, so its time grows
+with the number of rows.
+[How a window is maintained](differential.md#windows) describes the
+work behind these rows.
+
+### An order that the caller sorts { #sorting-in-the-caller }
+
+An order term is a value of `:find`, compared in
+[one fixed order](queries.md#order-of-values). For any other order,
+such as one that ignores case or follows a language, the query leaves
+the three sections out and the [caller sorts](queries.md#limits).
+[A subscription](re-frame2.md#ordering) is where a re-frame2
+application does it. The rows below time that work in EvaCol alone,
+on the people of the [optional values](#optional-values). Each
+changes one person's age, reads a row of age and ID for every person,
+sorts the rows with a comparator and takes the first 20.
 
 <!-- results:ordering -->
 
@@ -556,6 +602,8 @@ that. The view of maps takes nearly twice as long to build and holds
 a map for each person. Its sort is slower too, because a tie between two
 ages is settled by an ID that is read out of a map. Pulling the page
 alone removes the cost of the maps and leaves the cost of the sort.
+A [window that a view keeps](#order-and-limit) has neither cost, and
+it is the choice wherever the order is one that a query can give.
 
 ### Fetching a page of records { #fetching-a-page-of-records }
 
@@ -1091,11 +1139,11 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all twelve suites in one optimised
+`npm run bench:datascript` runs all thirteen suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
 `nested`, `writes`, `create`, `keyed`, `choices`, `optional`,
-`forms`, `rules` and `graphs`. If the compiler says that
+`forms`, `rules`, `ordered` and `graphs`. If the compiler says that
 `shadow-cljs` is missing in the benchmark subdirectory, the command uses the installation in the
 repository root.
 
@@ -1161,8 +1209,9 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls, the nested pulls, the new entities, the lookup refs
-  and upserts, the inputs and disjunctions, the queries with rules and
-  the block-size controls are specific to this comparison.
+  and upserts, the inputs and disjunctions, the queries with rules,
+  the rows in order and the block-size controls are specific to this
+  comparison.
 * The harness checks full results outside the timers. The write cases
   compare all final facts against the expected set. The [branching history](testing.md#branching-history)
   checks intermediate states. The measurements exclude input construction,

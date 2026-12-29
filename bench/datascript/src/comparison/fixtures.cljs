@@ -232,3 +232,27 @@
 (def cards-by-age '[:find ?a (pull ?e [:db/id :name :age :salary]) :where [?e :age ?a]])
 (def page-cards
   '[:find [(pull ?e [:db/id :name :age :salary]) ...] :in $ [?e ...] :where [?e :name _]])
+
+;; Order and windows. The people of the queries workload. DataScript has no
+;; order, so its side runs the plain query, and the caller sorts the rows
+;; with one of the comparators below and takes the window.
+(def paid '[:find ?s ?e :where [?e :salary ?s]])
+(def best-paid '[:find ?s ?e :where [?e :salary ?s] :order-by [?s :desc] :limit 20])
+(def paid-in-order '[:find ?s ?e :where [?e :salary ?s] :order-by [?s :desc]])
+(def surnamed '[:find ?l ?e :where [?e :last-name ?l]])
+(def first-surnames '[:find ?l ?e :where [?e :last-name ?l] :order-by ?l :limit 20])
+(def surnames-in-order '[:find ?l ?e :where [?e :last-name ?l] :order-by ?l])
+;; The same window in two other forms of :find: each row as a map, and the
+;; first row alone.
+(def best-paid-maps
+  '[:find ?s ?e :keys pay id :where [?e :salary ?s] :order-by [?s :desc] :limit 20])
+(def best-paid-one '[:find [?s ?e] :where [?e :salary ?s] :order-by [?s :desc]])
+(def best-paid-card [:db/id :name :age])
+(def best-paid-cards
+  '[:find ?s (pull ?e [:db/id :name :age]) :where [?e :salary ?s] :order-by [?s :desc] :limit 20])
+
+(defn highest-first [a b]
+  (let [c (- (nth b 0) (nth a 0))] (if (zero? c) (- (nth a 1) (nth b 1)) c)))
+
+(defn by-text [a b]
+  (let [c (compare (nth a 0) (nth b 0))] (if (zero? c) (- (nth a 1) (nth b 1)) c)))
