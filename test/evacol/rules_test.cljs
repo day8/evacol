@@ -5,7 +5,8 @@
             [clojure.string :as str]
             [clojure.walk :as walk]
             [evacol.core :as d]
-            [evacol.maintained :as m]))
+            [evacol.maintained :as m]
+            [evacol.query :as query]))
 
 (def ^:private schema
   {:name  {:type :string}
@@ -42,6 +43,9 @@
     [(flagged ?p) [?p :tags :flag]]
     [(led-by-flagged ?p) [?p :boss ?m] [?m :tags :flag]]
     [(elder ?p) (senior ?p)]
+    ;; ?m inside the or-join is not listed, so it is the branch's own and
+    ;; not the ?m of the head.
+    [(backed ?p ?m) [?p :boss ?m] (or-join [?p] [?p :tags :b] (and [?m :boss ?p] [?m :tags :flag]))]
     [(marked ?p) (or-join [?p] [?p :tags :flag] (and [?p :tags ?t] [(= ?t :lead)]))]
     [(marked-pair ?p ?q) (or-join [?p ?q] (and [?p :tags :flag] [?q :boss ?p])
                                   (and [?p :tags ?t] [(= ?t :lead)] [?q :boss ?p]))]])
@@ -176,6 +180,8 @@
    ;; variable out of its vector, and may leave the vector nothing to list.
    [:or-join-in-a-body '[:find ?p :in $ % :where (marked ?p)] [:rules]
     '[:find ?p :where (or-join [?p] [?p :tags :flag] (and [?p :tags ?t] [(= ?t :lead)]))] []]
+   [:or-join-keeps-its-own-variable '[:find ?p ?m :in $ % :where (backed ?p ?m)] [:rules]
+    '[:find ?p ?m :where [?p :boss ?m] (or-join [?p] [?p :tags :b] (and [?x :boss ?p] [?x :tags :flag]))] []]
    [:constant-into-or-join '[:find ?n :in $ % :where [?p :name ?n] (marked 5)] [:rules]
     '[:find ?n :where [?p :name ?n]
       (or-join [?u] (and [5 :tags :flag] [(+ 0 0) ?u]) (and [5 :tags ?t] [(= ?t :lead)] [(+ 0 0) ?u]))] []]
@@ -247,6 +253,12 @@
         (doseq [[k] views]
           (is (= (d/view end k) (d/view back k)) (str k))
           (is (= (d/view (d/db-with end next-tx) k) (d/view (d/db-with back next-tx) k)) (str k)))))))
+
+(deftest an-or-join-in-a-rule-keeps-its-own-variables
+  ;; 3 is backed through 4, who reports to 3 and is flagged. 5 has the tag.
+  (is (= #{[3 1] [5 3]} (d/q '[:find ?p ?m :in $ % :where (backed ?p ?m)] db rules)))
+  (is (= #{[1]} (d/q '[:find ?m :in $ % :where (backed 3 ?m)] db rules)))
+  (is (= #{[3]} (d/q '[:find ?p :in $ % :where (backed ?p 1)] db rules))))
 
 (deftest a-call-of-constants-is-a-test
   ;; It shares no variable with the query, so it lets every row through or
@@ -340,7 +352,28 @@
         (is (= #{[1] [2]} (d/q q db :a rules)))
         (is (= #{[4] [5]} (d/q q db :flag rules)))
         (is (= #{[1] [2]} (d/q q db :a rules)))
-        (is (= #{[1] [5]} (d/q q db :a '[[(has ?p ?tag) [?p :tags :lead] [(= ?tag ?tag)]]])))))))
+        (is (= #{[1] [5]} (d/q q db :a '[[(has ?p ?tag) [?p :tags :lead] [(= ?tag ?tag)]]])))))
+    (testing "the rules are read once for the same query and the same rules"
+      (let [compile query/compile-query
+            calls (volatile! 0)
+            q '[:find ?p :in $ % :where (chosen ?p)]]
+        (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
+          (dotimes [_ 3] (is (= #{[1] [5]} (d/q q db leads))))
+          (is (= 1 @calls))
+          (is (= #{[4] [5]} (d/q q db flags)))
+          (is (= #{[4] [5]} (d/q q db flags)))
+          (is (= 2 @calls))
+          ;; Rules that had to be copied are read on each call.
+          (let [lazy (map identity leads)]
+            (dotimes [_ 2] (is (= #{[1] [5]} (d/q q db lazy))))
+            (is (= 4 @calls))))))
+    (testing "rules that can change under one object are read on each call"
+      (let [q '[:find ?p :in $ % :where (chosen ?p)]
+            box (to-array leads)
+            given (seq box)]
+        (is (= #{[1] [5]} (d/q q db given)))
+        (aset box 0 (first flags))
+        (is (= #{[4] [5]} (d/q q db given)))))))
 
 (deftest rules-are-any-finite-immutable-collection
   (let [q '[:find ?p :in $ % :where (flagged ?p)]
