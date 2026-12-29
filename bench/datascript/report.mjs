@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], rules: [2000, 20000], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -179,6 +179,22 @@ const labels = {
     'order-maps-build': 'Build the view of every age and map',
     'order-maps-edit+view': 'Change an age, read the view of maps, sort and take 20'
   },
+  'rules': {
+    'rule-one': 'Return IDs, surnames and ages for men named Ivan, with two tests as rules',
+    'rule-one-written': 'The same query with its clauses written out',
+    'rule-nested': 'The same answer through one rule that calls the other two',
+    'rule-nested-written': 'That query written out, both tests first',
+    'rule-two': 'Find people named Ivan or aged 35, as a rule of two definitions',
+    'rule-two-written': 'The same query written as an or',
+    'rule-two-after': 'Find Ivans aged 35 or known as A3, as a rule of two definitions',
+    'rule-two-after-written': 'The same query written as an or-join',
+    'rule-one-edit+fresh': 'Edit and run the query of one-definition rules again',
+    'rule-one-build': 'Build its result as a view',
+    'rule-one-edit+view': 'Edit and read the maintained result',
+    'rule-two-edit+fresh': 'Edit and run the query of the two-definition rule again',
+    'rule-two-build': 'Build its result as a view',
+    'rule-two-edit+view': 'Edit and read the maintained result'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -198,7 +214,8 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
   'pull-where-by-hand', 'pull-view-build', 'pull-view-own-edit+view', 'pull-view-leader-edit+view',
   'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view',
   'pull-view-team-edit+view', 'count-edit+view', 'ids-edit+view', 'maps-edit+view', 'order-build',
-  'order-edit+view', 'order-edit+view+maps', 'order-maps-build', 'order-maps-edit+view'])
+  'order-edit+view', 'order-edit+view+maps', 'order-maps-build', 'order-maps-edit+view',
+  'rule-one-build', 'rule-one-edit+view', 'rule-two-build', 'rule-two-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -289,6 +306,10 @@ function sections(rows, info) {
       'pull-view-leader-edit+fresh', 'pull-view-leader-edit+view', 'pull-view-enter-edit+fresh',
       'pull-view-enter-edit+view', 'pull-view-leave-edit+fresh', 'pull-view-leave-edit+view',
       'pull-view-flat-edit+fresh', 'pull-view-flat-edit+view', 'pull-view-team-edit+view']),
+    rules: comparison('rules', ['rule-one', 'rule-one-written', 'rule-nested', 'rule-nested-written',
+      'rule-two', 'rule-two-written', 'rule-two-after', 'rule-two-after-written'], true),
+    ruleViews: comparison('rules', ['rule-one-edit+fresh', 'rule-one-build', 'rule-one-edit+view',
+      'rule-two-edit+fresh', 'rule-two-build', 'rule-two-edit+view']),
     forms: comparison('forms', ['scalar-count', 'tuple-range', 'collection-ids', 'keyed-rows',
       'collection-maps', 'rows-of-maps', 'maps-by-hand'], 'Rows'),
     formViews: comparison('forms', ['count-edit+fresh', 'count-edit+view', 'ids-edit+fresh', 'ids-edit+view',

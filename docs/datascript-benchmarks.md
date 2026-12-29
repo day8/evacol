@@ -296,6 +296,24 @@ fresh query after the same edit is the row to set them against.
 [a collection input](differential.md#inputs) describes the work
 behind the last row of each group.
 
+### Clauses named by a rule { #rules }
+
+A [rule](queries.md#rules) names a group of clauses, and a query
+calls it where it would have written them. Both libraries take the
+same rules as the `%` input. Each query below runs on the 20,000
+people of the queries above, and the row beneath it is the same query
+with its clauses written out.
+
+<!-- results:rules -->
+<!-- /results:rules -->
+
+PROSE-RULES
+
+<!-- results:ruleViews -->
+<!-- /results:ruleViews -->
+
+PROSE-RULE-VIEWS
+
 ### A value that may be absent, and maps in the rows { #optional-values }
 
 [`get-else`](queries.md#get-else) binds the value of an attribute or
@@ -1022,11 +1040,12 @@ npm run bench:datascript
 ```
 
 `npm run test:datascript` checks answers without timing them.
-`npm run bench:datascript` runs all eleven suites in one optimised
+`npm run bench:datascript` runs all twelve suites in one optimised
 browser build. `npm run bench:datascript -- --suite people` is a
 shorter run of one suite. The other suites are `employees`, `joins`,
-`nested`, `writes`, `create`, `keyed`, `choices`, `optional`, `forms` and `graphs`. If the compiler says that `shadow-cljs` is missing in the
-benchmark subdirectory, the command uses the installation in the
+`nested`, `writes`, `create`, `keyed`, `choices`, `optional`,
+`forms`, `rules` and `graphs`. If the compiler says that
+`shadow-cljs` is missing in the benchmark subdirectory, the command uses the installation in the
 repository root.
 
 The [runner](https://github.com/day8/evacol/blob/main/bench/datascript/run.mjs) saves samples and work counters

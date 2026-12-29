@@ -417,6 +417,35 @@
          (into (kept pass db ref "or" [f/either]
                      [[:db/add 1 :name "N5"] [:db/add 1 :age 36]] (batch :or-two))))}))
 
+(def ^:private rule-batches
+  {:rule-one [4 1] :rule-nested [4 1] :rule-two [8 1] :rule-two-after [4 1]})
+
+(defn rules
+  "Queries that call rules, each beside the same query written out."
+  [n pass]
+  (let [rows (mapv f/person (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/schema) rows)
+        ref (ds/db-with (ds/empty-db f/reference) rows)
+        scale (if (< n 10000) 8 1)
+        batch (fn [k] (mapv #(* scale %) (rule-batches k)))
+        pairs (into []
+                    (mapcat
+                     (fn [[k ruled written]]
+                       (check [k :written] (d/q written db) (d/q ruled db f/rules))
+                       (verify/relation [k :view] (ds/q ruled ref f/rules)
+                                        (d/view (verify/attach db [k ruled f/rules]) k))
+                       [(query-pair pass (name k) (batch k) ruled db ref f/rules)
+                        (query-pair pass (str (name k) "-written") (batch k) written db ref)]))
+                    f/ruled)]
+    {:n n :pass pass
+     :operations
+     (-> pairs
+         ;; Person 1 is a man named Ivan, aged 35.
+         (into (kept pass db ref "rule-one" [f/ruled-q4 f/rules]
+                     [[:db/add 1 :sex :female]] (batch :rule-one)))
+         (into (kept pass db ref "rule-two" [f/ruled-either f/rules]
+                     [[:db/add 1 :name "N5"] [:db/add 1 :age 36]] (batch :rule-two))))}))
+
 (def ^:private optional-batches
   {:get-else [4 1] :get-else-count [8 1] :missing [16 1]
    :pull-flat-40 [128 32] :pull-flat-1024 [8 2] :pull-nested-40 [128 16] :pull-nested-1024 [8 1]

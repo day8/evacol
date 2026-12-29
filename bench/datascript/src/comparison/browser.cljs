@@ -88,4 +88,5 @@
                      "choices" (workloads/choices n pass)
                      "optional" (workloads/optional n pass)
                      "forms" (workloads/forms n pass)
+                     "rules" (workloads/rules n pass)
                      "graphs" (workloads/graphs pass))))))

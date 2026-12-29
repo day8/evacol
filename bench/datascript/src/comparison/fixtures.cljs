@@ -164,6 +164,34 @@
    [:or-join '[:find ?e :where [?e :name "Ivan"]
                (or-join [?e] [?e :age 35] (and [?e :alias ?x] [(= ?x "A3")]))]]])
 
+;; Rules, over the people of the queries. Each query is one of the queries
+;; above with its clauses moved into rules, so a rule can be timed beside
+;; the clauses it stands for.
+(def rules
+  '[[(named ?e ?n) [?e :name ?n]]
+    [(man ?e) [?e :sex :male]]
+    [(ivan-man ?e) (named ?e "Ivan") (man ?e)]
+    [(ivan-or-35 ?e) [?e :name "Ivan"]]
+    [(ivan-or-35 ?e) [?e :age 35]]
+    [(aged-35-or-a3 ?e) [?e :age 35]]
+    [(aged-35-or-a3 ?e) [?e :alias ?x] [(= ?x "A3")]]])
+
+(def ruled-q4 '[:find ?e ?l ?a :in $ %
+                :where (named ?e "Ivan") [?e :last-name ?l] [?e :age ?a] (man ?e)])
+(def ruled-q4-early '[:find ?e ?l ?a :in $ %
+                      :where (ivan-man ?e) [?e :last-name ?l] [?e :age ?a]])
+(def ruled-either '[:find ?e :in $ % :where (ivan-or-35 ?e)])
+(def ruled-or-join '[:find ?e :in $ % :where [?e :name "Ivan"] (aged-35-or-a3 ?e)])
+(def written-or-join '[:find ?e :where [?e :name "Ivan"]
+                       (or-join [?e] [?e :age 35] (and [?e :alias ?x] [(= ?x "A3")]))])
+
+;; Each case is [key query-with-rules the-same-query-written-out].
+(def ruled
+  [[:rule-one ruled-q4 q4]
+   [:rule-nested ruled-q4-early q4-early]
+   [:rule-two ruled-either either]
+   [:rule-two-after ruled-or-join written-or-join]])
+
 ;; Optional values. The people of the nested pulls, where one in four has
 ;; no salary. A pattern names :db/id at each depth, since DataScript
 ;; returns the ID only where the pattern asks for it.
