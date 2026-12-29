@@ -380,7 +380,7 @@ vector.
 In [the comparison](datascript-benchmarks.md#forms), a view that shows
 2,500 IDs as a vector takes about 0.11 ms to follow a transaction
 that adds one and build the vector again. A view of one count takes
-about 0.02 ms for the same transaction.
+about 0.03 ms for the same transaction.
 
 A [derived attribute](derive.md#derive) stores rows of an entity and
 a value, and `d/derive` rejects a query in any other form. A
