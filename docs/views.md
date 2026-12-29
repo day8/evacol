@@ -679,7 +679,10 @@ An order sets five conditions on a view.
 * **A window with no limit is rebuilt when it changes.** A view with
   `:order-by` alone, or with a large limit, shows every row, and each
   transaction that changes its rows builds a new vector of all of
-  them. A limit keeps that cost to the size of the window.
+  them. A limit keeps that cost to the size of the window. Rows shown
+  as maps under `:keys`, or with pulled maps, have a second vector of
+  the same length made beside the first, so such a window costs two
+  to two and a half times what its rows alone cost.
   [How a window is maintained](differential.md#windows) gives the
   figures.
 * **The order is the query's.** An order term is a value of `:find`,

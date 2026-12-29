@@ -791,7 +791,7 @@ projection. The stage does three things with them.
 3. **Otherwise it reads the window again from the chunks** and
    compares it with the window before, in one pass over the two. The
    rows found in one and not the other are the change that the view
-   reports.
+   reports, and a row found in both stays the object it was.
 
 A row has one place in the order, fixed by its own values, so a
 window holds different rows whenever it holds them in a different
@@ -802,14 +802,22 @@ this one. It receives the window as rows of IDs, and the rows that
 entered and left the window, so it pulls and keeps the entities of the
 window alone. An edit to an entity below the window pulls nothing, and
 the view reports [`:entities-pulled`](#pulled-columns) as `0` for it.
+The one thing it does for a row outside the window is to test, as the
+row enters the result, that each pulled position holds
+[an entity ID](views.md#pulled-columns). That reads the row and pulls
+nothing.
 
 A [form of `:find`](views.md#window-forms) is made from the window
 after both stages. The window is a vector already, so the collection
 form takes the one value of each row and the tuple and the scalar form
 take the first row, for which the stage keeps a window of one. Under
-`:keys` the view keeps the map of each row of the window, and a row
-that stays gives the map it gave before. A window that did not change
-makes nothing.
+`:keys` the view keeps the maps in a second vector, each at the place
+of its row. Both windows are in order and a row that stays is the same
+object, so one pass pairs the new window with the one before: a row
+found at its place keeps its map, and a map is made for each row that
+entered. No row is hashed or looked up. The stage that pulls keeps
+its rows of maps beside the rows of IDs in the same way. A window that
+did not change makes nothing.
 
 ```clojure
 (def ranked
@@ -853,6 +861,24 @@ the first two sizes in a browser.
 | 2,000 | 0.02 ms | 0.03 ms | 0.1 ms |
 | 20,000 | 0.02 ms | 0.03 ms | 1 ms |
 | 200,000 | 0.02 ms | 0.03 ms | 25 ms |
+
+Those figures are for rows. A window shown as maps under `:keys`, or
+with pulled maps, has a second vector to make beside the first, and
+the pass that pairs the two costs a little more than the pass that
+made the first. So a long window of maps costs two to two and a half
+times what the same window of rows does. In Chromium, for one row
+that enters at the top:
+
+| The window | As rows | As maps under `:keys` |
+| --- | ---: | ---: |
+| 2,000 rows of 20,000 | 0.09 ms | 0.19 ms |
+| Every row of 2,000 | 0.07 ms | 0.14 ms |
+| Every row of 20,000 | 0.66 ms | 1.6 ms |
+
+A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
+0.30 ms when those rows are also maps under `:keys`, which is a pass
+for each. A short window shows none of this: a window of 20 of the
+same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
 
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
