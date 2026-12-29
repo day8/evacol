@@ -168,13 +168,16 @@
    keeps every row in order and cuts the window, which is the result that
    the view shows. With a pulled column the window is kept in :window as
    rows of IDs, and a last stage shows its rows as maps, so only the
-   entities of the window are pulled."
+   entities of the window are pulled. Every row that enters the result is
+   held to the rule that a pulled variable holds entity IDs, as it is in a
+   view with no order."
   [before after {:keys [ordered pulls base] :as plan} changes]
   (let [stage (when base (:projection plan))
         inner (if base (assoc plan :projection base) plan)
         [found moved stats] (if (:histogram plan)
                               (histogram/advance before after inner changes)
                               (join-pipeline before after inner changes))
+        _ (when pulls (pulled/check-entering pulls moved))
         window (cond (nil? base) ordered/start pulls (:window plan) :else stage)
         [next-window entered] (ordered/advance ordered window moved)
         [next-stage output pulled] (if pulls

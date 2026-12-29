@@ -68,6 +68,38 @@
                     {:variable (:variable spec) :value x})))
   x)
 
+(defn- roots
+  "A function of a row that refuses it when a pulled position holds
+   anything but an entity ID."
+  [pulls]
+  (let [specs (into-array pulls)]
+    (fn [row]
+      (dotimes [i (alength specs)]
+        (let [spec (aget specs i)]
+          (root spec (nth row (:pos spec))))))))
+
+;; Rows in an order are pulled only inside their window. The rule that a
+;; pulled variable holds entity IDs is a rule of the query, so every row
+;; that the query finds is held to it, in the window or not. A row is
+;; tested for its type and not pulled.
+
+(defn check
+  "Refuse the rows of a fresh query when a pulled position of any row
+   holds anything but an entity ID."
+  [pulls rows]
+  (let [refuse (roots pulls)]
+    (if (instance? PersistentHashSet rows)
+      (reduce-kv (fn [_ row _] (refuse row)) nil (.-hash-map rows))
+      (reduce (fn [_ row] (refuse row)) nil rows))))
+
+(defn check-entering
+  "Refuse a change of rows when a pulled position of a row that enters
+   holds anything but an entity ID. delta maps each row to 1 when it
+   enters and to -1 when it leaves."
+  [pulls delta]
+  (let [refuse (roots pulls)]
+    (reduce-kv (fn [_ row w] (when (pos? w) (refuse row))) nil delta)))
+
 (defn- guarded
   "Run f, which puts pulled maps in rows. A set hashes its rows and
    compares them, and both descend a map on the call stack, so a map that

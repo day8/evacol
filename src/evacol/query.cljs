@@ -1191,8 +1191,10 @@
                :else (scan-batch db plan))]
     (cond
       ;; The rows are put in order and cut first, so only the entities of
-      ;; the window are pulled, and a form shows the window.
-      ordered (let [rows (ordered/top ordered rows)
+      ;; the window are pulled, and a form shows the window. Every row is
+      ;; held to the rule that a pulled variable holds entity IDs.
+      ordered (let [_ (when pulls (pulled/check pulls rows))
+                    rows (ordered/top ordered rows)
                     rows (if pulls (pulled/fill db pulls rows nil []) rows)]
                 (if shape (shape/fresh shape rows true) rows))
       (nil? shape) (if pulls (pulled/fill db pulls rows) rows)

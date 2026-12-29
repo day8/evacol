@@ -268,7 +268,7 @@
         (is (= 1 (pulled report)))
         (is (= 3 (kept after)))
         (is (= 5 (get-in (d/explain after :top) [:order :rows-in-order])))))
-    (testing "a pulled variable that is not an ID is refused when it reaches the window"
+    (testing "a pulled variable that is not an ID is refused"
       (is (thrown-with-msg? ExceptionInfo #"A pulled variable must be bound to entity IDs"
                             (d/q '[:find (pull ?s [:name]) ?e :where [?e :name ?s] :order-by ?e :limit 2] db))))))
 
