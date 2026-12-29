@@ -458,10 +458,9 @@
      (let [stage (or stage {:pulled (start pulls) :bases [] :result []})
            [pulled out read moved?] (advance before db pulls (:pulled stage) entered changes every?)]
        (if (zero? (count out))
-         [(if (and (identical? pulled (:pulled stage)) (identical? bases (:bases stage)))
-            stage
-            (assoc stage :pulled pulled :bases bases))
-          out read]
+         ;; No row of maps entered or left, so no row of IDs did: a pulled map
+         ;; holds the ID of its entity, so no two rows of IDs show one row of maps.
+         [(if (identical? pulled (:pulled stage)) stage (assoc stage :pulled pulled)) out read]
          (let [positions (into-array (map :pos pulls))
                maps (into-array (map :maps (:els pulled)))
                find (fn [i id] (get (aget maps i) id))
