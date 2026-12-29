@@ -111,11 +111,14 @@
 (defn fill
   "The rows of a fresh query with each pulled position replaced by the map
    of its entity. Each entity is pulled once, in one batch for each element.
-   finish, when given, makes of each row what the set is to hold."
-  ([db pulls rows] (fill db pulls rows nil))
-  ([db pulls rows finish]
+   finish, when given, makes of each row what the result is to hold. The
+   rows go into a set, or into the collection given as to: a vector takes
+   them in the order they are in, which is how a window is filled."
+  ([db pulls rows] (fill db pulls rows nil #{}))
+  ([db pulls rows finish] (fill db pulls rows finish #{}))
+  ([db pulls rows finish to]
   (if (zero? (count rows))
-    rows
+    to
     (guarded
      pulls
      (fn []
@@ -131,7 +134,7 @@
          (let [maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i))) pulls))
                find (fn [i id] (.get (aget maps i) id))
                lone? (and (== n 1) (== 1 (count (aget all 0))))]
-           (loop [i 0 out (transient #{})]
+           (loop [i 0 out (transient to)]
              (if (== i (alength all))
                (persistent! out)
                (let [row (aget all i)]
@@ -397,25 +400,6 @@
       ;; No row moved and no pull read a changed fact.
       [stage {} 0]
       (guarded pulls #(carry db pulls stage gone added wants)))))
-
-(defn fill-window
-  "The rows of a fresh window, in their order, with each pulled position
-   replaced by the map of its entity."
-  [db pulls rows]
-  (if (zero? (count rows))
-    rows
-    (guarded
-     pulls
-     (fn []
-       (let [positions (into-array (map :pos pulls))
-             maps (into-array
-                   (map (fn [spec]
-                          (let [ids (js/Set.)]
-                            (reduce (fn [_ row] (.add ids (root spec (nth row (:pos spec)))) nil) nil rows)
-                            (pull-all db (:attrs spec) ids)))
-                        pulls))
-             find (fn [i id] (.get (aget maps i) id))]
-         (mapv #(shown positions find %) rows))))))
 
 (defn window
   "Carry a change of a window into its rows of maps. bases is the window

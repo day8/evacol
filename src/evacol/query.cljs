@@ -1193,7 +1193,7 @@
       ;; The rows are put in order and cut first, so only the entities of
       ;; the window are pulled, and a form shows the window.
       ordered (let [rows (ordered/top ordered rows)
-                    rows (if pulls (pulled/fill-window db pulls rows) rows)]
+                    rows (if pulls (pulled/fill db pulls rows nil []) rows)]
                 (if shape (shape/fresh shape rows true) rows))
       (nil? shape) (if pulls (pulled/fill db pulls rows) rows)
       pulls (pulled/shaped db pulls shape rows)
