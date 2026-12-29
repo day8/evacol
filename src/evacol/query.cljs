@@ -714,7 +714,9 @@
                [key]))))
 
 (defn- extend-row [db {:keys [left-key terms negative?] :as step} binding]
-  (let [matches (keep #(unify terms binding %) (candidates db step (left-key binding)))]
+  ;; The candidates can be the rows of a column, which are reduced as the
+  ;; bindings of a step are.
+  (let [matches (eduction (keep #(unify terms binding %)) (candidates db step (left-key binding)))]
     (if negative? (when (empty? matches) [binding]) matches)))
 
 (defn- membership-prefix
@@ -761,13 +763,13 @@
   ;; :entity fixes the ID and leaves only a fresh variable or wildcard.
   ;; A scalar read avoids allocating a key, a singleton set and a row.
   (let [read (storage/column-reader table)]
-    (keep (fn [b]
-            (let [e (resolve-term b entity)
-                  v (when (number? e) (read e))]
-              (if negative?
-                (when (nil? v) b)
-                (when (some? v) (if (= '_ value) b (assoc b value v))))))
-          bindings)))
+    (eduction (keep (fn [b]
+                      (let [e (resolve-term b entity)
+                            v (when (number? e) (read e))]
+                        (if negative?
+                          (when (nil? v) b)
+                          (when (some? v) (if (= '_ value) b (assoc b value v)))))))
+              bindings)))
 
 (defn- table-join
   "A transducer that extends bindings through a stored attribute. The
@@ -808,13 +810,13 @@
       :arranged (mapcat (fn [b] (with-entity b (get index [(v-of b)]))))
       :scan (when-not (and e-var? (= entity value))
               (mapcat (fn [b]
-                        (map (fn [row]
-                               (cond-> b
-                                 e-var? (assoc entity (nth row 0))
-                                 v-var? (assoc value (nth row 1))))
-                             (if scan-filter
-                               (storage/scan table (first scan-filter) (second scan-filter))
-                               (storage/entries table))))))
+                        (eduction (map (fn [row]
+                                         (cond-> b
+                                           e-var? (assoc entity (nth row 0))
+                                           v-var? (assoc value (nth row 1)))))
+                                  (if scan-filter
+                                    (storage/scan table (first scan-filter) (second scan-filter))
+                                    (storage/entries table))))))
       nil)))
 
 (defn- probe-join
@@ -870,50 +872,56 @@
    (fn [bs {:keys [kind run access source terms cols negative?] :as step}]
      (let [table (get-in db [:tables source])
            many? (get-in db [:schema source :many?])
-           ;; An eduction keeps no collection between two steps.
+           ;; A step hands its bindings on as an eduction and the step after
+           ;; it reduces them, so no collection is kept between two steps.
+           ;; No step walks an eduction as a sequence. A sequence collects
+           ;; all that one input produces in an array and takes it from the
+           ;; front, and V8 moves a large array for every item taken.
            join (fn [index rows]
                   (when (and table (not negative?))
                     (some-> (table-join table step many? index) (eduction rows))))]
        (cond
-         (= kind :expression) (keep run bs)
+         (= kind :expression) (eduction (keep run) bs)
          (= kind :or)
          (if-some [{:keys [entity attribute default value test?]} (:optional step)]
            ;; A get-else reads its column once for each binding. Its two
            ;; branches cannot both hold, so nothing is kept between them.
            (let [read (storage/column-reader (get-in db [:tables attribute]))]
-             (keep (fn [b]
-                     (let [e (resolve-term b entity)
-                           found (when (number? e) (read e))
-                           v (if (some? found) found (resolve-term b default))]
-                       (if test?
-                         (when (= v (get b value)) b)
-                         (assoc b value v))))
-                   bs))
+             (eduction (keep (fn [b]
+                               (let [e (resolve-term b entity)
+                                     found (when (number? e) (read e))
+                                     v (if (some? found) found (resolve-term b default))]
+                                 (if test?
+                                   (when (= v (get b value)) b)
+                                   (assoc b value v)))))
+                       bs))
            ;; Each branch reads the same bindings. One that two branches
            ;; accept arrives twice, and the result is a set.
            (let [rows (into [] bs)]
              (when (seq rows)
-               (mapcat (fn [branch]
-                         (if (:locals branch)
-                           (eduction (once-each rows branch)
-                                     (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
-                                                (:steps branch)))
-                           (run-steps db prepared rows (:steps branch))))
-                       (:branches step)))))
+               (eduction (mapcat (fn [branch]
+                                   (if (:locals branch)
+                                     (eduction (once-each rows branch)
+                                               (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
+                                                          (:steps branch)))
+                                     (run-steps db prepared rows (:steps branch)))))
+                         (:branches step)))))
          (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
          (= access :arranged)
-         (when-let [rows (seq bs)]
+         ;; The step counts its bindings and may read them twice.
+         (let [rows (vec bs)]
            (cond
+             (empty? rows) nil
              ;; One incoming key needs just a single scan.
-             (and table (nil? (next rows)))
+             (and table (== 1 (count rows)))
              (extend-row db (assoc step :access :literal) (first rows))
-             (and table (not negative?) (<= (bounded-count (inc (:rows table)) rows) (:rows table)))
+             (and table (not negative?) (<= (count rows) (:rows table)))
              (probe-join table terms rows)
              :else
              (let [indexed (vswap! prepared arrange [step])]
                (or (join (get-in indexed [:arrangements source cols]) rows)
-                   (mapcat #(extend-row indexed step %) rows)))))
-         :else (or (join nil bs) (mapcat #(extend-row db step %) bs)))))
+                   (eduction (mapcat #(extend-row indexed step %)) rows)))))
+         :else (or (join nil bs) (eduction (mapcat #(extend-row db step %)) bs)))))
    bindings steps))
 
 (defn- run-tail [db seed-rows steps projection]
