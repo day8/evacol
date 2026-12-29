@@ -7,12 +7,23 @@
 (defn id? [x]
   (and (js/Number.isInteger x) (<= 1 x 4294967295)))
 
+(defn persistent-list?
+  "True for a list that list or conj built, and for cons over one. cons
+   puts an item before any sequence, so what follows it can be an array
+   that changes or a sequence without an end. The walk stops at the first
+   tail that is not a cons."
+  [x]
+  (loop [x x]
+    (if (instance? Cons x)
+      (recur (-rest x))
+      (or (instance? List x) (instance? EmptyList x)))))
+
 (defn immutable? [x]
   (cond
     (or (keyword? x) (string? x) (boolean? x) (symbol? x) (uuid? x)
         (js/Number.isFinite x)) true
     (map? x) (and (not (record? x)) (every? immutable? (keys x)) (every? immutable? (vals x)))
-    (or (vector? x) (list? x) (set? x)) (every? immutable? x)
+    (or (vector? x) (set? x) (persistent-list? x)) (every? immutable? x)
     :else false))
 
 (def ^:private valid

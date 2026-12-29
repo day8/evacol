@@ -174,16 +174,11 @@
    or-join. A symbol inside a constant, such as the stored vector [?x 1],
    is data and is left alone."
   [clause f]
-  (let [term #(if (variable? %) (f %) %)]
-    (cond
-      (vector? clause)
-      (let [head (first clause)]
-        (if (and (seq? head) (not= :view (first head)))
-          ;; [(operator argument …) output]
-          (into [(apply list (first head) (map term (rest head)))] (map term) (subvec clause 1))
-          (mapv term clause)))
-      (seq? clause) (apply list (first clause) (map #(rename % f) (rest clause)))
-      :else clause)))
+  (cond
+    (vector? clause) (rules/in-clause clause f)
+    ;; A clause that a rule gave keeps the mark of its rule.
+    (seq? clause) (with-meta (apply list (first clause) (map #(rename % f) (rest clause))) (meta clause))
+    :else clause))
 
 (declare compile-clause compile-branch)
 
@@ -200,8 +195,10 @@
         branches (if join? (rest args) args)]
     (when (empty? branches)
       (fail "Expected at least one branch" clause))
-    (when (and join? (not (and (vector? shared) (seq shared) (every? variable? shared)
-                               (apply distinct? shared))))
+    ;; A vector that lists nothing shares nothing: the or-join is a test
+    ;; that some branch matches.
+    (when (and join? (not (and (vector? shared) (every? variable? shared)
+                               (or (empty? shared) (apply distinct? shared)))))
       (fail "Expected (or-join [?variable …] branch …)" clause))
     (let [listed (set shared)
           compiled
@@ -251,6 +248,11 @@
        :deps (into #{} (keep :source) (all-steps (mapcat :steps compiled)))
        :next-bound (into bound fresh)})))
 
+(defn- no-rules [called clause]
+  (fail (str "(" called " …) reads as a call to a rule, and the query was given no rules. "
+             "Pass them as an input, with :in $ % and the rules after the database")
+        clause))
+
 (defn- compile-clause [{:keys [db params] :as env} bound clause]
   (if (seq? clause)
     (let [op (first clause)]
@@ -259,6 +261,7 @@
         (= 'and op) (fail "An (and …) group is only a branch of or" clause)
         (and (= 'not op) (= 2 (count clause)))
         (let [inner (second clause)]
+          (when (rules/call? inner) (no-rules (first inner) clause))
           ;; A view clause also begins with a list, and it is a pattern.
           (when (and (vector? inner) (seq? (first inner)) (not= :view (ffirst inner)))
             (fail (if (= 'missing? (ffirst inner))
@@ -268,10 +271,7 @@
                          "A predicate, an arithmetic expression or get-else cannot stand inside it"))
                   clause))
           (pattern db params bound inner true))
-        (and (symbol? op) (not= 'not op) (not= 'not-join op))
-        (fail (str "(" op " …) reads as a call to a rule, and the query was given no rules. "
-                   "Pass them as an input, with :in $ % and the rules after the database")
-              clause)
+        (rules/call? clause) (no-rules op clause)
         :else (pattern db params bound clause false)))
     (if (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
       (case (ffirst clause)
@@ -284,15 +284,20 @@
       (pattern db params bound clause false))))
 
 (defn- compile-top
-  "The step of one clause of :where. A clause that a rule gave says so
-   when it does not compile, since the query shows only the call."
+  "The step of one clause, of :where or of a branch. A clause that a rule
+   gave says so when it does not compile, since the query shows only the
+   call. The rule named is the one whose body holds the clause, so an
+   error that already names a rule passes through."
   [env bound clause]
   (if-some [rule (:rule (meta clause))]
     (try
       (compile-clause env bound clause)
       (catch :default error
-        (throw (ex-info (str (ex-message error) ". The clause comes from a call to rule " rule)
-                        (assoc (ex-data error) :rule rule) error))))
+        (throw (if (:rule (ex-data error))
+                 error
+                 (ex-info (str (str/replace (ex-message error) #"\.$" "")
+                               ". The clause comes from a call to rule " rule)
+                          (assoc (ex-data error) :rule rule) error)))))
     (compile-clause env bound clause)))
 
 (defn- compile-branch
@@ -301,7 +306,7 @@
   (let [clauses (if (and (seq? branch) (= 'and (first branch))) (rest branch) [branch])]
     (when (empty? clauses) (fail "Expected (and clause …)" clause))
     (reduce (fn [steps c]
-              (conj steps (compile-clause env (or (:next-bound (peek steps)) bound) c)))
+              (conj steps (compile-top env (or (:next-bound (peek steps)) bound) c)))
             [] clauses)))
 
 (defn- tuple-form? [form]
@@ -425,7 +430,7 @@
   (cond
     (vector? form) (mapv realise-form form)
     (seq? form) (do
-                  (when (and (not (list? form)) (> (bounded-count 1025 form) 1024))
+                  (when (and (not (facts/persistent-list? form)) (> (bounded-count 1025 form) 1024))
                     (fail "Invalid computed query form" :query))
                   (apply list (map realise-form form)))
     :else form))
@@ -452,8 +457,13 @@
           rules (when rules?
                   (when-not (= at (.lastIndexOf forms '%))
                     (fail "% is given twice in :in. A query takes one set of rules" query))
-                  (some-> (nth inputs at) data-query))
-          where (if rules? (rules/expand rules where) where)
+                  ;; Rules that were read before were immutable as given, and are
+            ;; not walked again.
+            (let [given (nth inputs at)]
+              (if (rules/kept? given) given (some-> given data-query))))
+          where (if rules?
+                  (rules/expand rules where (and (some? rules) (identical? rules (nth inputs at))))
+                  where)
           without (fn [xs] (let [xs (vec xs)] (into (subvec xs 0 at) (subvec xs (inc at)))))
           forms (if rules? (without forms) forms)
           inputs (if rules? (without inputs) inputs)
