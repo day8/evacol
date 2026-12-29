@@ -2,9 +2,10 @@
 
 **EvaCol was faster on every fresh query but one, on grouped counts
 and on bulk loads in this run. DataScript was faster at individual
-inserts and removals, at building the closure of the two larger
-trees, and by a little on the one join that returns every follow.
-The two were level on inserts in batches of 64.**
+inserts and removals, and at building the closure of the two larger
+trees. The two were level on inserts in batches of 64. They were
+also level on the join that returns every follow, the one fresh
+query on which EvaCol did not have the lower median.**
 Counting the salaries above $50,000 among 20,000 people took
 0.01953 ms in EvaCol and 13.9 ms in DataScript. Loading 16,384
 employees in a single transaction took 16.2 ms in EvaCol and 188.5 ms
@@ -192,9 +193,10 @@ order, 11.4 ms against 6.1 ms.
 The seventh row has no clause that narrows it. It reads all 19,999
 follows and returns each with the age of the person followed. It is
 the one fresh query of this run on which EvaCol did not have the
-lower median. The two libraries were level on it at 20,000 people,
-19.6 ms in EvaCol against 19.3 ms in DataScript, and DataScript was
-ahead on the 2,000-person database, 1.462 ms against 1.638 ms.
+lower median: 19.6 ms against 19.3 ms in DataScript at 20,000 people,
+and 1.638 ms against 1.462 ms at 2,000. The difference is within what
+runs of the suite vary by. In six further runs of it, the lower
+median went to EvaCol in five at 20,000 people and in four at 2,000.
 
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
