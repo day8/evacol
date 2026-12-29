@@ -95,6 +95,16 @@
                       (fail "Non-finite arithmetic result" expr))
                     (assoc binding output value)))))})))
 
+;; A plan outlives the query that compiled it, and a function keeps every
+;; variable of the scope it was made in. The two functions that give a
+;; step its keys are therefore made here, where the scope holds the terms
+;; or the columns and no database.
+(defn- binding-key [key-terms]
+  (fn [b] (binding/pick #(resolve-term b %) key-terms)))
+
+(defn- row-key [cols]
+  (fn [row] (binding/pick row cols)))
+
 (defn- pattern [db params bound clause negative?]
   (when-not (vector? clause) (fail "Expected a fact pattern" clause))
   (let [[e a v] clause
@@ -131,8 +141,8 @@
       (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
     {:kind :pattern :source source :terms terms :cols cols
      :negative? negative? :access access :next-bound (into bound vars)
-     :left-key (fn [b] (binding/pick #(resolve-term b %) key-terms))
-     :right-key (fn [row] (binding/pick row cols))}))
+     :left-key (binding-key key-terms)
+     :right-key (row-key cols)}))
 
 (defn- optional
   "[(get-else $ ?e :attribute default) ?v]. The value of a single-valued
