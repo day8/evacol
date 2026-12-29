@@ -390,7 +390,13 @@
     (is (thrown? ExceptionInfo (d/view db :absent)))
     ;; A scalar view that shows nil is still a view, and can be dropped.
     (is (nil? (d/view db :none)))
-    (is (not (contains? (:plans (d/drop-view db :none)) :none)))))
+    (is (not (contains? (:plans (d/drop-view db :none)) :none)))
+    ;; A name that showed a form shows rows when it is registered again as rows.
+    (let [plain '[:find ?name :where [_ :name ?name]]
+          again (d/materialise (d/drop-view db :names) :names plain)]
+      (is (set? (d/view again :names)))
+      (is (= (d/q plain again) (d/view again :names)))
+      (is (vector? (d/view db :names))))))
 
 (deftest a-snapshot-keeps-the-form
   (let [db (-> team
