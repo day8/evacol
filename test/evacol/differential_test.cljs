@@ -306,6 +306,9 @@
     (loop [step 1 db db max-id n saved [(kept db 0)]]
       (if (> step steps)
         (do
+          ;; Live queries were handed changes, and were not only built again.
+          (doseq [k [:advances :skips]]
+            (vswap! counts assoc k (reduce + (map (fn [[read!]] (get (live/status read!) k 0)) @readers))))
           (run! (fn [[_ close!]] (close!)) @readers)
           ;; Every database kept along the way still shows what it showed.
           (doseq [value saved]
