@@ -1219,8 +1219,9 @@
       (project-columns columns (first (:terms (first steps))) seed terms out)
 
       scans
+      ;; One binding for each ID. The first step reduces them as they are made.
       (let [ids (matching-ids db scans)]
-        (gather out (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
+        (gather out (run-tail db (eduction (map #(assoc seed entity (aget ids %))) (range (alength ids)))
                               tail projection)))
 
       ;; A filter attached to the first scan has already checked its guard.
