@@ -483,9 +483,9 @@ subscription reads, both report 2 again.
 
 [`:order-by`](queries.md#order-terms) orders rows by values of
 `:find`, compared in [one fixed order](queries.md#order-of-values).
-That covers a list by salary or by date. It does not cover an order
-by a computed key, an order of names that ignores case, or the order
-of a language. A screen that needs one of those sorts the result where
+That covers a list by salary, or by a name as it is stored. It does
+not cover an order by a computed key, an order of names that ignores
+case, or the order of a language. A screen that needs one of those sorts the result where
 it is used. In re-frame2 that place is a subscription. A live query
 with no order keeps the rows current, and an ordinary subscription
 that takes the live query as its input sorts the rows and takes the
