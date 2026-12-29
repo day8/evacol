@@ -4,7 +4,8 @@
    one row, or for one value, and :keys, :strs or :syms turn a row into a
    map. Every form is a way to present the same rows, so a view keeps its
    rows as any view does and keeps the presented value beside them."
-  (:refer-clojure :exclude [compile]))
+  (:refer-clojure :exclude [compile])
+  (:require [evacol.ordered :as ordered]))
 
 (defn- fail [reason form]
   (throw (ex-info reason {:form form})))
@@ -95,10 +96,10 @@
     (into [] (map #(nth % 0)) rows)))
 
 (defn blank
-  "What a form gives for no rows."
-  [{:keys [form]}]
+  "What a form gives for no rows. Rows in an order are a vector."
+  [{:keys [form]} ordered?]
   (case form
-    :relation #{}
+    :relation (if ordered? [] #{})
     :collection []
     nil))
 
@@ -111,10 +112,12 @@
     :else row))
 
 (defn fresh
-  "The value of a fresh query, from its rows."
-  [{:keys [form names] :as shape} rows]
+  "The value of a fresh query, from its rows. Rows in an order are a
+   vector: rows as maps and a collection keep the order, and the scalar
+   and the tuple form show the first row."
+  [{:keys [form names] :as shape} rows ordered?]
   (case form
-    :relation (into #{} (map #(as-map names %)) rows)
+    :relation (into (if ordered? [] #{}) (map #(as-map names %)) rows)
     :collection (firsts rows)
     (when-some [row (first rows)] (of-row shape row))))
 
@@ -156,34 +159,47 @@
    show one row, and keep showing it for as long as it is among the rows:
    which row they show is otherwise not defined, and a subscription must
    not flip between rows on a change that touched neither. A row with a
-   pulled map stays on its entity while the entity is in the result."
+   pulled map stays on its entity while the entity is in the result.
+
+   Rows in an order are a vector, and the value follows it: the maps and
+   the values of a collection stand in the order of their rows, and the
+   scalar and the tuple form show the first row. A row that stays in the
+   vector keeps its map."
   [plan delta]
   (let [rows (get-in plan [:projection :result])
         was (:shown-of plan)]
     (if (identical? rows was)
       plan
       (let [{:keys [form names] :as shape} (:shape plan)
+            ordered? (some? (:ordered plan))
             plan (assoc plan :shown-of rows)]
         (case form
           :relation
           (assoc plan :shown
-                 (if (and (some? was) (some? delta))
-                   (reduce-kv (fn [maps row w]
-                                (if (pos? w) (conj maps (as-map names row)) (disj maps (as-map names row))))
-                              (:shown plan) delta)
-                   (into #{} (map #(as-map names %)) rows)))
+                 (cond
+                   (or (nil? was) (nil? delta)) (fresh shape rows ordered?)
+                   ;; A row that stays keeps its map, and a row that entered has one made.
+                   ordered? (ordered/paired was (:shown plan) rows
+                                            #(pos? (get delta % 0)) nil #(as-map names %))
+                   :else (reduce-kv (fn [maps row w]
+                                      (if (pos? w) (conj maps (as-map names row)) (disj maps (as-map names row))))
+                                    (:shown plan) delta)))
           :collection (assoc plan :shown (firsts rows))
-          (let [row (:shown-row plan)]
-            (if (and (some? row) (contains? rows row))
-              plan
-              (another plan shape rows))))))))
+          (if ordered?
+            ;; Rows in an order say which of them is first.
+            (assoc plan :shown (when-some [row (first rows)] (of-row shape row)))
+            (let [row (:shown-row plan)]
+              (if (and (some? row) (contains? rows row))
+                plan
+                (another plan shape rows)))))))))
 
 (defn carry
   "Take the value that an earlier plan of the same query showed into a
    plan built anew, where it still stands: the same rows show the same
    value, and one row that is still there is still the row shown. A row
    with a pulled map is found by its row of IDs, and shows the map that
-   the new plan pulled unless that map is equal to the one shown."
+   the new plan pulled unless that map is equal to the one shown. Rows in
+   an order show their first row, so only the same rows carry a value."
   [old plan]
   (let [rows (get-in plan [:projection :result])
         shape (:shape plan)

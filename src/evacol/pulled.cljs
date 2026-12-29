@@ -4,6 +4,7 @@
    of a view current from the facts that a transaction changed."
   (:refer-clojure :exclude [compile])
   (:require [evacol.facts :as facts]
+            [evacol.ordered :as ordered]
             [evacol.pull :as pull]
             [evacol.shape :as shape]))
 
@@ -68,6 +69,38 @@
                     {:variable (:variable spec) :value x})))
   x)
 
+(defn- roots
+  "A function of a row that refuses it when a pulled position holds
+   anything but an entity ID."
+  [pulls]
+  (let [specs (into-array pulls)]
+    (fn [row]
+      (dotimes [i (alength specs)]
+        (let [spec (aget specs i)]
+          (root spec (nth row (:pos spec))))))))
+
+;; Rows in an order are pulled only inside their window. The rule that a
+;; pulled variable holds entity IDs is a rule of the query, so every row
+;; that the query finds is held to it, in the window or not. A row is
+;; tested for its type and not pulled.
+
+(defn check
+  "Refuse the rows of a fresh query when a pulled position of any row
+   holds anything but an entity ID."
+  [pulls rows]
+  (let [refuse (roots pulls)]
+    (if (instance? PersistentHashSet rows)
+      (reduce-kv (fn [_ row _] (refuse row)) nil (.-hash-map rows))
+      (reduce (fn [_ row] (refuse row)) nil rows))))
+
+(defn check-entering
+  "Refuse a change of rows when a pulled position of a row that enters
+   holds anything but an entity ID. delta maps each row to 1 when it
+   enters and to -1 when it leaves."
+  [pulls delta]
+  (let [refuse (roots pulls)]
+    (reduce-kv (fn [_ row w] (when (pos? w) (refuse row))) nil delta)))
+
 (defn- guarded
   "Run f, which puts pulled maps in rows. A set hashes its rows and
    compares them, and both descend a map on the call stack, so a map that
@@ -111,11 +144,14 @@
 (defn fill
   "The rows of a fresh query with each pulled position replaced by the map
    of its entity. Each entity is pulled once, in one batch for each element.
-   finish, when given, makes of each row what the set is to hold."
-  ([db pulls rows] (fill db pulls rows nil))
-  ([db pulls rows finish]
+   finish, when given, makes of each row what the result is to hold. The
+   rows go into a set, or into the collection given as to: a vector takes
+   them in the order they are in, which is how a window is filled."
+  ([db pulls rows] (fill db pulls rows nil #{}))
+  ([db pulls rows finish] (fill db pulls rows finish #{}))
+  ([db pulls rows finish to]
   (if (zero? (count rows))
-    rows
+    to
     (guarded
      pulls
      (fn []
@@ -131,7 +167,7 @@
          (let [maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i))) pulls))
                find (fn [i id] (.get (aget maps i) id))
                lone? (and (== n 1) (== 1 (count (aget all 0))))]
-           (loop [i 0 out (transient #{})]
+           (loop [i 0 out (transient to)]
              (if (== i (alength all))
                (persistent! out)
                (let [row (aget all i)]
@@ -363,14 +399,16 @@
                                   :readers (persistent! (aget readers i))})
                          (range n)))
        (persistent! @delta)
-       @pulled]
-      [stage {} @pulled])))
+       @pulled
+       (pos? (.-size moved))]
+      [stage {} @pulled false])))
 
 (defn advance
   "Carry a change of the rows of IDs, and of the facts, into the rows of
-   maps. Return the next state, the rows that entered and left, and the
-   number of entities that were pulled. before is the database that the
-   changes were made to.
+   maps. Return the next state, the rows that entered and left, the
+   number of entities that were pulled, and whether a row that stays shows
+   a map that changed. before is the database that the changes were made
+   to.
 
    A row that leaves takes its row of maps with it. An entity whose pull
    read a changed fact is pulled again, with the entities that the rows
@@ -395,5 +433,44 @@
     (if (and (zero? (alength gone)) (zero? (alength added))
              (not (some #(pos? (.-size %)) wants)))
       ;; No row moved and no pull read a changed fact.
-      [stage {} 0]
+      [stage {} 0 false]
       (guarded pulls #(carry db pulls stage gone added wants)))))
+
+(defn window
+  "Carry a change of a window into its rows of maps. bases is the window
+   as rows of IDs in order, and entered the rows that entered and left it.
+   The stage holds what advance keeps for those rows, and the window twice:
+   as the rows of IDs that it last saw, and as rows of maps, each at the
+   place of its row of IDs. Return the next stage, the rows of maps that
+   entered and left, and the number of entities that were pulled.
+
+   The two windows are paired by place. A row of IDs at its place keeps
+   its row of maps, unless a map in it changed, and a row of IDs that
+   entered has one made. So a window in which a row enters costs that row
+   and a pass over the rest. When a map changed in a row that stays, the
+   rows of maps that left say which rows to make again, and a row is
+   looked for among them by its hash, which a row keeps once it is
+   computed. With every? each entity is pulled again, as for advance."
+  [before db pulls stage bases entered changes every?]
+  (guarded
+   pulls
+   (fn []
+     (let [stage (or stage {:pulled (start pulls) :bases [] :result []})
+           [pulled out read moved?] (advance before db pulls (:pulled stage) entered changes every?)]
+       (if (zero? (count out))
+         ;; No row of maps entered or left, so no row of IDs did: a pulled map
+         ;; holds the ID of its entity, so no two rows of IDs show one row of maps.
+         [(if (identical? pulled (:pulled stage)) stage (assoc stage :pulled pulled)) out read]
+         (let [positions (into-array (map :pos pulls))
+               maps (into-array (map :maps (:els pulled)))
+               find (fn [i id] (get (aget maps i) id))
+               make #(shown positions find %)
+               ;; A row of maps that changed is in out, as one that left.
+               left (js/Set.)
+               _ (when moved?
+                   (reduce-kv (fn [_ row w] (when (neg? w) (.add left (hash row))) nil) nil out))
+               stay (when moved?
+                      (fn [base old] (if (and (.has left (hash old)) (contains? out old)) (make base) old)))
+               result (ordered/paired (:bases stage) (:result stage) bases
+                                      #(pos? (get entered % 0)) stay make)]
+           [{:pulled pulled :bases bases :result result} out read]))))))

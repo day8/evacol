@@ -19,6 +19,9 @@
         earning  (rf/subscribe [::team/earner-count 100000] opts)
         top      (rf/subscribe [::team/highest-paid 0 1] opts)
         named    (rf/subscribe [::team/well-paid-engineers 100000] opts)
+        ranked   (rf/subscribe [::team/ranked 1 0] opts)
+        next-up  (rf/subscribe [::team/ranked 1 1] opts)
+        cut      (rf/subscribe [::team/ranked-page 1 1] opts)
         eli      #{[102 "Eli"]}]
     (try
       (let [initial (snapshot)]
@@ -30,19 +33,30 @@
         (let [nobody (rf/subscribe [::team/earner-count 1000000] opts)]
           (check (nil? @nobody) "A count of nothing should be nil")
           (rf/unsubscribe nobody))
+        (check (= [{:pay 120000 :person {:db/id 102 :name "Eli"}}] @ranked) "Unexpected first page")
+        (check (= [{:pay 99000 :person {:db/id 101 :name "Maya"}}] @next-up) "Unexpected second page")
+        ;; The same page, cut from one longer window by a second subscription.
+        (check (= @next-up @cut) "A page cut from a longer window should be the page that the query cuts")
+        (let [beyond (rf/subscribe [::team/ranked-page 20 40] opts)]
+          (check (= [] @beyond) "A page past the end of the window should be empty")
+          (rf/unsubscribe beyond))
         (pay! 100000)
         (let [qualified (snapshot)
               both @members
-              eli-card (card 102)]
+              eli-card (card 102)
+              top-page @ranked]
           (check (= #{[101 "Maya"] [102 "Eli"]} both) "Employee should join")
           (check (= 2 @total) "Wrong count")
           (check (= 2 @earning) "The scalar count should follow an edit")
           (check (= #{"Eli" "Maya"} (set @named)) "A subscription with rules should follow an edit")
           (check (= 1 (:advances (live/status named))) "A subscription with rules should advance, not rebuild")
           (check (= [{:db/id 101 :name "Maya" :salary 100000}] (card 101)) "Card should join")
+          (check (= [{:pay 100000 :person {:db/id 101 :name "Maya"}}] @next-up) "The second page should follow the salary")
+          (check (= @next-up @cut) "A page cut from a longer window should follow the salary")
           (pay! 110000)
           (check (= [{:db/id 101 :name "Maya" :salary 110000}] (card 101)) "Card should follow the salary")
           (check (identical? eli-card (card 102)) "An unchanged card should keep identity")
+          (check (identical? top-page @ranked) "A page that no edit reached should keep identity")
           (check (= (d/q '[:find (pull ?e [:name :salary]) :in $ ?minimum
                            :where [?e :salary ?pay] [(>= ?pay ?minimum)]]
                          (snapshot) 100000)
@@ -99,6 +113,9 @@
         (rf/unsubscribe top)
         (rf/unsubscribe named)
         (rf/unsubscribe earning)
+        (rf/unsubscribe cut)
+        (rf/unsubscribe next-up)
+        (rf/unsubscribe ranked)
         (rf/unsubscribe cards)
         (rf/unsubscribe total)
         (rf/unsubscribe members)))))

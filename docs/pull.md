@@ -478,10 +478,12 @@ example below, `:name` is declared and `:email` is not.
 
 ### The display order and the visible window are chosen before the pull { #display-order }
 
-`d/pull-many` keeps the caller's order because a query result has
-none. [`d/q` returns a set of rows](eav.md#in-clojurescript). The
-order in which entities are displayed is the caller's choice, made by
-sorting the IDs taken from those rows. When only part of a long list
+`d/pull-many` keeps the caller's order.
+[`d/q` returns a set of rows](eav.md#in-clojurescript), which has no
+order unless the query
+[asks for one](queries.md#order-and-limit). Where the caller chooses
+the order in which entities are displayed, it does so by sorting the
+IDs taken from those rows. When only part of a long list
 is on screen, it is cheapest to cut the sorted IDs down to that window
 before pulling, so that maps are built only for the entities that will
 be shown.
@@ -593,12 +595,15 @@ call.
 
 Two cases still call for `d/pull-many`.
 
-* **An order or a window.** A query result is a set. To show the
-  first twenty of a sorted list, query for the IDs and the sort key,
-  sort, cut, and [pull the window](#display-order). A pull expression
-  builds a map for every row. Where the window has to stay current,
-  [a query pulls the IDs of the window](re-frame2.md#paging) in place
-  of `d/pull-many`.
+* **A window in an order that the caller sorts.** A query with
+  [`:order-by` and `:limit`](queries.md#order-terms) returns the first
+  twenty of a list and pulls those twenty alone. For an order that a
+  query cannot give, such as one that ignores case, query for the IDs
+  and the sort key, sort, cut, and
+  [pull the window](#display-order). A pull expression in that query
+  would build a map for every row. Where the window has to stay
+  current, [a query pulls the IDs of the window](re-frame2.md#paging)
+  in place of `d/pull-many`.
 * **IDs that are already known.** A pull by ID needs no query.
 
 A [materialised view](views.md#pulled-columns) accepts a pull

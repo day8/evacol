@@ -216,6 +216,43 @@ ClojureScript build.
   compare with fresh breadth-first searches. They include a cycle that
   loses its only link from outside and pairs that are reachable by
   more than one path.
+* **Order and windows.** The
+  [stage tests](https://github.com/day8/evacol/blob/main/test/evacol/ordered_test.cljs)
+  take the stage that keeps rows in order on its own, with no
+  database. They check that one order holds over values of every
+  type, with `=` values level and no others, and they compare a fresh
+  window with a plain sort at sizes on either side of the point where
+  [selection gives way to a sort](execution.md#windows). Then they
+  apply generated changes of rows, a few rows at a time and hundreds
+  at a time, to windows at the start of the order, far into it, past
+  its end and with no limit. After each change the window must equal
+  a plain sort of all the rows cut to the window, the rows reported
+  must be the difference of the two windows, an unchanged window must
+  be the same vector and a row that stays the same object. One test
+  makes many states from one state and checks that the first is as it
+  was. The
+  [view tests](https://github.com/day8/evacol/blob/main/test/evacol/ordered_views_test.cljs)
+  run fifteen queries with [`:order-by`, `:limit` or
+  `:offset`](queries.md#order-and-limit) as views, registered before
+  the data, after it and midway, through 600 generated transactions.
+  The queries order by variables and by aggregates, and include pulled
+  columns, an `or`, a collection input, a `get-else`, and a limit and
+  an offset given as inputs. After each transaction every view must
+  equal its query run fresh and a sort of the unordered query written
+  in the test. Other tests check that a view of pulled maps keeps maps
+  for the entities of its window alone, pin the message of each form
+  that is refused, restore a snapshot, and follow three live queries.
+  One more sorts DataScript's unordered rows in the test and requires
+  the same vector. The
+  [form tests](https://github.com/day8/evacol/blob/main/test/evacol/ordered_forms_test.cljs)
+  run seventeen queries that join an order to a
+  [form of `:find`](queries.md#ordered-forms): maps under `:keys`,
+  `:strs` and `:syms`, collections, tuples and scalars, with pulled
+  maps, an offset, a rule and a limit given as an input. As views,
+  through 400 generated transactions, each must equal its query run
+  fresh and the plain rows sorted and cut in the test. As live
+  queries they follow 60 transactions each and must be built once. In
+  both, a map that stays in a window must be the same object.
 * **Aggregates.** The
   [aggregation tests](https://github.com/day8/evacol/blob/main/test/evacol/project_test.cljs)
   compare incremental and full group results across every transition
@@ -403,11 +440,14 @@ subscription in the scalar form follows the same edits as a bare
 count.
 Invalid pay in the second row of a batch leaves both the current
 database and the one kept for undo intact. A further 24 edits check
-the count and the membership together. The example ends with
-[a list in an order](re-frame2.md#ordering): a subscription sorts the
-rows of a live query and takes a page, a second live query pulls the
-maps of that page, and a raise off the page must leave those maps
-identical.
+the count and the membership together. A subscription with
+[an order and a limit](re-frame2.md#sorted-pages) shows two pages of
+maps, which must follow a raise and stay identical when no edit
+reaches them. The example ends with
+[a list sorted in a subscription](re-frame2.md#ordering): a
+subscription sorts the rows of a live query and takes a page, a second
+live query pulls the maps of that page, and a raise off the page must
+leave those maps identical.
 
 The
 [lifecycle checks](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)

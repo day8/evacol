@@ -754,6 +754,133 @@ unless another row still shows it.
 ;; => [{:variable ?e :pattern [:name {:manager [:name]}] :entities 1 :entities-read 2}]
 ```
 
+## An order is a stage that keeps every row in order and shows a window { #windows }
+
+A view whose query has
+[`:order-by`, `:limit` or `:offset`](queries.md#order-and-limit) runs
+the pipeline above unchanged. The clauses and the projection produce
+the rows of the query as signed changes, as for any view. One more
+stage follows the projection. It keeps the rows in order, and the
+window it cuts from them is the result that the view shows.
+
+The stage keeps two things.
+
+* **Every row, in order.** The rows after the window are kept because
+  one of them moves in when a row of the window leaves, and the rows
+  before an offset because they decide where the window starts.
+* **The window**, as the vector that `d/view` returns.
+
+The rows are held in **chunks**: sorted arrays of up to 256 rows,
+under one list of the chunks in order. A row is found by a binary
+search of the list and then of one chunk. A change copies the list and
+the chunks it lands in, and shares every other chunk with the state
+before it, so an earlier database keeps its rows and a transaction
+copies a few hundred references. The stage holds one reference for
+each row beyond what the projection already keeps.
+
+A transaction reaches the stage as the rows that entered and left the
+projection. The stage does three things with them.
+
+1. **It takes out each row that left and puts in each row that
+   entered**, at the place the order gives it. When the change is one
+   row in eight or more, the rows that stay and the rows that enter
+   are sorted together instead, which reads every row once.
+2. **It decides whether the window can have changed.** When the window
+   is full and every changed row sorts after its last row, it cannot,
+   and the stage stops. The result is the vector that was there.
+3. **Otherwise it reads the window again from the chunks** and
+   compares it with the window before, in one pass over the two. The
+   rows found in one and not the other are the change that the view
+   reports, and a row found in both stays the object it was.
+
+A row has one place in the order, fixed by its own values, so a
+window holds different rows whenever it holds them in a different
+order. The stage never reports a row that only moved.
+
+With a [pulled column](#pulled-columns), the stage that pulls follows
+this one. It receives the window as rows of IDs, and the rows that
+entered and left the window, so it pulls and keeps the entities of the
+window alone. An edit to an entity below the window pulls nothing, and
+the view reports [`:entities-pulled`](#pulled-columns) as `0` for it.
+The one thing it does for a row outside the window is to test, as the
+row enters the result, that each pulled position holds
+[an entity ID](views.md#pulled-columns). That reads the row and pulls
+nothing.
+
+A [form of `:find`](views.md#window-forms) is made from the window
+after both stages. The window is a vector already, so the collection
+form takes the one value of each row and the tuple and the scalar form
+take the first row, for which the stage keeps a window of one. Under
+`:keys` the view keeps the maps in a second vector, each at the place
+of its row. Both windows are in order and a row that stays is the same
+object, so one pass pairs the new window with the one before: a row
+found at its place keeps its map, and a map is made for each row that
+entered. No row is hashed or looked up. The stage that pulls keeps
+its rows of maps beside the rows of IDs in the same way, and makes a
+row of maps again when an entity in it changed. A window that did not
+change makes nothing.
+
+```clojure
+(def ranked
+  (d/materialise db :best-paid
+    '[:find ?pay ?name
+      :where [?e :name ?name] [?e :salary ?pay]
+      :order-by [?pay :desc]
+      :limit 2]))
+
+(:order (d/explain ranked :best-paid))
+;; => {:by [[?pay :desc]] :limit 2 :offset 0 :rows-in-order 3}
+
+(:view-changes (d/with ranked [{:db/id 102 :salary 99000}]))
+;; => {}
+(:view-changes (d/with ranked [{:db/id 102 :salary 110000}]))
+;; => {:best-paid {[110000 "Bob"] 1 [105000 "Nora"] -1}}
+```
+
+The first raise leaves Bob below the window. His row is replaced among
+the rows in order, the test in step 2 holds, and the view reports
+nothing. The second raise puts his row inside the window, and Nora's
+leaves.
+
+The cost of a transaction follows from the three steps. Each changed
+row costs a search and the copy of one chunk. A change at or before
+the end of the window adds a pass over the window. Nothing in the
+stage reads every row, unless the transaction changes an eighth of
+them.
+
+A window with no limit is the exception, because the window is then
+every row from the offset on. Each transaction that changes the rows
+reads all of them and builds a new vector. The figures below are for
+one transaction that moves one row to the top, and a read of the view
+after it. A view of the same rows with no order is beside them. They
+were timed in Node on a release build, and
+[the comparison](datascript-benchmarks.md#order-and-limit) records
+the first two sizes in a browser.
+
+| Rows in the view | No order | Window of 20 | No limit |
+| ---: | ---: | ---: | ---: |
+| 2,000 | 0.02 ms | 0.03 ms | 0.1 ms |
+| 20,000 | 0.02 ms | 0.03 ms | 1 ms |
+| 200,000 | 0.02 ms | 0.03 ms | 25 ms |
+
+Those figures are for rows. A window shown as maps under `:keys`, or
+with pulled maps, has a second vector to make beside the first, and
+the pass that pairs the two costs a little more than the pass that
+made the first. So a long window of maps costs two to two and a half
+times what the same window of rows does. In Chromium, for one row
+that enters at the top:
+
+| The window | As rows | As maps under `:keys` |
+| --- | ---: | ---: |
+| 2,000 rows of 20,000 | 0.09 ms | 0.19 ms |
+| Every row of 2,000 | 0.07 ms | 0.14 ms |
+| Every row of 20,000 | 0.66 ms | 1.6 ms |
+
+A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
+0.30 ms when those rows are also maps under `:keys`, which is a pass
+for each. A short window shows none of this: a window of 20 of the
+same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
+
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
 The `:work` entry of a transaction report has one entry for each view
@@ -827,6 +954,7 @@ throws `Unknown view`.
 | `:names` | For a view with `:keys`, `:strs` or `:syms`, the key of each position. |
 | `:steps` | A vector with one map for each step, for a view made with `d/materialise` or `d/derive`. |
 | `:value-counts` | For a view in the value-count form, a map of its `:attribute` and its number of `:groups`. |
+| `:order` | For a view with an [order, a limit or an offset](#windows), a map of its order terms under `:by`, its `:offset`, its `:limit` when it has one, and the number of `:rows-in-order` that it keeps. |
 | `:closure` | For a closure, the reference attribute it follows. |
 | `:pulls` | For a view with [pulled columns](#pulled-columns), a vector with one map for each pull expression: its `:variable`, its `:pattern`, the number of `:entities` it holds a map for and the number of `:entities-read` by those pulls. |
 

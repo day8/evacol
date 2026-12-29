@@ -8,7 +8,7 @@ const here = file => new URL(file, import.meta.url)
 const read = file => readFile(here(file), 'utf8')
 const csvFile = 'results.csv', infoFile = 'results.json'
 const markdown = '../../docs/datascript-benchmarks.md', interactive = 'comparison.html'
-const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], rules: [2000, 20000], graphs: [null] }
+const suites = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], rules: [2000, 20000], ordered: [2000, 20000], graphs: [null] }
 const fmt = n => n.toLocaleString('en-US')
 const labels = {
   'employees': {
@@ -195,6 +195,29 @@ const labels = {
     'rule-two-build': 'Build its result as a view',
     'rule-two-edit+view': 'Edit and read the maintained result'
   },
+  'ordered': {
+    'order-top-20': 'Return the 20 highest salaries, highest first',
+    'order-all': 'Return every salary, highest first',
+    'order-names-20': 'Return the first 20 people by surname',
+    'order-names-all': 'Return everyone by surname',
+    'order-cards-20': 'Return a map for each of the 20 best paid',
+    'order-keys-20': 'Return the 20 highest salaries, each row as a map',
+    'order-first': 'Return the highest salary and whose it is, as one row',
+    'order-enter-edit+fresh': 'Raise someone into the 20 best paid and run the query again',
+    'order-by-hand-edit+view': 'Raise someone, read a view of every salary, and sort and take in the caller',
+    'order-view-build': 'Build the 20 highest salaries as a view',
+    'order-view-outside-edit+view': 'Change a salary below the window and read the view',
+    'order-view-enter-edit+view': 'Raise someone into the window and read the view',
+    'order-view-leave-edit+view': 'Lower the best paid out of the window and read the view',
+    'order-keys-enter-edit+view': 'Raise someone into the window and read the view of rows as maps',
+    'order-first-enter-edit+view': 'Raise someone to the top and read the view of the first row',
+    'order-cards-build': 'Build the maps of the 20 best paid as a view',
+    'order-cards-outside-edit+view': 'Change the age of someone below the window and read the view of maps',
+    'order-cards-inside-edit+view': 'Change the age of someone in the window and read the view of maps',
+    'order-cards-enter-edit+view': 'Raise someone into the window and read the view of maps',
+    'order-all-build': 'Build every salary in order as a view',
+    'order-all-edit+view': 'Raise someone to the top of every salary in order and read the view'
+  },
   'graphs': {}
 }
 const shapes = ['wide-3x3', 'wide-5x3', 'wide-7x3', 'wide-4x6', 'long-10x3', 'long-30x3', 'long-30x5']
@@ -215,7 +238,12 @@ const solo = new Set(['build-view', 'edit+view', 'q4-build', 'q4-edit+maintain',
   'pull-view-enter-edit+view', 'pull-view-leave-edit+view', 'pull-view-flat-edit+view',
   'pull-view-team-edit+view', 'count-edit+view', 'ids-edit+view', 'maps-edit+view', 'order-build',
   'order-edit+view', 'order-edit+view+maps', 'order-maps-build', 'order-maps-edit+view',
-  'rule-one-build', 'rule-one-edit+view', 'rule-two-build', 'rule-two-edit+view'])
+  'rule-one-build', 'rule-one-edit+view', 'rule-two-build', 'rule-two-edit+view',
+  'order-by-hand-edit+view', 'order-view-build', 'order-view-outside-edit+view', 'order-view-enter-edit+view',
+  'order-view-leave-edit+view', 'order-keys-enter-edit+view', 'order-first-enter-edit+view',
+  'order-cards-build', 'order-cards-outside-edit+view',
+  'order-cards-inside-edit+view', 'order-cards-enter-edit+view', 'order-all-build',
+  'order-all-edit+view'])
 
 // run.mjs emits a fixed, unquoted schema. Reject a subset, duplicates or
 // malformed numbers instead of silently comparing different sets of pages.
@@ -318,6 +346,13 @@ function sections(rows, info) {
       ['order-edit+fresh', 'order-build', 'order-edit+view', 'order-edit+view+maps', 'order-maps-build',
         'order-maps-edit+view'].map(op => [labels.forms[op],
         ...suites.forms.map(n => ms(get('forms', op, n).a))])),
+    orderedQueries: comparison('ordered', ['order-top-20', 'order-all', 'order-names-20', 'order-names-all',
+      'order-cards-20', 'order-keys-20', 'order-first'], 'Rows'),
+    orderedViews: comparison('ordered', ['order-enter-edit+fresh', 'order-by-hand-edit+view', 'order-view-build',
+      'order-view-outside-edit+view', 'order-view-enter-edit+view', 'order-view-leave-edit+view',
+      'order-keys-enter-edit+view', 'order-first-enter-edit+view',
+      'order-cards-build', 'order-cards-outside-edit+view', 'order-cards-inside-edit+view',
+      'order-cards-enter-edit+view', 'order-all-build', 'order-all-edit+view']),
     pulls: comparison('people', ['pull-40-ordered', 'pull-40-scattered', 'pull-1024-ordered', 'pull-1024-scattered']),
     nested: comparison('nested', Object.keys(labels.nested), 'Maps returned'),
     employees: comparison('employees', ['load', 'pull', 'edit', 'indexed-dept', 'pay>=140000', 'eligible', 'edit+query']),

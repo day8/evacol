@@ -85,6 +85,26 @@
   {:sensitive [[]]}
   (fn [app-db subscription] (well-paid-engineers app-db (conj subscription rules))))
 
+;; The best paid first, a page at a time, each row as a map. The query
+;; keeps the order and pulls the people of the page alone. The page is
+;; an argument.
+(rf/reg-sub ::ranked
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find ?pay (pull ?e [:name]) :keys pay person
+                :in $ ?size ?from
+                :where [?e :salary ?pay]
+                :order-by [?pay :desc] :limit ?size :offset ?from]))
+
+;; A page cut from one longer window. Each page of ::ranked is a live
+;; query of its own, which is built when the page is opened. This reads
+;; one window of 400, so moving to another page builds nothing.
+(rf/reg-sub ::ranked-page
+  {:inputs [[::ranked 400 0]] :sensitive [[]]}
+  (fn [[ranked] [_ size from]]
+    (let [end (count ranked)]
+      (subvec ranked (min from end) (min (+ from size) end)))))
+
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))
@@ -98,8 +118,9 @@
               '[:find (count ?e) . :in $ ?minimum
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
 
-;; No query sorts. A live query keeps a row of sort key and ID for each
-;; person, and an ordinary subscription sorts the rows and takes a page.
+;; An order that a query cannot give is sorted here. A live query keeps
+;; a row of sort key and ID for each person, and an ordinary subscription
+;; sorts the rows with a comparator of its own and takes a page.
 (rf/reg-sub ::by-pay
   {:sensitive [[]]}
   (live/query [::team :current] '[:find ?pay ?e :where [?e :salary ?pay]]))

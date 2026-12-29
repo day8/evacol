@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 
 const output = new URL('../../out/datascript/', import.meta.url)
 const script = fileURLToPath(new URL('main.js', output))
-const sizes = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], rules: [2000, 20000], graphs: [null] }
+const sizes = { employees: [4096, 16384], people: [2000, 20000], joins: [2000, 20000], nested: [2000, 20000], writes: [128, 1024], create: [128, 1024], keyed: [128, 1024], choices: [2000, 20000], optional: [2000, 20000], forms: [2000, 20000], rules: [2000, 20000], ordered: [2000, 20000], graphs: [null] }
 const { values: { suite, check, baseline, record } } = parseArgs({ options: {
   record: { type: 'boolean' },
   suite: { type: 'string' }, check: { type: 'boolean' }, baseline: { type: 'string' }

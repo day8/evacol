@@ -114,7 +114,8 @@ on the view.
 
 ## `d/view` returns the stored result { #reading-a-view }
 
-`(d/view db name)` returns the view's result. It is a set of rows,
+`(d/view db name)` returns the view's result. It is a set of rows, or
+a vector of rows for a query [with an order](#windows), and it is
 equal to what `d/q` returns for the view's query and inputs on that
 database, or those rows in the
 [form that the query asks for](#forms). `d/view` runs nothing. The
@@ -316,7 +317,9 @@ row, one value, or maps in place of rows. The value is made from the
 rows that a fresh query finds. Rows as maps are therefore equal to
 the fresh result, a collection holds the same values in
 [an order of its own](queries.md#find-forms), and a tuple or a scalar
-shows one row of the same result. **The view still keeps rows.** A
+shows one row of the same result. A query
+[with an order](#window-forms) settles both, and its view shows what
+`d/q` returns. **The view still keeps rows.** A
 form is a way of showing rows, so the view maintains its rows as
 every view does and keeps the value it shows beside them.
 
@@ -493,7 +496,12 @@ A pulled column sets three limits on a view.
   [throws, and no database is produced](#views-can-reject-a-transaction).
   A `get-else` default that feeds the variable must be an ID for the
   same reason: with a default of 0, retracting the attribute from one
-  entity is such a transaction.
+  entity is such a transaction. The rule holds for every row of the
+  query. A view with [an order and a limit](#windows) pulls the
+  entities of its window alone, and it still reads the pulled
+  position of each row that enters the result. So the transaction
+  that is refused is the one that writes the value, wherever its row
+  stands in the order.
 * **A map can nest only as deep as a row can be hashed.** A
   recursive pattern that would nest a map some thousands of levels
   deep is refused by `d/materialise`, and a transaction that would
@@ -501,6 +509,15 @@ A pulled column sets three limits on a view.
   a [fresh query](queries.md#pull-in-find), and it holds for a view of
   any size and in any [form](#forms): a fresh query meets it only in a
   result of more than eight rows.
+* **Under an order and a limit, a map is examined when its row enters
+  the window.** How deep a map nests is known only once it is pulled,
+  and a view with [a window](#windows) pulls the rows of the window
+  and no others. Such a view is therefore built while a row with a
+  map that deep stands after its window, and it refuses the
+  transaction that would bring the row in. That transaction need not
+  touch the row or its map: retracting a row above it moves it up,
+  and the retraction is what throws. A recursion with a depth, such as
+  `{:manager 100}`, keeps every map shallow and rules this out.
 
 A view with a pulled column is updated after every other view in a
 transaction, whatever the order of registration. Its maps can show a
@@ -508,6 +525,177 @@ transaction, whatever the order of registration. Its maps can show a
 same transaction gave it.
 [How a pulled column is maintained](differential.md#pulled-columns)
 describes what the view keeps and what a transaction costs.
+
+## A view with an order keeps a window of its rows current { #windows }
+
+A query can [put its rows in an order and return a window of
+them](queries.md#order-and-limit) with `:order-by`, `:limit` and
+`:offset`. A view accepts the same sections. Its result is then a
+vector of rows in order, and **each transaction moves rows into and
+out of the window without sorting the result again.**
+
+The view below holds the two highest salaries.
+
+```clojure
+(def ranked
+  (d/materialise staff :best-paid
+    '[:find ?pay ?name
+      :where [?e :name ?name] [?e :salary ?pay]
+      :order-by [?pay :desc]
+      :limit 2]))
+
+(d/view ranked :best-paid)
+;; => [[120000 "Maya"] [105000 "Nora"]]
+```
+
+To do this the view keeps every row of the query in order, not only
+the rows of the window. Bob's row is not shown, and it is kept, since
+it is the row that moves in when one of the two leaves.
+
+```clojure
+(d/view (d/db-with ranked [[:db/retract 101 :salary]]) :best-paid)
+;; => [[105000 "Nora"] [95000 "Bob"]]
+```
+
+A row's place depends on its own values and nothing else. A row can
+therefore not move while staying the same row: an employee whose
+salary changes has a different row, which enters as the old one
+leaves. So a window changes only when a row enters or leaves it, and
+[`:view-changes`](values.md#transaction-report) reports all that
+happened to it as rows with `1` and `-1`, as for any view.
+
+```clojure
+(def bob-up (d/with ranked [{:db/id 102 :salary 110000}]))
+
+(d/view (:db-after bob-up) :best-paid)
+;; => [[120000 "Maya"] [110000 "Bob"]]
+(get-in bob-up [:view-changes :best-paid])
+;; => {[110000 "Bob"] 1 [105000 "Nora"] -1}
+```
+
+Bob's old row was outside the window, so its leaving is not reported.
+His new row entered, and it pushed Nora's out.
+
+A transaction whose changes all fall outside the window
+[leaves the result the identical vector](#result-identity), and
+reports nothing for the view.
+
+```clojure
+(def bob-down (d/db-with ranked [{:db/id 102 :salary 90000}]))
+
+(identical? (d/view ranked :best-paid) (d/view bob-down :best-paid))
+;; => true
+```
+
+With a [pulled column](#pulled-columns), the window is cut first and
+only its entities are pulled. The view keeps one map for each entity
+that the window shows, however many rows the query finds, and it
+follows the facts that those maps read. An edit to an entity outside
+the window changes nothing in the result.
+
+```clojure
+(def top-two
+  (d/materialise staff :top-cards
+    '[:find ?pay (pull ?e [:name])
+      :where [?e :salary ?pay]
+      :order-by [?pay :desc]
+      :limit 2]))
+
+(d/view top-two :top-cards)
+;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
+(get-in (d/explain top-two :top-cards) [:pulls 0 :entities]) ;; => 2
+(get-in (d/explain top-two :top-cards) [:order :rows-in-order]) ;; => 3
+
+(identical? (d/view top-two :top-cards)
+            (d/view (d/db-with top-two [{:db/id 102 :name "Robert"}]) :top-cards))
+;; => true
+```
+
+When a map in the window changes, the row that shows it is replaced at
+its place in a new vector, and the other rows are the objects they
+were.
+
+### A form of `:find` shows the window { #window-forms }
+
+A view with an order accepts every
+[form of `:find`](queries.md#ordered-forms), and the form is made from
+the window. With `:keys` the result is a vector of maps in order. The
+collection form gives a vector of values in order. The tuple and the
+scalar form give the first row and the first value. An order leaves no
+choice open, so in every form the view's value equals the value that
+`d/q` returns for the same query.
+
+```clojure
+(def listed
+  (d/materialise staff :pay-list
+    '[:find ?name ?pay :keys name pay
+      :where [?e :name ?name] [?e :salary ?pay]
+      :order-by [?pay :desc]
+      :limit 2]))
+
+(d/view listed :pay-list)
+;; => [{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}]
+
+(def bob-in (d/db-with listed [{:db/id 102 :salary 110000}]))
+
+(d/view bob-in :pay-list)
+;; => [{:name "Maya" :pay 120000} {:name "Bob" :pay 110000}]
+(identical? (first (d/view listed :pay-list)) (first (d/view bob-in :pay-list)))
+;; => true
+```
+
+Bob's row entered the window and Nora's left it. The vector is new,
+and Maya's map is the object it was, so a component that renders her
+line has nothing to do. A transaction that changes nothing in the
+window returns the identical vector of maps, as it does for rows.
+
+The tuple and the scalar form show one row, so their view keeps a
+window of one. The rows behind it are kept in order as for any window,
+and the next one moves up when the first leaves.
+
+```clojure
+(def led
+  (d/materialise staff :best-paid-person
+    '[:find [?name ?pay]
+      :where [?e :name ?name] [?e :salary ?pay]
+      :order-by [?pay :desc]]))
+
+(d/view led :best-paid-person) ;; => ["Maya" 120000]
+(d/view (d/db-with led [[:db/retract 101 :salary]]) :best-paid-person)
+;; => ["Nora" 105000]
+(:order (d/explain led :best-paid-person))
+;; => {:by [[?pay :desc]] :limit 1 :offset 0 :rows-in-order 3}
+```
+
+[`:view-changes`](values.md#transaction-report) reports the rows that
+entered and left the window as rows, whatever form the view shows.
+
+An order sets five conditions on a view.
+
+* **The limit and the offset are fixed**, as
+  [every input of a view is](#a-views-inputs-are-fixed). A view is one
+  window. A [live query](re-frame2.md#sorted-pages) takes the page as
+  an argument of the subscription.
+* **A window with no limit is rebuilt when it changes.** A view with
+  `:order-by` alone, or with a large limit, shows every row, and each
+  transaction that changes its rows builds a new vector of all of
+  them. A limit keeps that cost to the size of the window. Rows shown
+  as maps under `:keys`, or with pulled maps, have a second vector of
+  the same length made beside the first, so such a window costs two
+  to two and a half times what its rows alone cost.
+  [How a window is maintained](differential.md#windows) gives the
+  figures.
+* **The order is the query's.** An order term is a value of `:find`,
+  and strings are compared
+  [by code unit](queries.md#order-of-values). A list in an order that
+  a query cannot give is
+  [sorted where it is used](re-frame2.md#ordering).
+* **No view clause can read it.** A query that names such a view in a
+  [view clause](#composing-views) is rejected with `A view with an
+  order, a limit or an offset cannot be read by a view clause`.
+* **It cannot be a derived attribute.**
+  [`d/derive`](derive.md#derive) throws `A derived attribute cannot
+  have an order, a limit or an offset`.
 
 ## `d/drop-view` removes a view and its state { #drop-view }
 
