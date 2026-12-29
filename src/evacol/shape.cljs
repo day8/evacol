@@ -95,10 +95,10 @@
     (into [] (map #(nth % 0)) rows)))
 
 (defn blank
-  "What a form gives for no rows."
-  [{:keys [form]}]
+  "What a form gives for no rows. Rows in an order are a vector."
+  [{:keys [form]} ordered?]
   (case form
-    :relation #{}
+    :relation (if ordered? [] #{})
     :collection []
     nil))
 
@@ -111,10 +111,12 @@
     :else row))
 
 (defn fresh
-  "The value of a fresh query, from its rows."
-  [{:keys [form names] :as shape} rows]
+  "The value of a fresh query, from its rows. Rows in an order are a
+   vector: rows as maps and a collection keep the order, and the scalar
+   and the tuple form show the first row."
+  [{:keys [form names] :as shape} rows ordered?]
   (case form
-    :relation (into #{} (map #(as-map names %)) rows)
+    :relation (into (if ordered? [] #{}) (map #(as-map names %)) rows)
     :collection (firsts rows)
     (when-some [row (first rows)] (of-row shape row))))
 
@@ -156,7 +158,12 @@
    show one row, and keep showing it for as long as it is among the rows:
    which row they show is otherwise not defined, and a subscription must
    not flip between rows on a change that touched neither. A row with a
-   pulled map stays on its entity while the entity is in the result."
+   pulled map stays on its entity while the entity is in the result.
+
+   Rows in an order are a vector, and the value follows it: the maps and
+   the values of a collection stand in the order of their rows, and the
+   scalar and the tuple form show the first row. A row that stays in the
+   vector keeps its map."
   [plan delta]
   (let [rows (get-in plan [:projection :result])
         was (:shown-of plan)]
@@ -164,7 +171,13 @@
       plan
       (let [{:keys [form names] :as shape} (:shape plan)
             plan (assoc plan :shown-of rows)]
-        (case form
+        (case (if (:ordered plan) :ordered form)
+          :ordered
+          (if (= :relation form)
+            (let [faces (:shown-faces plan)
+                  maps (mapv #(or (get faces %) (as-map names %)) rows)]
+              (assoc plan :shown maps :shown-faces (zipmap rows maps)))
+            (assoc plan :shown (fresh shape rows true)))
           :relation
           (assoc plan :shown
                  (if (and (some? was) (some? delta))
@@ -192,7 +205,10 @@
     (cond
       (nil? (:shape old)) plan
       (identical? rows (:shown-of old))
-      (assoc plan :shown-of rows :shown (:shown old) :shown-row row :shown-base base)
+      (assoc plan :shown-of rows :shown (:shown old) :shown-row row :shown-base base
+             :shown-faces (:shown-faces old))
+      ;; Rows in an order say which of them is first.
+      (:ordered plan) plan
       (not (#{:scalar :tuple} (:form shape))) plan
       (nil? (:pulls plan))
       (if (and (some? row) (contains? rows row))

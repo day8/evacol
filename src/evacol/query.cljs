@@ -6,6 +6,7 @@
             [evacol.comparison :as cmp]
             [evacol.facts :as facts]
             [evacol.histogram :as histogram]
+            [evacol.ordered :as ordered]
             [evacol.project :as project]
             [evacol.pulled :as pulled]
             [evacol.rules :as rules]
@@ -28,7 +29,8 @@
     (fn [[part parts] x]
       (if (keyword? x)
         (do
-          (when (or (not (#{:find :with :in :where :keys :strs :syms} x)) (contains? parts x))
+          (when (or (not (#{:find :with :in :where :keys :strs :syms :order-by :limit :offset} x))
+                    (contains? parts x))
             (fail (if (and (#{:keys :strs :syms} part) (not (contains? parts x)))
                     (str part " takes a symbol for each :find element, as in :keys name age, and "
                          x " is not a section of a query")
@@ -86,6 +88,8 @@
               (fail "Unknown view or invalid tuple width" clause))
             (when (get-in db [:plans name :pulls])
               (fail "A view with a pulled column cannot be read by a view clause" clause))
+            (when (get-in db [:plans name :ordered])
+              (fail "A view with an order, a limit or an offset cannot be read by a view clause" clause))
             [name (subvec clause 1)])
           (do
             (when-not (and (= 3 (count clause)) (contains? (:schema db) a))
@@ -443,9 +447,51 @@
         (fail "Queries and inputs must use immutable finite values" :query))
       copy)))
 
+(defn- window-spec
+  "What :order-by, :limit and :offset ask of the rows that :find names. An
+   order term is an element of :find as it is written there, which is
+   ascending, or that element with :asc or :desc. A limit or an offset is a
+   whole number, or an :in variable that is given one. The scalar and the
+   tuple form show the first row, so they keep a window of one."
+  [find seed order-by limit offset single?]
+  (let [amount (fn [section k]
+                 (when section
+                   (let [x (first section)
+                         n (if (variable? x) (get seed x) x)]
+                     (when-not (and (= 1 (count section)) (js/Number.isSafeInteger n) (>= n 0))
+                       (fail (str k " takes a whole number, zero or more, or an :in variable that is given one")
+                             (into [k] section)))
+                     n)))
+        place (fn [element]
+                (loop [i 0]
+                  (cond
+                    (== i (count find)) nil
+                    (= element (nth find i)) i
+                    :else (recur (inc i)))))
+        by (mapv (fn [term]
+                   (let [pair? (and (vector? term) (= 2 (count term))
+                                    (contains? #{:asc :desc} (second term)))
+                         element (if pair? (first term) term)]
+                     (when (and (vector? term) (not pair?))
+                       (fail "An :order-by term is an element of :find, or [element :asc] or [element :desc]" term))
+                     (when (pulled/element? element)
+                       (fail "A pulled column has no order. Order by a variable of :find" term))
+                     (when (nil? (place element))
+                       (fail "An :order-by term must be an element of :find. Add it to :find to order by it" term))
+                     [element (if pair? (second term) :asc)]))
+                 order-by)
+        limit (amount limit :limit)]
+    (when (and (some? order-by) (empty? order-by))
+      (fail "Expected at least one term after :order-by" :order-by))
+    (when-not (or (empty? by) (apply distinct? (map first by)))
+      (fail "An :order-by names each element once" (into [:order-by] order-by)))
+    (assoc (ordered/compile (mapv (fn [[element direction]] [(place element) direction]) by)
+                            (count find) (if single? (min 1 (or limit 1)) limit) (amount offset :offset))
+           :by by)))
+
 (defn compile-query [db query inputs]
   (let [query (data-query query)
-        {:keys [find where in with strs syms] named :keys} (sections query)
+        {:keys [find where in with strs syms order-by limit offset] named :keys} (sections query)
         forms (vec (rest in))]
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
                    (= (count inputs) (count forms)))
@@ -482,6 +528,10 @@
           ;; A form other than plain rows is a way to show the rows found.
           shown (when (shape/marked? find named strs syms) (shape/compile find named strs syms query))
           find (if shown (:find shown) find)
+          ;; An order and a window apply to the rows that :find names.
+          window (when (or order-by limit offset)
+                   (window-spec find seed order-by limit offset
+                                (contains? #{:scalar :tuple} (get-in shown [:shape :form]))))
           ;; A pulled column is found as the ID of its entity.
           pulls (when (pulled/present? find) (pulled/compile db seed find))
           find (if pulls (:find pulls) find)
@@ -527,6 +577,7 @@
           (assoc :histogram source)))]
       (cond-> (if pulls (pulled/attach db plan (:pulls pulls)) plan)
         shown (assoc :shape (:shape shown))
+        window (assoc :ordered window)
         ;; The plan keeps its own copy of the rules among its inputs, where
         ;; % stands, so that a view can be built again from what it holds.
         rules? (as-> plan
@@ -537,10 +588,13 @@
 (defn blank
   "What a query gives when it finds nothing, read from its :find alone."
   [query]
-  (let [{:keys [find strs syms] named :keys} (sections (data-query query))]
-    (if (shape/marked? find named strs syms)
-      (shape/blank (:shape (shape/compile find named strs syms query)))
-      #{})))
+  (let [{:keys [find strs syms order-by limit offset] named :keys} (sections (data-query query))
+        ordered? (some? (or order-by limit offset))]
+    (cond
+      (shape/marked? find named strs syms)
+      (shape/blank (:shape (shape/compile find named strs syms query)) ordered?)
+      ordered? []
+      :else #{})))
 
 (defn unify [terms binding row]
   (loop [b binding i 0]
@@ -1130,12 +1184,17 @@
   (or (when (:each? plan) (each-element db plan))
       (scan-all db plan nil)))
 
-(defn batch [db {:keys [histogram projection void? pulls shape] :as plan}]
+(defn batch [db {:keys [histogram projection void? pulls shape ordered] :as plan}]
   (let [rows (cond
                void? #{}
                histogram (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
                :else (scan-batch db plan))]
     (cond
+      ;; The rows are put in order and cut first, so only the entities of
+      ;; the window are pulled, and a form shows the window.
+      ordered (let [rows (ordered/top ordered rows)
+                    rows (if pulls (pulled/fill-window db pulls rows) rows)]
+                (if shape (shape/fresh shape rows true) rows))
       (nil? shape) (if pulls (pulled/fill db pulls rows) rows)
       pulls (pulled/shaped db pulls shape rows)
-      :else (shape/fresh shape rows))))
+      :else (shape/fresh shape rows false))))

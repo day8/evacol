@@ -4,6 +4,7 @@
   (:require [evacol.reachability :as reach]
             [evacol.facts :as facts]
             [evacol.flow :as flow]
+            [evacol.ordered :as ordered]
             [evacol.pull :as pull]
             [evacol.query :as query]
             [evacol.storage :as storage]
@@ -98,7 +99,8 @@
   "Run a fresh Datalog query. Returns a set of rows, or what the form of
    :find asks for: a vector of values for [:find [?x ...]], one row or nil
    for [:find [?x ?y]], one value or nil for [:find ?x .]. With :keys,
-   :strs or :syms a row is a map."
+   :strs or :syms a row is a map. With :order-by, :limit or :offset the
+   rows, the maps or the values come as a vector in order."
   [query db & inputs]
   (query/batch db (plan-for db query inputs)))
 
@@ -162,6 +164,8 @@
                  (throw (ex-info "Derived attributes require [entity value] results" {:view k})))
                (when (:pulls plan)
                  (throw (ex-info "A derived attribute cannot hold a pulled map" {:view k})))
+               (when (:ordered plan)
+                 (throw (ex-info "A derived attribute cannot have an order, a limit or an offset" {:view k})))
                (-> db (facts/add-attribute k spec)
                    (update :derived conj k)
                    (facts/publish k (zipmap tuples (repeat 1)))
@@ -233,9 +237,9 @@
                            (get-in next-plan [:projection :result]))]
             (-> acc
                 (assoc-in [:db :views k] result)
-                ;; No clause reads a view with a pulled column, so its rows of
-                ;; maps are not handed on as a source that changed.
-                (cond-> (not (:pulls next-plan)) (assoc-in [:updates k] delta))
+                ;; No clause reads a view with a pulled column or an order, so
+                ;; its rows are not handed on as a source that changed.
+                (cond-> (not (or (:pulls next-plan) (:ordered next-plan))) (assoc-in [:updates k] delta))
                 (assoc-in [:view-changes k] delta)
                 (cond-> derived?
                   (assoc-in [:changes k] delta)
@@ -310,20 +314,24 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps histogram projection pulls base shape]} (get-in db [:plans k])]
+  (let [{:keys [deps source reach steps histogram projection pulls base shape ordered window]} (get-in db [:plans k])]
     (cond-> {:dependencies deps
              :rows (count (or (get-in db [:views k]) (throw (ex-info "Unknown view" {:view k}))))}
       ;; The rows are counted whatever the form: a scalar shows one of them.
       shape (assoc :form (:form shape))
       (:names shape) (assoc :names (:names shape))
+      ;; Every row is kept in order, in the window or not.
+      ordered (assoc :order (cond-> {:by (:by ordered) :offset (:offset ordered)
+                                     :rows-in-order (ordered/total (if pulls window projection))}
+                              (some? (:limit ordered)) (assoc :limit (:limit ordered))))
       pulls (assoc :pulls (mapv (fn [{:keys [variable attrs]} {:keys [maps readers]}]
                                   {:variable variable :pattern attrs :entities (count maps)
                                    :entities-read (if (seq readers) (count readers) (count maps))})
-                                pulls (:els projection)))
+                                pulls (:els (if ordered (:pulled projection) projection))))
       reach (assoc :closure source)
       ;; With a pulled column the rows of IDs are kept beside the rows of maps.
       histogram (assoc :value-counts {:attribute histogram
-                                      :groups (count (:support (if pulls base projection)))})
+                                      :groups (count (:support (if (or pulls ordered) base projection)))})
       steps (assoc :steps (mapv describe-step steps)))))
 
 (defn- trim-arrangements [db]

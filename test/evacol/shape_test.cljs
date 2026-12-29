@@ -452,7 +452,7 @@
   (is (= "Unexpected or duplicate query section"
          (message #(d/q '[:find ?p :keys p :where [?p :name _] :keys q] team))))
   (is (= "Unexpected or duplicate query section"
-         (message #(d/q '[:find ?p :limit 3 :where [?p :name _]] team))))
+         (message #(d/q '[:find ?p :top 3 :where [?p :name _]] team))))
   (is (= (str "A dot ends :find in the scalar form, so it goes before :with, "
               "as in [:find (sum ?pay) . :with ?e :where …]")
          (message #(d/q '[:find ?a :with ?b . :where [?a :name ?b]] team))))

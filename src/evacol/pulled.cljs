@@ -397,3 +397,54 @@
       ;; No row moved and no pull read a changed fact.
       [stage {} 0]
       (guarded pulls #(carry db pulls stage gone added wants)))))
+
+(defn fill-window
+  "The rows of a fresh window, in their order, with each pulled position
+   replaced by the map of its entity."
+  [db pulls rows]
+  (if (zero? (count rows))
+    rows
+    (guarded
+     pulls
+     (fn []
+       (let [positions (into-array (map :pos pulls))
+             maps (into-array
+                   (map (fn [spec]
+                          (let [ids (js/Set.)]
+                            (reduce (fn [_ row] (.add ids (root spec (nth row (:pos spec)))) nil) nil rows)
+                            (pull-all db (:attrs spec) ids)))
+                        pulls))
+             find (fn [i id] (.get (aget maps i) id))]
+         (mapv #(shown positions find %) rows))))))
+
+(defn window
+  "Carry a change of a window into its rows of maps. bases is the window
+   as rows of IDs in order, and entered the rows that entered and left it.
+   The stage holds what advance keeps for those rows, the row of maps that
+   stands for each row of IDs, and the window as a vector of rows of maps.
+   Return the next stage, the rows of maps that entered and left, and the
+   number of entities that were pulled.
+
+   A row whose maps did not change is the row that was there, and a window
+   in which no row changed is the vector that was there. With every? each
+   entity is pulled again, as for advance."
+  [before db pulls stage bases entered changes every?]
+  (guarded
+   pulls
+   (fn []
+     (let [stage (or stage {:pulled (start pulls) :faces {} :result []})
+           [pulled out read] (advance before db pulls (:pulled stage) entered changes every?)]
+       (if (zero? (count out))
+         [(if (identical? pulled (:pulled stage)) stage (assoc stage :pulled pulled)) out read]
+         (let [faces (:faces stage)
+               positions (into-array (map :pos pulls))
+               maps (into-array (map :maps (:els pulled)))
+               find (fn [i id] (get (aget maps i) id))
+               ;; A row of maps that left is in out. One that is not there stays.
+               result (mapv (fn [base]
+                              (let [old (get faces base)]
+                                (if (and (some? old) (not (contains? out old)))
+                                  old
+                                  (shown positions find base))))
+                            bases)]
+           [{:pulled pulled :faces (zipmap bases result) :result result} out read]))))))

@@ -2,6 +2,7 @@
   "A signed, left-deep join pipeline with persistent arrangements."
   (:require [evacol.binding :as binding]
             [evacol.histogram :as histogram]
+            [evacol.ordered :as ordered]
             [evacol.query :as q]
             [evacol.project :as project]
             [evacol.pulled :as pulled]
@@ -154,13 +155,42 @@
 (defn refresh
   "Pull every entity of a plan again, after a change that no transaction
    reports. Return the plan and the rows that entered and left."
-  [db {:keys [pulls projection] :as plan}]
-  (let [[stage output] (pulled/advance nil db pulls projection {} {} true)
+  [db {:keys [pulls projection ordered window] :as plan}]
+  (let [[stage output] (if ordered
+                         (pulled/window nil db pulls projection (:result window) {} {} true)
+                         (pulled/advance nil db pulls projection {} {} true))
         plan (if (identical? stage projection) plan (assoc plan :projection stage))]
     [(if (:shape plan) (shape/present plan output) plan) output]))
 
+(defn- ordered-pipeline
+  "The pipeline of a plan with an order, a limit or an offset. Its clauses
+   find rows, kept in :base as any projection is. The stage after them
+   keeps every row in order and cuts the window, which is the result that
+   the view shows. With a pulled column the window is kept in :window as
+   rows of IDs, and a last stage shows its rows as maps, so only the
+   entities of the window are pulled."
+  [before after {:keys [ordered pulls base] :as plan} changes]
+  (let [stage (when base (:projection plan))
+        inner (if base (assoc plan :projection base) plan)
+        [found moved stats] (if (:histogram plan)
+                              (histogram/advance before after inner changes)
+                              (join-pipeline before after inner changes))
+        window (cond (nil? base) ordered/start pulls (:window plan) :else stage)
+        [next-window entered] (ordered/advance ordered window moved)
+        [next-stage output pulled] (if pulls
+                                     (pulled/window before after pulls stage (:result next-window)
+                                                    entered changes false)
+                                     [next-window entered])]
+    [(if (and base (identical? found inner) (identical? next-window window) (identical? next-stage stage))
+       plan
+       (cond-> (assoc found :base (:projection found) :projection next-stage)
+         pulls (assoc :window next-window)))
+     output (cond-> (assoc stats :output-count (count output))
+              pulls (assoc :entities-pulled pulled))]))
+
 (defn advance [before after plan changes]
   (let [moved (cond
+                (:ordered plan) (ordered-pipeline before after plan changes)
                 (:pulls plan) (pulled-pipeline before after plan changes)
                 (:histogram plan) (histogram/advance before after plan changes)
                 :else (join-pipeline before after plan changes))]
