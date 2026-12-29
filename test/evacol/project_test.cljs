@@ -11,6 +11,14 @@
 (defn- row [e d x tag]
   {'?e e '?d d '?x x '?tag tag})
 
+(defn- advance
+  "Advance a projection by a map from binding to weight. The projection
+   takes the changes as an array of bindings and weights in turn."
+  [state changes]
+  (let [batch (array)]
+    (reduce-kv (fn [_ binding weight] (.push batch binding weight) nil) nil changes)
+    (subvec (p/advance state batch) 0 2)))
+
 (def ^:private a (row 1 :east 10 :red))
 (def ^:private b (row 2 :east 10 :blue))
 (def ^:private c (row 3 :east 25 :blue))
@@ -21,15 +29,15 @@
 
 (deftest support-is-distinct-from-membership
   (let [initial (plan '[?d ?x] [])
-        [one plus] (p/advance initial {a 3 b 1})
-        [two same] (p/advance one {a -3})
-        [three minus] (p/advance two {b -1})]
+        [one plus] (advance initial {a 3 b 1})
+        [two same] (advance one {a -3})
+        [three minus] (advance two {b -1})]
     (is (= {[:east 10] 1} plus))
     (is (= {} same))
     (is (identical? (:result one) (:result two)))
     (is (= {[:east 10] -1} minus))
     (is (= initial three))
-    (is (thrown? js/Error (p/advance two {b -2})))
+    (is (thrown? js/Error (advance two {b -2})))
     (is (= #{[:east 10]} (:result two)))))
 
 (deftest basis-before-grouping
@@ -40,7 +48,7 @@
                               ['[?e] [:east 3 2 45 15 10 25]]
                               ['[?e ?tag] [:east 4 2 55 13.75 10 25]]]]
       (let [initial (plan terms extra)
-            [after delta] (p/advance initial (frequencies rows))]
+            [after delta] (advance initial (frequencies rows))]
         (is (= #{expected} (p/batch initial rows)))
         (is (= #{expected} (:result after)))
         (is (= {expected 1} delta))))))
@@ -48,48 +56,48 @@
 (deftest grouping-and-branching
   (let [initial (plan '[(min ?x) ?d (max ?x) (count ?e) (sum ?x)] [])
         other (row 4 :west 4 :red)
-        [before] (p/advance initial {a 1 b 1 c 2 other 1})
-        [left delta] (p/advance before {a -1 b -1})
-        [right] (p/advance before {c -2 other -1})
-        [same changes] (p/advance before {a -1 (assoc a '?e 8) 1})]
+        [before] (advance initial {a 1 b 1 c 2 other 1})
+        [left delta] (advance before {a -1 b -1})
+        [right] (advance before {c -2 other -1})
+        [same changes] (advance before {a -1 (assoc a '?e 8) 1})]
     (is (= {[10 :east 25 3 45] -1 [25 :east 25 1 25] 1} delta))
     (is (= #{[25 :east 25 1 25] [4 :west 4 1 4]} (:result left)))
     (is (= #{[10 :east 10 2 20]} (:result right)))
     (is (= {} changes))
     (is (identical? (:result before) (:result same)))
     (is (= (p/batch initial [a b c other]) (:result before)))
-    (is (= initial (first (p/advance same {(assoc a '?e 8) -1 b -1 c -2 other -1}))))))
+    (is (= initial (first (advance same {(assoc a '?e 8) -1 b -1 c -2 other -1}))))))
 
 (deftest global-aggregates
   (let [initial (plan '[(count ?e) (count-distinct ?tag)] [])
-        [after] (p/advance initial {a 1 b 1 c 1})]
+        [after] (advance initial {a 1 b 1 c 1})]
     (is (= #{} (p/batch initial [])))
     (is (= #{[3 2]} (:result after)))
-    (is (= [initial {[3 2] -1}] (p/advance after {a -1 b -1 c -1}))))
+    (is (= [initial {[3 2] -1}] (advance after {a -1 b -1 c -1}))))
   (testing "No ordering is required for arbitrary distinct values"
     (let [rows [(assoc a '?x false) (assoc b '?x :tea) (assoc c '?x [:tea])]
           initial (plan '[(count-distinct ?x)] [])]
-      (is (= #{[3]} (:result (first (p/advance initial (frequencies rows)))))))))
+      (is (= #{[3]} (:result (first (advance initial (frequencies rows)))))))))
 
 (deftest stable-floating-reductions
   (let [initial (plan '[(sum ?x) (avg ?x)] '[?e])
         data (mapv #(row %1 :east %2 :red) (range 1 7) [1e16 1 -1e16 0.1 0.2 0.1])
         expected (p/batch initial data)
-        built (reduce #(first (p/advance %1 {%2 1})) initial (reverse data))
-        [kept] (p/advance built (zipmap (drop 3 data) (repeat -1)))]
+        built (reduce #(first (advance %1 {%2 1})) initial (reverse data))
+        [kept] (advance built (zipmap (drop 3 data) (repeat -1)))]
     (is (= expected (:result built)))
-    (is (= expected (:result (first (p/advance initial (frequencies data))))))
+    (is (= expected (:result (first (advance initial (frequencies data))))))
     (is (= #{[1 (/ 1 3)]} (:result kept)))
     (is (= #{[1 (/ 1 3)]} (p/batch initial (take 3 data))))))
 
 (defn- sums [terms xs expected]
   (let [initial (plan terms '[?e])
         data (mapv #(row %1 :east %2 :red) (range 1 (inc (count xs))) xs)
-        [state delta] (p/advance initial (frequencies data))]
+        [state delta] (advance initial (frequencies data))]
     (is (= #{expected} (p/batch initial data)))
     (is (= #{expected} (:result state)))
     (is (= {expected 1} delta))
-    (is (= initial (first (p/advance state (zipmap data (repeat -1))))))))
+    (is (= initial (first (advance state (zipmap data (repeat -1))))))))
 
 (deftest round-once
   ;; Independent expected decimal results were computed by converting each
@@ -117,16 +125,16 @@
             s (row 2 :north large :red)
             initial (plan '[(sum ?x)] '[?e])]
         (is (thrown? js/Error (p/batch initial [r s])))
-        (is (thrown? js/Error (p/advance initial {r 1 s 1})))))))
+        (is (thrown? js/Error (advance initial {r 1 s 1})))))))
 
 (deftest exact-retractions-and-compact-state
   (let [initial (plan '[(sum ?x) (avg ?x) (count ?e)] [])
         rows (mapv #(row % :east % :red) (range 1 1025))
-        [before] (p/advance initial (frequencies rows))
+        [before] (advance initial (frequencies rows))
         fractional (row 2000 :east 0.25 :red)
-        [during] (p/advance before {fractional 1})
-        [replayed] (p/advance initial (frequencies (cons fractional rows)))
-        [after] (p/advance during {fractional -1})]
+        [during] (advance before {fractional 1})
+        [replayed] (advance initial (frequencies (cons fractional rows)))
+        [after] (advance during {fractional -1})]
     (is (= during replayed))
     (is (= (hash during) (hash replayed)))
     (is (= before after))
@@ -140,7 +148,7 @@
               (row 2 :cljs.core/not-found 1 :blue)]
         tuples #{[:cljs.core/not-found :cljs.core/not-found 2]}]
     (is (= tuples (p/batch initial rows)))
-    (is (= tuples (:result (first (p/advance initial (frequencies rows))))))))
+    (is (= tuples (:result (first (advance initial (frequencies rows))))))))
 
 (deftest invalid-projections
   (doseq [terms ['[] '[?missing] '[(median ?x)] '[(sum ?other)]
@@ -151,7 +159,7 @@
     (let [initial (plan '[(sum ?x)] [])
           bad (assoc a '?x x)]
       (is (thrown? js/Error (p/batch initial [bad])))
-      (is (thrown? js/Error (p/advance initial {bad 1}))))))
+      (is (thrown? js/Error (advance initial {bad 1}))))))
 
 (defn- tuple-delta [before after]
   (merge (zipmap (set/difference before after) (repeat -1))
@@ -167,9 +175,9 @@
                     (let [inputs (into #{} (keep-indexed #(when (bit-test mask %1) %2)) rows)]
                       [inputs (p/batch initial inputs)]))]
     (doseq [[inputs before] snapshots
-            :let [[base] (p/advance initial (frequencies inputs))]
+            :let [[base] (advance initial (frequencies inputs))]
             [new-inputs after] snapshots
-            :let [[branch delta] (p/advance base (tuple-delta inputs new-inputs))]]
+            :let [[branch delta] (advance base (tuple-delta inputs new-inputs))]]
       (is (= (tuple-delta before after) delta))
       (is (= after (:result branch)))
       (when (= before after)
