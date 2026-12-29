@@ -377,6 +377,21 @@
     (is (= (:dependencies (d/explain with-views :written)) (:dependencies (d/explain with-views :called))))
     (is (= #{:name :boss :level} (:dependencies (d/explain with-views :called))))))
 
+(deftest a-rule-of-several-definitions-compiles-to-the-steps-of-an-or-join
+  (let [plain #(if (and (symbol? %) (str/includes? (name %) "@")) (symbol (first (str/split (name %) #"@"))) %)
+        shape (fn [db k] (walk/postwalk plain (:steps (d/explain db k))))
+        with-views (-> db
+                       (d/materialise :called '[:find ?p :in $ % :where [?p :dept :eng] (senior ?p)] rules)
+                       (d/materialise :written '[:find ?p :where [?p :dept :eng]
+                                                 (or-join [?p] (and [?p :level ?l] [(>= ?l 5)]) [?p :tags :lead])])
+                       ;; A call of constants is the or-join that lists nothing.
+                       (d/materialise :test-called '[:find ?p :in $ % :where [?p :dept :eng] (senior 3)] rules)
+                       (d/materialise :test-written '[:find ?p :where [?p :dept :eng]
+                                                      (or-join [] (and [3 :level ?l] [(>= ?l 5)]) [3 :tags :lead])]))]
+    (is (= (shape with-views :written) (shape with-views :called)))
+    (is (= (shape with-views :test-written) (shape with-views :test-called)))
+    (is (not= (shape with-views :written) (shape with-views :test-written)))))
+
 (deftest a-local-variable-does-not-multiply-an-aggregate
   ;; Ann has two tags and Ed three. Each is one person to count, and their
   ;; level is added once.

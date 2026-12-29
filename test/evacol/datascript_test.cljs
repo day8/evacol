@@ -1321,11 +1321,25 @@
     (let [rs '[[(free ?e) [?e :team _] (not [?e :mentor _])]]]
       (is (= [#{[1]} #{[1]}] (both '[:find ?e :in $ % :where (free ?e)] rs)))
       (is (= [:refused #{["Sales"] ["Legal"]}] (both '[:find ?team :in $ % :where (free 1) [_ :team ?team]] rs))))
-    ;; A rule that calls a rule that calls a rule.
+    ;; A rule that calls a rule that calls a rule. DataScript refuses the
+    ;; query, whatever the variables of the three are called.
     (let [rs '[[(ment ?e ?m) [?e :mentor ?m]] [(grand ?e ?g) (ment ?e ?m) (ment ?m ?g)]
-               [(great ?e ?g) (grand ?e ?m) (ment ?m ?g)]]]
+               [(great ?e ?g) (grand ?e ?m) (ment ?m ?g)]]
+          ;; The same three rules with no name used in two of them.
+          apart '[[(ment ?e ?m) [?e :mentor ?m]] [(grand ?a ?c) (ment ?a ?b) (ment ?b ?c)]
+                  [(great ?x ?z) (grand ?x ?y) (ment ?y ?z)]]
+          more [[:db/add 4 :team "Legal"] [:db/add 4 :mentor 3]]
+          db4 (d/db-with db more)
+          other4 (ref/db_with other (reference-tx more))
+          theirs4 (fn [q rules]
+                    (try (ref-query-with q other4 [(their-rules rules)])
+                         (catch :default e
+                           (if (re-find #"Insufficient bindings" (str (.-message e))) :insufficient :refused))))
+          q '[:find ?e ?g :in $ % :where (great ?e ?g)]]
       (is (= [#{[3 1]} #{[3 1]}] (both '[:find ?e ?g :in $ % :where (grand ?e ?g)] rs)))
-      (is (= [:refused #{}] (both '[:find ?e ?g :in $ % :where (great ?e ?g)] rs))))
+      (is (= [:refused #{}] (both q rs)))
+      (is (= [:insufficient #{[4 1]}] [(theirs4 q rs) (d/q q db4 rs)]))
+      (is (= [:insufficient #{[4 1]}] [(theirs4 q apart) (d/q q db4 apart)])))
     ;; A call with an argument too few. DataScript answers.
     (is (= [#{[3]} :refused] (both '[:find ?e :in $ % :where (has-tag ?e)] '[[(has-tag ?e ?t) [?e :tag ?t]]])))
     ;; Two variables in the vector of the head, and a vector that is not first.
