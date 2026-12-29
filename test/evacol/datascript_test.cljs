@@ -1164,3 +1164,149 @@
     ;; Both read the sections in any order.
     (is (= #{{"p" 90} {"p" 100}} (set (theirs '[:keys p :where [_ :pay ?p] :find ?p]))))
     (is (= #{{:p 90} {:p 100}} (d/q '[:keys p :where [_ :pay ?p] :find ?p] db)))))
+
+(def ^:private rule-set
+  '[[(teammate ?a ?b) [?a :team ?t] [?b :team ?t] [(not= ?a ?b)]]
+    [(well-paid ?e) [?e :pay ?p] [(> ?p 100)]]
+    [(well-paid ?e) [?e :tag "oncall"]]
+    [(tagged ?e) [?e :tag ?t]]
+    [(has-tag ?e ?t) [?e :tag ?t]]
+    [(mentored ?e ?m) [?e :mentor ?m]]
+    [(grand ?e ?g) (mentored ?e ?m) (mentored ?m ?g)]
+    [(paid-mentor ?e ?m) (mentored ?e ?m) (well-paid ?m)]
+    [(in-team ?e ?team) [?e :team ?team]]
+    [(peer ?a ?b) (teammate ?a ?b)]
+    [(peer ?a ?b) [?a :mentor ?b]]
+    [(above ?least ?e) [?e :pay ?p] [(> ?p ?least)]]])
+
+(def ^:private rule-queries
+  ;; Each entry is a query and its inputs, where :rules stands for the rules.
+  [['[:find ?e :in $ % :where (well-paid ?e)] :rules]
+   ['[:find ?a ?b :in $ % :where (teammate ?a ?b)] :rules]
+   ['[:find (count ?e) :in $ % :where (tagged ?e)] :rules]
+   ['[:find (sum ?p) :with ?e :in $ % :where (tagged ?e) [?e :pay ?p]] :rules]
+   ['[:find ?team (count ?e) :in $ % :where [?e :team ?team] (well-paid ?e)] :rules]
+   ['[:find ?e ?g :in $ % :where (grand ?e ?g)] :rules]
+   ['[:find ?e ?m :in $ % :where (paid-mentor ?e ?m)] :rules]
+   ['[:find ?a ?b :in $ % :where (peer ?a ?b)] :rules]
+   ['[:find ?e :in $ % :where (has-tag ?e "skill-3")] :rules]
+   ['[:find ?t :in $ % :where (has-tag 3 ?t)] :rules]
+   ['[:find ?e :in $ % :where (mentored ?e _)] :rules]
+   ['[:find ?p :in $ % :where (well-paid ?p)] :rules]
+   ['[:find ?t ?e :in $ % :where (teammate ?t ?e) (well-paid ?t) (well-paid ?e)] :rules]
+   ['[:find ?e :in $ % ?team :where (in-team ?e ?team)] :rules "Sales"]
+   ['[:find ?e :in $ ?team % :where (in-team ?e ?team) (well-paid ?e)] "Engineering" :rules]
+   ['[:find ?e ?team :in $ % [?team ...] :where (in-team ?e ?team) (well-paid ?e)] :rules ["Sales" "Legal"]]
+   ['[:find ?e ?least :in $ [[?team ?least]] % :where [?e :team ?team] (above ?least ?e)]
+    [["Sales" 100] ["Engineering" 110] ["Legal" 0]] :rules]
+   ['[:find ?e :in $ % :where [?e :team _] (or (well-paid ?e) [?e :mentor 1])] :rules]
+   ['[:find ?e :in $ % :where [?e :team _]
+      (or-join [?e] (and (mentored ?e ?m) (well-paid ?m)) [?e :tag "skill-2"])] :rules]
+   ['[:find ?e :in $ % :where [?e :team _] (not (has-tag ?e "oncall"))] :rules]
+   ['[:find ?e :in $ % :where ($ well-paid ?e)] :rules]])
+
+(defn- their-rules
+  "Rules as DataScript's JavaScript API takes them: a string of EDN, with
+   a string for each attribute."
+  [rules]
+  (pr-str (walk/postwalk (fn [x] (if (contains? schema x) (name x) x)) rules)))
+
+(deftest rules-agree
+  (let [named (map-indexed (fn [i entry] (into [(keyword (str "r" i))] entry)) rule-queries)
+        ours #(if (= :rules %) rule-set %)
+        theirs #(if (= :rules %) (their-rules rule-set) %)
+        check (fn [[db ref-db] tx]
+                (let [db (d/db-with db tx)
+                      ref-db (ref/db_with ref-db (reference-tx tx))]
+                  (doseq [[k q & inputs] named]
+                    (is (= (ref-query-with q ref-db (map theirs inputs)) (apply d/q q db (map ours inputs))
+                           (d/view db k))
+                        (pr-str q inputs)))
+                  [db ref-db]))
+        db (reduce (fn [db [k q & inputs]] (apply d/materialise db k q (map ours inputs)))
+                   (d/empty-db schema) named)
+        ref-db (ref/empty_db #js {"tag" #js {":db/cardinality" ":db.cardinality/many"}
+                                  "mentor" #js {":db/valueType" ":db.type/ref"}})
+        root (check [db ref-db]
+                    (vec (mapcat (fn [e] [[:db/add e :team (if (< e 5) "Sales" "Engineering")]
+                                          [:db/add e :pay (+ 90 (* 3 e))]
+                                          [:db/add e :tag "oncall"]
+                                          [:db/add e :mentor (inc (mod e 12))]])
+                                 (range 1 13))))]
+    (reduce (fn [parent i]
+              (let [e (inc (mod (* i 7) 12))]
+                (check (if (zero? (mod i 23)) root parent)
+                       [[:db/add e :pay (+ 80 (mod (* 11 i) 40))]
+                        [:db/add e :team (nth ["Sales" "Engineering" "Legal"] (mod i 3))]
+                        [:db/add e :mentor (inc (mod i 12))]
+                        [(if (< (mod i 5) 3) :db/retract :db/add) e :tag "oncall"]
+                        [(if (odd? i) :db/add :db/retract) (inc (mod i 12)) :tag (str "skill-" (mod i 4))]
+                        [:db/add e :tag (str "skill-" (mod i 7))]])))
+            root (range 96))))
+
+(deftest rule-boundaries
+  ;; Pin what each library does with rules at the edge. 2 is mentored by 1
+  ;; and 3 by 2.
+  (let [tx [[:db/add 1 :team "Sales"] [:db/add 1 :pay 120] [:db/add 2 :team "Legal"] [:db/add 2 :pay 90]
+            [:db/add 2 :mentor 1] [:db/add 3 :team "Legal"] [:db/add 3 :mentor 2] [:db/add 3 :tag "oncall"]
+            [:db/add 3 :pay 95]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}
+                                              "tag" #js {":db/cardinality" ":db.cardinality/many"}})
+                           (reference-tx tx))
+        theirs (fn [q rules & inputs] (try (ref-query-with q other (cons (their-rules rules) inputs))
+                                           (catch :default _ :refused)))
+        ours (fn [q rules & inputs] (try (apply d/q q db rules inputs)
+                                         (catch :default e (if (instance? ExceptionInfo e) :refused :raw))))
+        both (fn [q rules & inputs] [(apply theirs q rules inputs) (apply ours q rules inputs)])
+        paid '[[(paid ?e) [?e :pay _]]]]
+    ;; A recursive rule. DataScript evaluates it. EvaCol refuses it, and
+    ;; d/closure maintains the same pairs.
+    (let [up '[[(up ?a ?b) [?a :mentor ?b]] [(up ?a ?b) [?a :mentor ?m] (up ?m ?b)]]]
+      (is (= [#{[2 1] [3 2] [3 1]} :refused] (both '[:find ?a ?b :in $ % :where (up ?a ?b)] up)))
+      (is (= #{[2 1] [3 2] [3 1]} (d/view (d/closure db :up :mentor) :up)))
+      ;; A recursive rule that the query does not call is no obstacle.
+      (is (= [#{[1] [2] [3]} #{[1] [2] [3]}]
+             (both '[:find ?e :in $ % :where (paid ?e)] (into paid up)))))
+    ;; not takes one pattern in EvaCol, so a rule inside it is one pattern.
+    (is (= [#{[1] [2]} #{[1] [2]}]
+           (both '[:find ?e :in $ % :where [?e :team _] (not (on-call ?e))] '[[(on-call ?e) [?e :tag "oncall"]]])))
+    (is (= [#{[2]} :refused]
+           (both '[:find ?e :in $ % :where [?e :team _] (not (well-paid ?e))] rule-set)))
+    (is (= [#{[1] [3]} :refused]
+           (both '[:find ?e :in $ % :where [?e :team _] (not (paid-mentor ?e 1))] rule-set)))
+    ;; A blank argument. DataScript writes the blank into the body, where
+    ;; each place it lands matches on its own. EvaCol keeps the variable.
+    (let [sales '[[(sales-mentor ?e ?m) [?e :mentor ?m] [?m :team "Sales"]]]]
+      (is (= [#{[2 1]} #{[2 1]}] (both '[:find ?e ?m :in $ % :where (sales-mentor ?e ?m)] sales)))
+      (is (= [#{[2] [3]} #{[2]}] (both '[:find ?e :in $ % :where (sales-mentor ?e _)] sales))))
+    ;; The head that lists what must arrive bound. DataScript parses it and
+    ;; then gives the variables in the vector no value, so the rule tests
+    ;; nothing with them. EvaCol reads them as the first arguments.
+    (is (= [#{[1] [2] [3]} #{[2] [3]}]
+           (both '[:find ?e :in $ % :where (in-team "Legal" ?e)] '[[(in-team [?team] ?e) [?e :team ?team]]])))
+    (is (= [:refused #{[1]}]
+           (both '[:find ?e :in $ % :where (above 100 ?e)] '[[(above [?least] ?e) [?e :pay ?p] [(> ?p ?least)]]])))
+    ;; A call that gives only constants, to a rule of two definitions.
+    (is (= [#{["Sales"] ["Legal"]} #{["Sales"] ["Legal"]}]
+           (both '[:find ?team :in $ % :where (well-paid 3) [_ :team ?team]] rule-set)))
+    (is (= [#{} #{}] (both '[:find ?team :in $ % :where (well-paid 2) [_ :team ?team]] rule-set)))
+    ;; A clause of a rule runs where the call stands, in both, so a test
+    ;; needs its variable bound by then.
+    (let [rich '[[(rich ?p) [(> ?p 100)]]]]
+      (is (= [#{[1]} #{[1]}] (both '[:find ?e :in $ % :where [?e :pay ?p] (rich ?p)] rich)))
+      (is (= [:refused :refused] (both '[:find ?e :in $ % :where (rich ?p) [?e :pay ?p]] rich))))
+    ;; A call with an argument too many, and a head variable that the body
+    ;; never uses. DataScript answers as if the extra were not there.
+    (is (= [#{[1] [2] [3]} :refused] (both '[:find ?e :in $ % :where (paid ?e ?x)] paid)))
+    (is (= [#{[1] [2] [3]} :refused] (both '[:find ?e :in $ % :where (lost ?e ?x)] '[[(lost ?e ?x) [?e :pay _]]])))
+    ;; What both refuse.
+    (is (= [:refused :refused] (both '[:find ?e :in $ % :where (nope ?e)] paid)))
+    (is (= [:refused :refused] (both '[:find ?e :in $ % :where [?e :team _]] '[[(two ?e) [?e :pay _]] [(two ?e ?x) [?e :pay ?x]]])))
+    (is (= [:refused :refused] (both '[:find ?e :in $ % :where [?e :team _]] '[[(twice ?e ?e) [?e :pay _]]])))
+    (is (= [:refused :refused] (both '[:find ?e :in $ % :where [?e :team _]] '[[(none ?e)]])))
+    (is (= :refused (try (ref-query '[:find ?e :where (paid ?e)] other) (catch :default _ :refused))))
+    (is (= :refused (try (d/q '[:find ?e :where (paid ?e)] db) (catch :default _ :refused))))
+    ;; DataScript also reads rules from a string. EvaCol takes them as data.
+    (is (= #{[1] [2] [3]} (theirs '[:find ?e :in $ % :where (paid ?e)] paid)))
+    (is (= :refused (ours '[:find ?e :in $ % :where (paid ?e)] "[[(paid ?e) [?e :pay _]]]")))))

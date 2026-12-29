@@ -537,3 +537,49 @@
           (is (some? (read! left)))
           (is (not= 1 (first (pay left))) (pr-str query))))
       (close!))))
+
+(deftest a-live-query-with-rules-follows-edits-and-lets-go
+  (let [db (example)
+        rules '[[(peer ?a ?b) [?a :team ?t] [?b :team ?t] [(not= ?a ?b)]]
+                [(rich ?e) [?e :salary ?s] [(>= ?s 40)]]
+                [(rich ?e) [?e :other true]]]
+        query '[:find ?a ?b :in $ % ?least :where (peer ?a ?b) (rich ?a) [?b :salary ?s] [(>= ?s ?least)]]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:peers rules 10]))
+        fresh #(d/q query % rules 10)]
+    (is (= #{[2 1]} (read! db) (fresh db)))
+    (let [last-db (reduce (fn [before tx]
+                            (let [child (d/db-with before tx)]
+                              (is (= (fresh child) (read! child)) (pr-str tx))
+                              child))
+                          db
+                          [[{:db/id 1 :other true}]
+                           [{:db/id 3 :team "A"}]
+                           [[:db/retractEntity 2]]
+                           [{:db/id 4 :team "A" :salary 5} {:db/id 1 :other false}]
+                           [{:db/id 4 :salary 60} {:db/id 5 :team "B" :other true}]])]
+      (is (= #{[3 1] [3 4] [4 1] [4 3]} (read! last-db)))
+      (is (= 5 (:advances (live/status read!))))
+      (is (= 1 (:builds (live/status read!))))
+      (is (some? (team-index last-db)))
+      (close!)
+      (is (nil? (team-index last-db)))
+      (is (nil? (live/status read!)))))
+  ;; The rules are an argument of the subscription, so other rules are
+  ;; another subscription with a state of its own.
+  (let [db (example)
+        query '[:find ?e :in $ % :where (chosen ?e)]
+        handler (live/query [] query)
+        [low! close-low!] (reaction #(handler % [:chosen '[[(chosen ?e) [?e :salary ?s] [(< ?s 45)]]]]))
+        [high! close-high!] (reaction #(handler % [:chosen '[[(chosen ?e) [?e :salary ?s] [(>= ?s 45)]]]]))]
+    (is (= #{[1] [2]} (low! db)))
+    (is (= #{[3]} (high! db)))
+    (let [later (d/db-with db [{:db/id 1 :salary 70}])
+          low (low! later)]
+      (is (= #{[2]} low))
+      (is (= #{[1] [3]} (high! later)))
+      ;; An attribute that no clause of the rule reads is skipped.
+      (is (identical? low (low! (d/db-with later [{:db/id 1 :other true}]))))
+      (is (= 1 (:skips (live/status low!)))))
+    (close-low!)
+    (close-high!)))
