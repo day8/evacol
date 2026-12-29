@@ -199,6 +199,26 @@ cancel.
 ;; => {:paid {[102 "Bob" 105000] -1 [102 "Bob" 115000] 1}}
 ```
 
+A step can produce the same binding twice in four ways, and it looks
+for equal rows only when one of them applies.
+
+* **It drops a variable**, as step 3 of `:seniors` does.
+* **Its pattern has a wildcard.** `[?e :skill _]` produces one binding
+  for each skill of an entity, and they are all `?e` alone.
+* **Both of its inputs changed.** The two terms of the
+  [join rule](#join-rule) can produce one binding with opposite
+  weights.
+* **It is an [`or`](#or).** A binding that satisfies two branches
+  arrives once from each.
+
+Every other step produces a different binding for each change it
+passes on. A table never holds a fact twice, so two bindings that a
+pattern extends differ afterwards wherever the bindings or the facts
+differed before. Such a step compares nothing, and its changes go to
+the next step as they are. The last step can leave the adding to the
+[projection](#support-counts), which adds weights as it counts, when
+what it passes on is exactly the variables the projection reads.
+
 ## A change on one side of a join meets the rows on the other { #join-rule }
 
 A pattern step is a join of its left input with its right input, and
@@ -230,6 +250,18 @@ Each step applies the rule to its own inputs. A step whose two inputs
 are both unchanged is skipped. A later step can still have work,
 because its source may have changed when nothing reached it from the
 left.
+
+Before any step runs, the view asks whether the transaction can reach
+it at all. A changed fact can only produce a change through the second
+term, at a step that reads its attribute and holds a binding it joins
+with. So for each step that reads a changed attribute, the view looks
+in the [index of the step's left input](#what-a-step-retains) for a
+binding under the key of each changed fact. When no step holds one,
+nothing can leave any step. No step runs, and the view's state and
+result are the objects they were. An application with many views pays
+this one search for each view that a transaction passes by. A view
+with an [`or`](#or) or a [pulled column](#pulled-columns), and one in
+the value-count form, does not ask and runs its steps.
 
 For example, the transaction below gives Bob his second raise and
 corrects his name. The salary changes cancel at step 3 as before, so
@@ -336,6 +368,12 @@ All of this state is immutable and belongs to the database value, as
 the view's result does. A transaction builds new state for the steps
 that changed and shares the rest with the earlier database. Two
 databases made from the same parent each carry their own.
+
+The changes that pass from one step to the next are not state. They
+are working data of one transaction: a flat array that holds each
+binding followed by its weight, written by one step, read by the next
+and dropped when the transaction ends. Nothing that can be altered is
+kept in the database value or returned to a caller.
 
 ### Arrangements kept by a view { #arrangements-kept-by-a-view }
 
