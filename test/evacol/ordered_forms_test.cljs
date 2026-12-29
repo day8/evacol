@@ -374,7 +374,12 @@
               (is (vector? (read! nil)) (str k)))))
       (close!))))
 
-(deftest a-live-query-follows-a-limit-and-an-offset-that-change
+(deftest a-live-query-asked-for-another-page-answers-with-a-fresh-query
+  ;; A live query keeps the window of the arguments that it was first read
+  ;; with. Read with other arguments inside the same reaction, it answers
+  ;; with a fresh query and keeps nothing for them, so this checks values
+  ;; only. An application subscribes to each page, and each subscription is
+  ;; a reaction of its own that keeps its window, as the test above does.
   (let [pick (random-generator 8)
         db (d/db-with (d/empty-db schema) (people pick))
         query '[:find ?e ?s :in $ ?n ?o :keys id pay :where [?e :salary ?s]
@@ -393,7 +398,12 @@
       (is (= (subvec again 1 4) (read! edited)))
       (vreset! page [2 0])
       (is (= (subvec again 0 2) (read! edited)))
-      (is (= 999000 (:pay (first (read! edited))))))
+      (is (= 999000 (:pay (first (read! edited)))))
+      (testing "the window that is kept is still the first one, and was built once"
+        (is (= 1 (:builds (live/status read!))))
+        (vreset! page [5 0])
+        (is (= (subvec again 0 5) (read! edited)))
+        (is (= 1 (:builds (live/status read!))))))
     (close!)))
 
 (deftest a-restored-live-query-keeps-its-value

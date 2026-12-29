@@ -292,3 +292,199 @@
           (is (= (mapv second (:bases stage)) (mapv (comp :db/id second) (:result stage))) (str k))
           (is (= 20 (count (:result (:pulled stage)))) (str k))
           (is (= 20 (get-in (d/explain db k) [:pulls 0 :entities])) (str k)))))))
+
+(deftest a-change-that-moves-no-row-keeps-the-plan
+  ;; A transaction that writes an attribute the view reads, and changes
+  ;; none of its rows, leaves the plan as the object it was.
+  (let [schema {:name {:type :string} :salary {:type :long} :active {:type :boolean}}
+        queries {:rows '[:find ?e ?s :where [?e :active true] [?e :salary ?s] :order-by [?s :desc] :limit 2]
+                 :maps '[:find ?e ?s :keys id pay :where [?e :active true] [?e :salary ?s]
+                         :order-by [?s :desc] :limit 2]
+                 :cards '[:find ?s (pull ?e [:name]) :where [?e :active true] [?e :salary ?s]
+                          :order-by [?s :desc] :limit 2]
+                 :all '[:find ?e ?s :where [?e :active true] [?e :salary ?s] :order-by ?s]
+                 :plain '[:find ?e ?s :where [?e :active true] [?e :salary ?s]]}
+        db (reduce-kv d/materialise
+                      (d/db-with (d/empty-db schema)
+                                 [{:db/id 1 :name "a" :salary 10 :active true}
+                                  {:db/id 2 :name "b" :salary 20 :active true}
+                                  {:db/id 3 :name "c" :salary 30 :active true}
+                                  {:db/id 4 :name "d" :salary 40 :active false}])
+                      queries)
+        after (d/db-with db [[:db/add 4 :salary 45]])]
+    (doseq [k (keys queries)]
+      (is (identical? (plan-of db k) (plan-of after k)) (str k))
+      (is (identical? (d/view db k) (d/view after k)) (str k)))
+    (testing "a change after a full window keeps the window and moves the rows in order"
+      (let [below (d/db-with db [[:db/add 1 :salary 5]])]
+        (is (identical? (d/view db :rows) (d/view below :rows)))
+        (is (identical? (d/view db :maps) (d/view below :maps)))
+        (is (identical? (d/view db :cards) (d/view below :cards)))
+        (is (not (identical? (plan-of db :rows) (plan-of below :rows))))
+        (is (= [[1 5] [2 20] [3 30]] (d/view below :all)))))))
+
+;; ---------------------------------------------------------------------------
+;; A window with room, and a window that is full.
+
+(deftest a-window-with-room-takes-the-row-after-its-last
+  ;; A change after the last row of a full window cannot reach it, and is
+  ;; not looked at. A window with fewer rows than its limit has no such
+  ;; last row: the row after it belongs in the window.
+  (let [queries {:five '[:find ?e ?v :where [?e :v ?v] :order-by ?v :limit 5]
+                 :page '[:find ?e ?v :keys id v :where [?e :v ?v] :order-by ?v :limit 5 :offset 2]
+                 :cards '[:find ?v (pull ?e [:v]) :where [?e :v ?v] :order-by ?v :limit 5]
+                 :values '[:find [?v ...] :where [_ :v ?v] :order-by ?v :limit 5]}
+        none (reduce-kv d/materialise (d/empty-db {:v {:type :long}}) queries)
+        agrees (fn [db label] (doseq [[k q] queries] (is (= (d/q q db) (d/view db k)) (str k " " label))))
+        one (d/db-with none [[:db/add 1 :v 10]])
+        three (d/db-with one [[:db/add 2 :v 20] [:db/add 3 :v 30]])
+        four (d/db-with three [[:db/add 4 :v 40]])
+        five (d/db-with four [[:db/add 5 :v 50]])
+        six (d/db-with five [[:db/add 6 :v 60]])
+        room (d/db-with six [[:db/retractEntity 2]])
+        seven (d/db-with room [[:db/add 7 :v 70]])]
+    (is (= [] (d/view none :five) (d/view none :page) (d/view none :cards) (d/view none :values)))
+    (testing "an empty window takes the first row"
+      (is (= [[1 10]] (d/view one :five)))
+      (is (= [10] (d/view one :values)))
+      (is (= [] (d/view one :page))))
+    (testing "a window of three takes a fourth, after its last"
+      (is (= [[1 10] [2 20] [3 30] [4 40]] (d/view four :five)))
+      (is (= [{:id 3 :v 30} {:id 4 :v 40}] (d/view four :page)))
+      (is (= [[10 {:db/id 1 :v 10}] [20 {:db/id 2 :v 20}] [30 {:db/id 3 :v 30}] [40 {:db/id 4 :v 40}]]
+             (d/view four :cards)))
+      (is (= [10 20 30 40] (d/view four :values))))
+    (testing "a full window does not take the row after its last"
+      (is (= 5 (count (d/view five :five))))
+      (is (identical? (d/view five :five) (d/view six :five)))
+      (is (identical? (d/view five :cards) (d/view six :cards)))
+      (is (= [{:id 3 :v 30} {:id 4 :v 40} {:id 5 :v 50} {:id 6 :v 60}] (d/view six :page))))
+    (testing "a row that leaves a full window makes room for the row that waited"
+      (is (= [[1 10] [3 30] [4 40] [5 50] [6 60]] (d/view room :five)))
+      (is (= [{:id 4 :v 40} {:id 5 :v 50} {:id 6 :v 60}] (d/view room :page)))
+      (is (= [{:id 4 :v 40} {:id 5 :v 50} {:id 6 :v 60} {:id 7 :v 70}] (d/view seven :page))))
+    (doseq [[db label] [[one "one"] [three "three"] [four "four"] [five "five"] [six "six"] [room "room"]
+                        [seven "seven"]]]
+      (agrees db label))))
+
+;; ---------------------------------------------------------------------------
+;; Every row in chunks.
+
+(defn- chunks
+  "The chunks that a view keeps its rows in, as vectors."
+  [db k]
+  (let [plan (plan-of db k)
+        state (if (:pulls plan) (:window plan) (:projection plan))
+        ^ordered/Rows rows (:rows state)]
+    (mapv vec (array-seq (.-chunks rows)))))
+
+(defn- sound
+  "What is wrong with the chunks of a view, or nil: none is empty, none
+   holds more than 256 rows, every row is before the next one through all
+   the chunks, and together they hold the rows that the view counts."
+  [db k]
+  (let [plan (plan-of db k)
+        before? (fn [a b] (neg? ((:compare (:ordered plan)) a b)))
+        parts (chunks db k)
+        rows (into [] cat parts)]
+    (cond
+      (some empty? parts) "an empty chunk"
+      (some #(< 256 (count %)) parts) (str "a chunk of " (apply max (map count parts)) " rows")
+      (not (every? true? (map before? rows (rest rows)))) "rows out of order"
+      (not= (count rows) (get-in (d/explain db k) [:order :rows-in-order])) "a count that is off"
+      :else nil)))
+
+(def ^:private chunked
+  {:all '[:find ?e ?v :where [?e :v ?v] :order-by ?v]
+   :top '[:find ?e ?v :where [?e :v ?v] :order-by [?v :desc] :limit 20]
+   :page '[:find ?e ?v :keys id v :where [?e :v ?v] :order-by ?v ?e :limit 25 :offset 700]
+   :cards '[:find ?v (pull ?e [:v]) :where [?e :v ?v] :order-by [?v :desc] :limit 10 :offset 300]})
+
+(defn- by-hand
+  "The rows of :all sorted here: by value, then by entity."
+  [db]
+  (vec (sort-by (juxt second first) (d/q '[:find ?e ?v :where [?e :v ?v]] db))))
+
+(deftest a-view-keeps-its-rows-in-chunks-that-split-and-join
+  ;; A view of a few dozen rows keeps them in one chunk. Here a view grows
+  ;; a row at a time to 1,500 rows, so chunks fill and split, and declines
+  ;; a row at a time to 150, so they empty and join. Each transaction is
+  ;; small beside the rows, so it is edited into the chunks it lands in.
+  (let [pick (random-generator 99)
+        n 1500
+        check (fn [db label]
+                (doseq [[k q] chunked]
+                  (is (= (d/q q db) (d/view db k)) (str k " " label))
+                  (is (nil? (sound db k)) (str k " " label)))
+                (is (= (by-hand db) (d/view db :all)) label))
+        none (reduce-kv d/materialise (d/empty-db {:v {:type :long}}) chunked)
+        grown (reduce (fn [db e]
+                        (let [next (d/db-with db [[:db/add e :v (pick 100000)]])]
+                          (when (zero? (mod e 125)) (check next (str "grown to " e)))
+                          next))
+                      none (range 1 (inc n)))]
+    (testing "growth splits chunks: none is left above 256 rows, and none below half of that"
+      (is (= n (count (d/view grown :all))))
+      (doseq [k (keys chunked)]
+        (let [sizes (map count (chunks grown k))]
+          (is (<= 6 (count sizes) 12) (str k " " (pr-str sizes)))
+          (is (every? #(<= 128 % 256) sizes) (str k " " (pr-str sizes))))))
+    (let [churned (reduce (fn [db i]
+                            (let [next (d/db-with db [[:db/add (inc (pick n)) :v (pick 100000)]])]
+                              (when (zero? (mod i 100)) (check next (str "changed " i)))
+                              next))
+                          grown (range 1 401))
+          ;; Entities leave in an order that takes them evenly from every chunk.
+          leaving (map first (sort-by second (map (fn [e] [e (pick 1000000)]) (range 1 (inc n)))))
+          declined (reduce (fn [db [i e]]
+                             (let [next (d/db-with db [[:db/retractEntity e]])]
+                               (when (zero? (mod i 150)) (check next (str "declined by " i)))
+                               next))
+                           churned (map-indexed vector (take (- n 150) leaving)))]
+      (check churned "changed")
+      (testing "decline joins chunks: 150 rows are not left in a dozen chunks"
+        (is (= 150 (count (d/view declined :all))))
+        (check declined "declined")
+        (doseq [k (keys chunked)]
+          (let [sizes (map count (chunks declined k))]
+            (is (<= (count sizes) 3) (str k " " (pr-str sizes))))))
+      (testing "and the rows grow again from there"
+        (let [again (reduce (fn [db e] (d/db-with db [[:db/add e :v (pick 100000)]]))
+                            declined (range (inc n) (+ n 601)))]
+          (check again "grown again")
+          (is (= 750 (count (d/view again :all))))
+          (is (every? #(<= % 256) (map count (chunks again :all)))))))))
+
+(deftest an-earlier-database-keeps-its-rows-after-a-later-one-edits-a-chunk
+  ;; A database is a value, and two databases made from one are each read
+  ;; and carried on. A change copies the chunk that it edits, so the chunk
+  ;; of the database before is as it was for the next change made from it.
+  (let [pick (random-generator 7)
+        n 600
+        base (reduce-kv d/materialise
+                        (d/db-with (d/empty-db {:v {:type :long}})
+                                   (for [e (range 1 (inc n))] [:db/add e :v (pick 100000)]))
+                        chunked)
+        agrees (fn [db label]
+                 (doseq [[k q] chunked]
+                   (is (= (d/q q db) (d/view db k)) (str k " " label))
+                   (is (nil? (sound db k)) (str k " " label))))
+        shown (into {} (map (fn [k] [k (d/view base k)])) (keys chunked))
+        held (chunks base :all)]
+    (agrees base "the database itself")
+    (testing "many databases made from one, each by a change to the same few entities"
+      (doseq [i (range 60)]
+        (let [e (inc (mod i 5))
+              fork (d/db-with base (case (mod i 3)
+                                     0 [[:db/add e :v (pick 100000)]]
+                                     1 [[:db/retractEntity e]]
+                                     [[:db/add e :v (- i)] [:db/add (+ n 1 i) :v (pick 100000)]]))]
+          (agrees fork (str "fork " i))
+          ;; Each is carried on, so the chunks it shares are edited again.
+          (agrees (d/db-with fork [[:db/add (+ 10 e) :v (pick 100000)]]) (str "fork " i " carried on")))))
+    (testing "the database they were made from is as it was"
+      (is (= held (chunks base :all)))
+      (doseq [k (keys chunked)]
+        (is (identical? (shown k) (d/view base k)) (str k)))
+      (agrees base "after the forks")
+      (agrees (d/db-with base [[:db/add 1 :v 123456]]) "carried on after the forks"))))

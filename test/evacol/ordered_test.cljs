@@ -334,6 +334,67 @@
         (is (identical? (nth window 0) (nth (:result next) 0)))
         (is (identical? (nth window 2) (nth (:result next) 1)))))))
 
+(defn- counting
+  "A window that counts the rows read from it by place. The stage asks a
+   window for its size and its last row, and reads the others by place."
+  [window reads]
+  (reify
+    ICounted
+    (-count [_] (count window))
+    IStack
+    (-peek [_] (peek window))
+    (-pop [_] (pop window))
+    IIndexed
+    (-nth [_ i] (vswap! reads inc) (nth window i))
+    (-nth [_ i not-found] (vswap! reads inc) (nth window i not-found))))
+
+(deftest a-change-after-a-full-window-does-not-read-the-window
+  ;; The window is the same whether or not the stage walks it, so its
+  ;; value cannot show the saving. Counted here: the rows read from the
+  ;; window, and the comparisons made, by a change after a full window of
+  ;; 1,000 rows among 5,000.
+  (let [compared (volatile! 0)
+        reads (volatile! 0)
+        base (ordered/compile [[0 :asc]] 2 1000 0)
+        spec (update base :compare (fn [order] (fn [a b] (vswap! compared inc) (order a b))))
+        [built] (ordered/advance base ordered/start (zipmap (for [i (range 5000)] [(* 2 i) :r]) (repeat 1)))
+        window (:result built)
+        state (assoc built :result (counting window reads))
+        run (fn [delta]
+              (vreset! compared 0)
+              (vreset! reads 0)
+              (let [[next out] (ordered/advance spec state delta)]
+                {:next next :out out :reads @reads :compared @compared}))]
+    (is (= 1000 (count window)))
+    (doseq [[label delta] [["a row enters after the window" {[7001 :r] 1}]
+                           ["a row leaves after the window" {[7000 :r] -1}]
+                           ["a row after the window changes" {[4000 :r] -1 [4001 :r] 1}]
+                           ["the row next after the window leaves" {[2000 :r] -1}]
+                           ["a row enters at the very end" {[99999 :r] 1}]]]
+      (testing label
+        (let [{:keys [next out reads compared]} (run delta)]
+          (is (= {} out))
+          (is (identical? (:result state) (:result next)) "the window is the object that was there")
+          (is (zero? reads) "no row of the window is read")
+          ;; A search of the chunks, a search of one chunk and a look at
+          ;; the last row of the window, for each row that changed.
+          (is (< compared (* 30 (count delta))) (str compared " comparisons"))
+          (is (= (+ 5000 (reduce + (vals delta))) (ordered/total next))))))
+    (testing "a change inside the window reads it, so the count above is a count"
+      (let [{:keys [next out reads]} (run {[1001 :r] 1})]
+        (is (= {[1001 :r] 1 [1998 :r] -1} out))
+        (is (<= 1000 reads))
+        (is (= [1000 :r] (nth (:result next) 500)))
+        (is (= [1001 :r] (nth (:result next) 501)))))
+    (testing "a window with room is read, since the row belongs in it"
+      (let [wide (assoc spec :limit 6000)
+            roomy (assoc built :result (counting (vec (for [i (range 5000)] [(* 2 i) :r])) reads))]
+        (vreset! reads 0)
+        (let [[next out] (ordered/advance wide roomy {[99999 :r] 1})]
+          (is (= {[99999 :r] 1} out))
+          (is (<= 5000 @reads))
+          (is (= 5001 (count (:result next)))))))))
+
 (deftest an-earlier-state-keeps-its-rows
   ;; A database value stays usable after later transactions, so a state
   ;; must not change under the states made from it.
