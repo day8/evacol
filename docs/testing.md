@@ -291,7 +291,7 @@ a count of each value, and each tuple and scalar query matches one
 row at most, so both libraries have one answer to give. A further
 check pins the
 [cases where the two part](datascript.md#find-forms).
-A fifth history of 97 database states compares 21 queries that call
+A fifth history of 97 database states compares 25 queries that call
 [rules](queries.md#rules), with the same rules given to DataScript:
 rules of one definition and of several, rules that call rules,
 constants and `_` as arguments, and calls inside `or`, `or-join`

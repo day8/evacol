@@ -407,6 +407,7 @@ The results agree except in the cases below.
 | A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](queries.md#negation) |
 | `_` as an argument | The blank is written into the body, so each place where the variable stood matches on its own | The variable stays one variable, which the rest of the query cannot read |
 | The head that lists first what must arrive bound, `[(rule [?a] ?b) …]` | Parsed, and the variables in the vector are then given no value. A pattern that uses one matches any value, and a predicate that uses one fails for want of a binding. | The variables in the vector are the first arguments. Nothing checks that they arrive bound, since each clause already says what it needs. |
+| A constant as the argument of a variable that an `or-join` in the body lists | Refused, since the constant is written into the vector of the `or-join` | The constant takes the variable's place, and leaves the vector |
 | A call with more arguments than the head has variables | The extra argument is ignored | Refused |
 | A head variable that the body never uses | Accepted, and left unbound | Refused |
 | Rules given as a string of EDN | Read | Refused. Rules are data. |

@@ -248,6 +248,27 @@
           (is (= (d/view end k) (d/view back k)) (str k))
           (is (= (d/view (d/db-with end next-tx) k) (d/view (d/db-with back next-tx) k)) (str k)))))))
 
+(deftest a-call-of-constants-is-a-test
+  ;; It shares no variable with the query, so it lets every row through or
+  ;; none. 5 is flagged and a lead, 2 is neither and has level 5, 4 has
+  ;; level 1 and a flag.
+  (let [everyone (d/q '[:find ?n :where [_ :name ?n]] db)
+        ask (fn [db call] (d/q (conj '[:find ?n :in $ % :where [_ :name ?n]] call) db rules))]
+    (is (= 6 (count everyone)))
+    (doseq [[call expected] [['(marked 5) everyone] ['(marked 2) #{}] ['(elder 2) everyone] ['(elder 4) #{}]
+                             ['(senior 3) everyone] ['(senior 6) #{}] ['(flagged 4) everyone]
+                             ['(flagged 1) #{}] ['(reports 2 1) everyone] ['(reports 1 2) #{}]
+                             ['(senior-boss 6 2) everyone] ['(senior-boss 5 3) everyone]
+                             ['(senior-boss 2 6) #{}]]]
+      (is (= expected (ask db call)) (pr-str call)))
+    (testing "and a view of one follows the facts it tests"
+      (let [view (d/materialise db :v '[:find ?n :in $ % :where [_ :name ?n] (marked 5)] rules)
+            unflagged (d/db-with view [[:db/retract 5 :tags :flag]])
+            unmarked (d/db-with unflagged [[:db/retract 5 :tags :lead]])]
+        (is (= everyone (d/view view :v) (d/view unflagged :v)))
+        (is (= #{} (d/view unmarked :v)))
+        (is (= everyone (d/view (d/db-with unmarked [[:db/add 5 :tags :flag]]) :v)))))))
+
 (deftest a-rule-of-one-definition-compiles-to-the-steps-of-its-clauses
   (let [;; A variable of the rule shows under its own name, as ?l@r4.
         plain #(if (and (symbol? %) (str/includes? (name %) "@")) (symbol (first (str/split (name %) #"@"))) %)

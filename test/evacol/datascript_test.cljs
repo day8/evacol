@@ -1177,7 +1177,9 @@
     [(in-team ?e ?team) [?e :team ?team]]
     [(peer ?a ?b) (teammate ?a ?b)]
     [(peer ?a ?b) [?a :mentor ?b]]
-    [(above ?least ?e) [?e :pay ?p] [(> ?p ?least)]]])
+    [(above ?least ?e) [?e :pay ?p] [(> ?p ?least)]]
+    [(paid-well ?e) (well-paid ?e)]
+    [(marked ?e) (or-join [?e] [?e :tag "oncall"] (and [?e :pay ?p] [(> ?p 110)]))]])
 
 (def ^:private rule-queries
   ;; Each entry is a query and its inputs, where :rules stands for the rules.
@@ -1203,7 +1205,12 @@
    ['[:find ?e :in $ % :where [?e :team _]
       (or-join [?e] (and (mentored ?e ?m) (well-paid ?m)) [?e :tag "skill-2"])] :rules]
    ['[:find ?e :in $ % :where [?e :team _] (not (has-tag ?e "oncall"))] :rules]
-   ['[:find ?e :in $ % :where ($ well-paid ?e)] :rules]])
+   ['[:find ?e :in $ % :where ($ well-paid ?e)] :rules]
+   ;; A call that gives only constants is a test, and shares no variable.
+   ['[:find ?e :in $ % :where [?e :team _] (well-paid 3)] :rules]
+   ['[:find ?e :in $ % :where [?e :team _] (paid-well 5)] :rules]
+   ['[:find ?e :in $ % :where (paid-mentor ?e 2)] :rules]
+   ['[:find ?e :in $ % :where (marked ?e)] :rules]])
 
 (defn- their-rules
   "Rules as DataScript's JavaScript API takes them: a string of EDN, with
@@ -1294,6 +1301,14 @@
     (is (= [#{["Sales"] ["Legal"]} #{["Sales"] ["Legal"]}]
            (both '[:find ?team :in $ % :where (well-paid 3) [_ :team ?team]] rule-set)))
     (is (= [#{} #{}] (both '[:find ?team :in $ % :where (well-paid 2) [_ :team ?team]] rule-set)))
+    ;; A constant that reaches an or-join in the body of a rule. DataScript
+    ;; writes it into the vector of the or-join and then refuses the query.
+    ;; In EvaCol the constant takes the variable out of the vector.
+    (let [marked '[[(marked ?e) (or-join [?e] [?e :tag "oncall"] (and [?e :pay ?p] [(> ?p 110)]))]]]
+      (is (= [#{[1] [3]} #{[1] [3]}] (both '[:find ?e :in $ % :where (marked ?e)] marked)))
+      (is (= [:refused #{["Sales"] ["Legal"]}]
+             (both '[:find ?team :in $ % :where (marked 3) [_ :team ?team]] marked)))
+      (is (= [:refused #{}] (both '[:find ?team :in $ % :where (marked 2) [_ :team ?team]] marked))))
     ;; A clause of a rule runs where the call stands, in both, so a test
     ;; needs its variable bound by then.
     (let [rich '[[(rich ?p) [(> ?p 100)]]]]

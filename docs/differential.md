@@ -23,7 +23,10 @@ way, then [evaluates it once](execution.md) and keeps nothing. A view
 keeps its steps and their working state in the database value. Two
 things add to the picture later on this page: [an `or`](#or) is one
 step that holds a pipeline for each branch, and
-[a collection input](#inputs) is a step of its own.
+[a collection input](#inputs) is a step of its own. A call to a
+[rule](queries.md#rules) adds nothing. It is replaced by the clauses
+of the rule before any step is made, so the steps are those of the
+query written out.
 
 A step has up to two inputs.
 
