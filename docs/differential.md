@@ -842,13 +842,17 @@ them.
 A window with no limit is the exception, because the window is then
 every row from the offset on. Each transaction that changes the rows
 reads all of them and builds a new vector. The figures below are for
-one row changing its place, timed in Node on a release build.
+one transaction that moves one row to the top, and a read of the view
+after it. A view of the same rows with no order is beside them. They
+were timed in Node on a release build, and
+[the comparison](datascript-benchmarks.md#order-and-limit) records
+the first two sizes in a browser.
 
-| Rows in the view | Window of 20 | No limit |
-| ---: | ---: | ---: |
-| 2,000 | under 0.01 ms | 0.2 ms |
-| 20,000 | under 0.01 ms | 1.5 ms |
-| 200,000 | under 0.01 ms | 31 ms |
+| Rows in the view | No order | Window of 20 | No limit |
+| ---: | ---: | ---: | ---: |
+| 2,000 | 0.02 ms | 0.03 ms | 0.1 ms |
+| 20,000 | 0.02 ms | 0.03 ms | 1 ms |
+| 200,000 | 0.02 ms | 0.03 ms | 25 ms |
 
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
