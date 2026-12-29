@@ -10,22 +10,24 @@
             [evacol.core :as d]))
 
 (defn- company
-  "n people in 31 groups and two kinds, each with an amount, two tags and
-   a reference to the next person. Only the attributes of the schema are
-   stored."
+  "n people in 31 groups and two kinds, each with an amount, two tags, a
+   title of its own, the title of another person and a reference to the
+   next person. Only the attributes of the schema are stored."
   [n schema]
   (let [attrs (conj (vec (keys schema)) :db/id)]
     (d/db-with (d/empty-db schema)
                (mapv (fn [i] (select-keys {:db/id i :group (str "g" (mod i 31)) :amount (mod (* i 7919) 1000)
                                            :kind (if (odd? i) :odd :even) :label (if (odd? i) :odd :even)
                                            :tags [(str "t" (mod i 5)) (str "u" (mod i 3))]
+                                           :title (str "T" i) :other (str "T" (inc (mod (* 7 i) n)))
                                            :next (inc (mod i n))}
                                           attrs))
                      (range 1 (inc n))))))
 
 (def ^:private schema
   {:group {:type :string} :amount {:type :int} :kind {:type :keyword}
-   :label {:type :keyword :index? true} :tags {:type :string :many? true} :next {:type :ref}})
+   :label {:type :keyword :index? true} :tags {:type :string :many? true}
+   :title {:type :string} :other {:type :string} :next {:type :ref}})
 
 (defn- shifts
   "How many times f takes the first item off an array of more than 1,024."
@@ -49,6 +51,12 @@
    ["a negation" '[:find ?e ?g :where [?e :group ?g] (not [?e :kind :odd])]]
    ["get-else" '[:find ?e ?g ?a :where [?e :group ?g] [(get-else $ ?e :amount 0) ?a]]]
    ["a many-valued attribute" '[:find ?g (count ?t) :where [?e :group ?g] [?e :tags ?t]]]
+   ;; Two tags for each person, so this step has twice the rows of the others.
+   ["a many-valued attribute before a column" '[:find ?e ?t ?a :where [?e :tags ?t] [?e :amount ?a]]]
+   ["a column joined to another column on its value" '[:find ?e ?f :where [?e :title ?t] [?f :other ?t]]]
+   ;; The third clause is the one with many rows: half the people have the label.
+   ["a later clause that reads a reverse index"
+    '[:find ?e ?a :in $ ?t :where [?x :title ?t] [?x :label ?k] [?e :label ?k] [?e :amount ?a]] "T1"]
    ["an or of two columns" '[:find ?e ?v :where (or [?e :group ?v] [?e :kind ?v])]]
    ["an or of two values" '[:find ?e :where (or [?e :kind :odd] [?e :amount 7])]]
    ["an or after a column" '[:find ?e ?g :where [?e :group ?g] (or [?e :kind :odd] [?e :amount 7])]]

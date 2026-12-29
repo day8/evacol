@@ -303,9 +303,11 @@ ClojureScript build.
   and the storage layer, so this comparison does not test those.
 * **Growth of a fresh query.** The
   [growth tests](https://github.com/day8/evacol/blob/main/test/evacol/growth_test.cljs)
-  run thirteen queries that send the many rows of one step into a step
+  run sixteen queries that send the many rows of one step into a step
   of another kind, over columns in blocks of 512 rows and over columns
-  held in one block each. While a query runs they count how often the
+  held in one block each. The many rows come from a first clause, from
+  a cardinality-many attribute, or from a later clause that reads a
+  reverse index. While a query runs they count how often the
   first item is taken off an array of more than 1,024 items, which is
   how a step that held its rows back would hand them on, and the count
   must be zero. Two of the queries are also timed with 6,000 and with
