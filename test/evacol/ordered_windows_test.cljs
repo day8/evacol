@@ -106,6 +106,72 @@
                (d/view (d/materialise unled :o (conj q :offset 3)) :o)))))))
 
 ;; ---------------------------------------------------------------------------
+;; A map nested too deep is examined when its row enters the window.
+
+(def ^:private too-deep #"A pulled map nests too deep for a row")
+
+(def ^:private deep-forms
+  "A query in each form whose window holds the second of three ranked
+   entities and ends before the third. The collection and the scalar form
+   order their rows by entity ID."
+  {:rows '[:find ?r (pull ?e [:name {:leader ...}]) :where [?e :rank ?r] :order-by ?r :limit 2]
+   :maps '[:find ?r (pull ?e [:name {:leader ...}]) :keys rank who :where [?e :rank ?r] :order-by ?r :limit 2]
+   :collection '[:find [(pull ?e [:name {:leader ...}]) ...] :where [?e :rank _] :limit 2]
+   :tuple '[:find [?r (pull ?e [:name {:leader ...}])] :where [?e :rank ?r] :order-by ?r :offset 1]
+   :scalar '[:find (pull ?e [:name {:leader ...}]) . :where [?e :rank _] :offset 1]})
+
+(defn- levels
+  "How deep the map of a recursive pattern nests, counted without the call stack."
+  [m]
+  (loop [m m k 0] (if (map? m) (recur (:leader m) (inc k)) k)))
+
+(defn- deepest
+  "The deepest map in the value of any form."
+  [value]
+  (let [maps (fn maps [x]
+               (cond (and (map? x) (contains? x :leader)) [x]
+                     (and (map? x) (contains? x :db/id)) [x]
+                     (map? x) (mapcat maps (vals x))
+                     (vector? x) (mapcat maps x)
+                     :else nil))]
+    (reduce max 0 (map levels (maps value)))))
+
+(deftest a-map-nested-too-deep-is-refused-when-its-row-enters-the-window
+  ;; A map is examined by pulling it, and only the rows of a window are
+  ;; pulled. So a row whose map would nest too deep to hash is no trouble
+  ;; while it is after the window, and the transaction that brings it in
+  ;; is refused by name, even one that only removes a row before it.
+  (let [n 20000
+        deep (+ 100 n)
+        db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref} :rank {:type :int}})
+                      (concat [{:db/id 1 :name "s1" :rank 1} {:db/id 2 :name "s2" :rank 2}]
+                              (map (fn [i] (cond-> {:db/id i :name (str "p" i)}
+                                             (> i 101) (assoc :leader (dec i))
+                                             (== i deep) (assoc :rank 3)))
+                                   (range 101 (inc deep)))))]
+    (doseq [[form query] deep-forms]
+      (testing (str form)
+        (let [built (d/materialise db :w query)]
+          (is (= (d/q query db) (d/view built :w)) "the view builds while the deep row is after the window")
+          (is (= 1 (deepest (d/view built :w))))
+          (testing "a change to the deep entity, after the window, is accepted and pulls nothing"
+            (let [report (d/with built [[:db/add deep :name "renamed"]])]
+              (is (identical? (d/view built :w) (d/view (:db-after report) :w)))
+              (is (= 0 (get-in report [:work :w :entities-pulled] 0)))))
+          (testing "removing a row before the deep one brings it into the window"
+            (is (re-find too-deep (str (refusal #(d/with built [[:db/retractEntity 1]]))))))
+          (testing "a link that deepens a map of the window"
+            (is (re-find too-deep (str (refusal #(d/with built [[:db/add 2 :leader deep]]))))))
+          (testing "the view reads and goes on after each refusal"
+            (is (= (d/q query db) (d/view built :w)))
+            (let [after (d/db-with built [[:db/add 2 :name "second"]])]
+              (is (= (d/q query after) (d/view after :w)))
+              (is (not= (d/view built :w) (d/view after :w)))))
+          (testing "a fresh window hashes no row, so it shows the deep map"
+            (let [shown (d/q query (d/db-with db [[:db/retractEntity 1]]))]
+              (is (= n (deepest shown))))))))))
+
+;; ---------------------------------------------------------------------------
 ;; What a section says when it is given the wrong thing.
 
 (deftest a-section-given-the-wrong-thing-says-what-it-takes
