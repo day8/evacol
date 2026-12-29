@@ -551,7 +551,8 @@ That holds for the map that `d/pull` and `d/pull-many` return. A
 a row of a set, and a set hashes and compares its rows on the call
 stack. There a map nested some thousands of levels deep is refused
 with a message that names the pattern, and a depth in the pattern
-avoids it.
+avoids it. A view refuses such a map whatever the number of its rows,
+and a fresh query refuses it in a result of more than eight rows.
 
 A request for many entities should therefore be one `d/pull-many`
 call. A `d/pull` for each ID returns the same maps, and reads every
@@ -580,12 +581,24 @@ maps differ from those of `d/pull` in one respect. `d/pull` returns
 the entity is a map of its ID alone, as it is where a
 [nested pattern](#nested) meets a reference to such an entity.
 
+Written in the [collection form](queries.md#find-forms), the query
+returns the maps as a vector with no rows around them. That is the
+value that `d/pull-many` returns for the IDs of the query, from one
+call.
+
+```clojure
+(d/q '[:find [(pull ?e [:name]) ...] :where [?e :salary ?pay] [(< ?pay 100000)]] staff)
+;; => [{:db/id 102 :name "Bob"}]
+```
+
 Two cases still call for `d/pull-many`.
 
 * **An order or a window.** A query result is a set. To show the
   first twenty of a sorted list, query for the IDs and the sort key,
   sort, cut, and [pull the window](#display-order). A pull expression
-  builds a map for every row.
+  builds a map for every row. Where the window has to stay current,
+  [a query pulls the IDs of the window](re-frame2.md#paging) in place
+  of `d/pull-many`.
 * **IDs that are already known.** A pull by ID needs no query.
 
 A [materialised view](views.md#pulled-columns) accepts a pull

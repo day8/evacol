@@ -16,17 +16,25 @@
         total    (rf/subscribe [::team/headcount] opts)
         cards    (rf/subscribe [::team/cards 100000] opts)
         card     (fn [id] (first (filter #(= id (:db/id (first %))) @cards)))
+        earning  (rf/subscribe [::team/earner-count 100000] opts)
+        top      (rf/subscribe [::team/highest-paid 0 1] opts)
         eli      #{[102 "Eli"]}]
     (try
       (let [initial (snapshot)]
         (check (and (= eli @members) (= 1 @total)) "Unexpected initial team")
         (check (= #{[{:db/id 102 :name "Eli" :salary 120000}]} @cards) "Unexpected initial cards")
+        (check (= 1 @earning) "A scalar count should be a bare number")
+        (check (= [[120000 102]] @top) "Unexpected first page")
+        (let [nobody (rf/subscribe [::team/earner-count 1000000] opts)]
+          (check (nil? @nobody) "A count of nothing should be nil")
+          (rf/unsubscribe nobody))
         (pay! 100000)
         (let [qualified (snapshot)
               both @members
               eli-card (card 102)]
           (check (= #{[101 "Maya"] [102 "Eli"]} both) "Employee should join")
           (check (= 2 @total) "Wrong count")
+          (check (= 2 @earning) "The scalar count should follow an edit")
           (check (= [{:db/id 101 :name "Maya" :salary 100000}] (card 101)) "Card should join")
           (pay! 110000)
           (check (= [{:db/id 101 :name "Maya" :salary 110000}] (card 101)) "Card should follow the salary")
@@ -45,7 +53,7 @@
             (rf/dispatch-sync [::team/undo] opts)
             (check (identical? qualified (snapshot)) "Undo should restore the exact snapshot")
             (pay! 98000)
-            (check (and (= eli @members) (= 1 @total)) "Employee should leave")
+            (check (and (= eli @members) (= 1 @total) (= 1 @earning)) "Employee should leave")
             (let [branch (::team/team (state))
                   visible @members]
               (edit! [[101 150000] [102 "invalid"]])
@@ -66,8 +74,26 @@
                   (check (identical? previous @members) "Result identity changed"))))
             (check (= 99000 (:salary (d/pull initial [:salary] 101))) "Parent snapshot changed")
             (check (= 110000 (:salary (d/pull raised [:salary] 101))) "Sibling salary changed")
-            (check (= both (d/q team/seniors raised)) "Sibling view changed"))))
+            (check (= both (d/q team/seniors raised)) "Sibling view changed")
+            ;; A page of a sorted list. Both now earn 120000, and the lower ID
+            ;; comes first. The page's IDs go to a query that pulls their maps.
+            (check (= [[120000 101]] @top) "A tie should go to the lower ID")
+            (let [page (rf/subscribe [::team/cards-of (mapv second @top)] opts)]
+              (try
+                (check (= [{:db/id 101 :name "Maya" :salary 120000}] @page) "Unexpected page of maps")
+                (pay! 125000)
+                (check (= [[125000 101]] @top) "The page should follow the sort key")
+                (check (= [{:db/id 101 :name "Maya" :salary 125000}] @page) "The page's maps should follow a raise")
+                (let [shown @page]
+                  (edit! [[102 119000]])
+                  (check (= [[125000 101]] @top) "A raise off the page should leave the page alone")
+                  (check (identical? shown @page) "A raise off the page should leave its maps alone"))
+                (edit! [[102 130000]])
+                (check (= [[130000 102]] @top) "The page should turn to the new highest")
+                (finally (rf/unsubscribe page)))))))
       (finally
+        (rf/unsubscribe top)
+        (rf/unsubscribe earning)
         (rf/unsubscribe cards)
         (rf/unsubscribe total)
         (rf/unsubscribe members)))))

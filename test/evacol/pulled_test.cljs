@@ -308,6 +308,41 @@
         (is (= 101 (levels (ffirst (d/view (d/db-with short [{:db/id 101 :name "p101"} [:db/add 100 :leader 101]])
                                            :up)))))))))
 
+(deftest a-view-refuses-a-map-too-deep-whatever-its-size
+  ;; A set of eight rows or fewer compares its rows and hashes none. A view
+  ;; hashes each map as it enters, so it never holds one that a later
+  ;; transaction could not hash.
+  (let [db (d/db-with (chain 20000) [{:db/id 30001 :name "s1" :leader 30002}
+                                     {:db/id 30002 :name "s2" :leader 30003}
+                                     {:db/id 30003 :name "s3"}])
+        short [30001 30002 30003]
+        top (fn [db] (some (fn [[m]] (when (= 30001 (:db/id m)) m)) (d/view db :up)))]
+    (testing "three rows over the long chain are refused when the view is built, and one row is"
+      (is (= too-deep (message #(d/materialise db :up up [1 2 3]))))
+      (is (= too-deep (message #(d/materialise db :up up [5])))))
+    (testing "a fresh query of one row hashes nothing, and returns the map"
+      (is (= 19996 (levels (ffirst (d/q up db [5]))))))
+    (testing "three rows over a short chain"
+      (let [view (d/materialise db :up up short)]
+        (is (= 3 (levels (top view))))
+        (testing "reject the transaction that links the short chain to the long one"
+          (is (= (str "Updating view :up failed. " too-deep) (message #(d/with view [[:db/add 30003 :leader 1]]))))
+          (is (= (d/q up view short) (d/view view :up))))
+        (testing "accept what comes after, along the short chain and off it"
+          (let [renamed (d/db-with view [[:db/add 30002 :name "renamed"]])
+                cut (d/db-with renamed [[:db/retract 30001 :leader]])
+                joined (d/db-with cut [[:db/add 30001 :leader 30003] [:db/add 19000 :name "far"]])]
+            (is (= "renamed" (get-in (top renamed) [:leader :name])))
+            (is (= 1 (levels (top cut))))
+            (is (= 2 (levels (top joined))))
+            (is (= (d/q up joined short) (d/view joined :up)))))))
+    (testing "a chain that the stack can hash is kept current in a view of one row"
+      (let [view (d/materialise (chain 300) :up up [5])
+            cut (d/db-with view [[:db/retract 100 :leader]])
+            joined (d/db-with cut [[:db/add 100 :leader 101] [:db/add 250 :name "renamed"]])]
+        (is (= [296 96 296] (mapv #(levels (ffirst (d/view % :up))) [view cut joined])))
+        (is (= (d/q up joined [5]) (d/view joined :up)))))))
+
 (deftest the-work-of-a-pulled-column-follows-the-change
   ;; The number of entities pulled in a transaction is reported for each
   ;; view. A stage that pulled every map again would give the same results.

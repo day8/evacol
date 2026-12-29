@@ -173,6 +173,19 @@ ClojureScript build.
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
   that is registered or dropped later.
+* **The forms of a result.** The
+  [form tests](https://github.com/day8/evacol/blob/main/test/evacol/shape_test.cljs)
+  register 21 queries in the
+  [collection, tuple and scalar forms](queries.md#find-forms) and as
+  maps, each beside the same query in plain rows. Through 40 random
+  transactions from each of 24 seeds, the value a view shows must be
+  made of that view's rows, and so must a fresh query. A view whose
+  rows did not change must show the identical value, and a tuple or
+  a scalar view must go on showing its row while that row is in the
+  result. The histories pass through a snapshot and a restore. Other
+  tests pin the message of each form that is refused, and check that a
+  fresh collection of maps returns a chain of 20,000 references that
+  a row would refuse.
 * **Transitive closure.** The
   [closure tests](https://github.com/day8/evacol/blob/main/test/evacol/closure_test.cljs)
   compare with fresh breadth-first searches. They include a cycle that
@@ -255,6 +268,14 @@ beside aggregates, `:with`, `or` and collection inputs. DataScript's
 pattern names `:db/id` at every level and its vectors are read as
 sets. A further check pins the
 [cases where the two part](datascript.md#optional-values).
+A fourth history of 98 database states compares 17 queries in the
+[collection, tuple and scalar forms](queries.md#find-forms) and with
+`:keys`, `:strs` and `:syms`, over aggregates, pull expressions,
+`or`, collection inputs and `get-else`. A collection is compared as
+a count of each value, and each tuple and scalar query matches one
+row at most, so both libraries have one answer to give. A further
+check pins the
+[cases where the two part](datascript.md#find-forms).
 Separate
 checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
@@ -346,10 +367,16 @@ writes to `integration/.shadow-cljs`.
 The integration project has its own database of two employees. The
 [pay example](https://github.com/day8/evacol/blob/main/integration/src/example/smoke.cljs)
 moves Maya over the threshold, raises her salary again without
-changing membership, repeats a no-op, undoes an edit and branches.
+changing membership, repeats a no-op, undoes an edit and branches. A
+subscription in the scalar form follows the same edits as a bare
+count.
 Invalid pay in the second row of a batch leaves both the current
 database and the one kept for undo intact. A further 24 edits check
-the count and the membership together.
+the count and the membership together. The example ends with
+[a list in an order](re-frame2.md#ordering): a subscription sorts the
+rows of a live query and takes a page, a second live query pulls the
+maps of that page, and a raise off the page must leave those maps
+identical.
 
 The
 [lifecycle checks](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)

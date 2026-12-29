@@ -3,6 +3,7 @@
   (:require [evacol.core :as d]
             [evacol.flow :as flow]
             [evacol.query :as q]
+            [evacol.shape :as shape]
             [evacol.shared :as shared]
             [evacol.transition :as transition]))
 
@@ -27,21 +28,29 @@
       (shared/release! db (:arrangements state))
       (transition/release! db))))
 
-(defn- result [plan] (get-in plan [:projection :result]))
+(defn- rows [plan] (get-in plan [:projection :result]))
+
+(defn- result
+  "What the subscription sees: the rows, or the value that the form of
+   :find makes of them."
+  [plan]
+  (if (some? (:shape plan)) (:shown plan) (rows plan)))
 
 (defn- build [db query inputs old]
   ;; Select only indexes this plan reads. Each may already be maintained
   ;; by the database or by a different reaction on the same source value.
   (let [[prepared plan] (flow/prepare (assoc db :arrangements {}) query inputs
                                       (shared/lookup db))
-        prior (result (:plan old))
+        prior (rows (:plan old))
         ;; Equality descends a map on the call stack. Maps that a recursive
         ;; pattern nested too deep for that count as a new result.
         plan (if (and prior (if (some :recursive? (:pulls plan))
-                              (try (= prior (result plan)) (catch :default _ false))
-                              (= prior (result plan))))
+                              (try (= prior (rows plan)) (catch :default _ false))
+                              (= prior (rows plan))))
                (assoc-in plan [:projection :result] prior)
-               plan)]
+               plan)
+        ;; The value shown before stands where its rows do.
+        plan (if (and (:shape plan) (:plan old)) (shape/carry (:plan old) plan) plan)]
     {:db db :plan plan :arrangements (:arrangements prepared)
      :stats (-> (or (:stats old) {:builds 0 :advances 0 :skips 0})
                 (update :builds inc)
@@ -101,7 +110,7 @@
                                 (and (identical? handler (:handler old))
                                      (= inputs (:inputs old)))))]
         (cond
-          (nil? db) (do (when (and own? old) (release! owner nil)) #{})
+          (nil? db) (do (when (and own? old) (release! owner nil)) (q/blank query-form))
           (not own?) (do
                        (when ^boolean goog.DEBUG
                          (when (and (nil? owner) (not @warned?))

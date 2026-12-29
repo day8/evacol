@@ -199,6 +199,13 @@ one argument for each [binding](queries.md#inputs) that follows `$` in
 `[?x ...]`, a tuple for `[?x ?y]` and a collection of tuples for
 `[[?x ?y]]`.
 
+`:find` can ask for [another form](queries.md#find-forms).
+`[?x ...]` returns a vector that holds the one value of each row,
+`[?x ?y]` returns one row and `?x .` returns one value. The last two
+return `nil` when nothing matches. With
+[`:keys`, `:strs` or `:syms`](queries.md#return-maps) each row is a
+map.
+
 No result is kept between calls. Only the compiled steps of a query
 vector are remembered, as
 [How a query runs](execution.md#clause-order) describes. Throws when
@@ -230,9 +237,10 @@ Explained in [Materialised views](views.md#materialise).
 
 ### `(d/view db name)` { #view }
 
-Returns the current result of the view `name` as a set of rows. When a
-transaction leaves the result unchanged, the new database returns the
-identical object. Throws for a name that is not a view.
+Returns the current result of the view `name`: a set of rows, or the
+[form that its query asks for](views.md#forms). When a transaction
+leaves the result unchanged, the new database returns the identical
+object. Throws for a name that is not a view.
 
 Explained in [Materialised views](views.md#reading-a-view).
 
@@ -243,8 +251,9 @@ read-only attribute called `name`. The query must return two columns,
 an entity ID and a value. `spec` is a schema entry for the new
 attribute, as given to `d/empty-db`, without `:upsert?`. Throws when
 `spec` is not a map, when it sets `:upsert?`, when the query does
-not have exactly two `:find` terms, or when one of them is a pull
-expression.
+not have exactly two `:find` terms, when one of them is a pull
+expression, or when the query asks for a
+[form other than rows](queries.md#find-forms).
 
 The attribute can be pulled, queried and read with `d/view`. A
 transaction cannot edit it. A transaction that would give the attribute
@@ -281,6 +290,8 @@ view.
 | --- | --- |
 | `:dependencies` | The set of attributes and views it reads. |
 | `:rows` | The number of rows in its result. |
+| `:form` | Present when the query asks for a [form other than rows](views.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
+| `:names` | Present with `:keys`, `:strs` or `:syms`. The key of each position. |
 | `:steps` | For a view defined by a query, one map per step: where it reads from (`:source`), its access path (`:access`) and the number of join keys it retains (`:left-keys`), among others. |
 | `:value-counts` | Present when the view is kept as a count per value. Holds the `:attribute` and the number of `:groups`. |
 | `:closure` | Present for a closure. Holds the source attribute. |
@@ -365,14 +376,16 @@ database in app-db, and `query-form` is a query vector. The call throws
 when either is not a vector. The values that follow the subscription
 ID in a subscription vector become the query's inputs. The query may
 hold a [pull expression](re-frame2.md#pulled-columns), and the
-subscription's rows then hold maps.
+subscription's rows then hold maps. The subscription's value is a set
+of rows, or the [form that `:find` asks for](re-frame2.md#forms).
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
 result current from one database to the next. It runs `d/q` each time
 instead in three cases: without a wrapped adapter, in a subscription
 that has more than one input signal, and for the second and later
 queries called inside one handler. When there is no database at
-`path`, it returns `#{}`.
+`path`, it returns what the query's form gives for no rows, which is
+`#{}` for a set of rows.
 
 ### `(live/status reaction)` { #live-status }
 

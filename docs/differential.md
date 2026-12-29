@@ -820,6 +820,8 @@ throws `Unknown view`.
 | --- | --- |
 | `:dependencies` | The set of attributes and views the view reads. |
 | `:rows` | The number of rows in the result. |
+| `:form` | For a view whose query asks for a [form other than rows](views.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
+| `:names` | For a view with `:keys`, `:strs` or `:syms`, the key of each position. |
 | `:steps` | A vector with one map for each step, for a view made with `d/materialise` or `d/derive`. |
 | `:value-counts` | For a view in the value-count form, a map of its `:attribute` and its number of `:groups`. |
 | `:closure` | For a closure, the reference attribute it follows. |

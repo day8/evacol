@@ -74,15 +74,37 @@
         plan))))
 
 (defn q
-  "Run a fresh Datalog query. Returns a set of tuples."
+  "Run a fresh Datalog query. Returns a set of rows, or what the form of
+   :find asks for: a vector of values for [:find [?x ...]], one row or nil
+   for [:find [?x ?y]], one value or nil for [:find ?x .]. With :keys,
+   :strs or :syms a row is a map."
   [query db & inputs]
   (query/batch db (plan-for db query inputs)))
 
 (defn view
-  "Read a materialised relation. Its identity survives net-zero result changes."
+  "Read a materialised view: its rows, or the value that the form of its
+   :find asks for. Its identity survives net-zero result changes."
   [db k]
-  (or (get-in db [:views k])
-      (throw (ex-info "Unknown view" {:view k}))))
+  (let [views (:views db)
+        rows (get views k)
+        marked (meta views)]
+    (cond
+      (nil? rows) (throw (ex-info "Unknown view" {:view k}))
+      ;; The map of views names those in a form in its metadata, so a
+      ;; database with none of them pays one test for nil here.
+      (nil? marked) rows
+      (contains? (:shaped marked) k) (:shown (get (:plans db) k))
+      :else rows)))
+
+(defn- mark-shaped
+  "Record in the metadata of the map of views whether view k shows a form
+   other than its rows. assoc and dissoc on that map keep the metadata."
+  [db k shaped?]
+  (update db :views
+          (fn [views]
+            (let [names (:shaped (meta views) #{})
+                  names (if shaped? (conj names k) (disj names k))]
+              (with-meta views (when (seq names) {:shaped names}))))))
 
 (defn- check-name [db k]
   (when (or (not (keyword? k)) (= k :db/id)
@@ -110,6 +132,11 @@
 (defn- install [db k spec plan tuples]
   (let [db (if spec
              (do
+               (when (:shape plan)
+                 (throw (ex-info (str "A derived attribute is made of [entity value] rows. Write :find "
+                                      "?entity ?value, with no collection, tuple or scalar form and no "
+                                      ":keys, :strs or :syms")
+                                 {:view k})))
                (when-not (= 2 (:width plan))
                  (throw (ex-info "Derived attributes require [entity value] results" {:view k})))
                (when (:pulls plan)
@@ -119,7 +146,7 @@
                    (facts/publish k (zipmap tuples (repeat 1)))
                    (reread #(conj % k))))
              db)]
-    (-> db
+    (-> (if (:shape plan) (mark-shaped db k true) db)
         (assoc-in [:plans k] plan)
         (assoc-in [:views k] tuples)
         ;; A view with a pulled column reads the database after every other
@@ -262,8 +289,12 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps histogram projection pulls base]} (get-in db [:plans k])]
-    (cond-> {:dependencies deps :rows (count (view db k))}
+  (let [{:keys [deps source reach steps histogram projection pulls base shape]} (get-in db [:plans k])]
+    (cond-> {:dependencies deps
+             :rows (count (or (get-in db [:views k]) (throw (ex-info "Unknown view" {:view k}))))}
+      ;; The rows are counted whatever the form: a scalar shows one of them.
+      shape (assoc :form (:form shape))
+      (:names shape) (assoc :names (:names shape))
       pulls (assoc :pulls (mapv (fn [{:keys [variable attrs]} {:keys [maps readers]}]
                                   {:variable variable :pattern attrs :entities (count maps)
                                    :entities-read (if (seq readers) (count readers) (count maps))})
@@ -303,7 +334,7 @@
                    (facts/remove-field k (into #{} (map first) tuples))
                    (reread #(disj % k)))
                db)]
-      (-> db
+      (-> (if (some? (meta (:views db))) (mark-shaped db k false) db)
           (update :order (fn [order] (filterv #(not= k %) order)))
           (update :plans dissoc k)
           (update :views dissoc k)

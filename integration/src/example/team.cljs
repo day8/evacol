@@ -72,3 +72,34 @@
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))
+
+;; The scalar form of :find gives one number where rows would give a set
+;; that holds one row. A count of nothing is no row, so the value is nil
+;; when nobody qualifies.
+(rf/reg-sub ::earner-count
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find (count ?e) . :in $ ?minimum
+                :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
+
+;; No query sorts. A live query keeps a row of sort key and ID for each
+;; person, and an ordinary subscription sorts the rows and takes a page.
+(rf/reg-sub ::by-pay
+  {:sensitive [[]]}
+  (live/query [::team :current] '[:find ?pay ?e :where [?e :salary ?pay]]))
+
+(defn- highest-first [[pay id] [other-pay other-id]]
+  (if (= pay other-pay) (compare id other-id) (compare other-pay pay)))
+
+(rf/reg-sub ::highest-paid
+  {:inputs [[::by-pay]] :sensitive [[]]}
+  (fn [[rows] [_ offset size]]
+    (into [] (comp (drop offset) (take size)) (sort highest-first rows))))
+
+;; The maps of the entities given, and of no others. A component passes
+;; the IDs of the page it shows, so a long list pulls one page of maps.
+(rf/reg-sub ::cards-of
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find [(pull ?e [:name :salary]) ...] :in $ [?e ...]
+                :where [?e :name _]]))

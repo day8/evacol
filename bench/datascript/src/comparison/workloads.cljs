@@ -505,3 +505,121 @@
                  (assoc (measure pass "pull-view-team-edit+view" 256
                                  (fn [_] (count (d/view (d/db-with view tx) :teams))) nil)
                         :rows (count ivans)))))}))
+
+(def ^:private form-batches
+  {:scalar-count [64 8] :tuple-range [8 2] :collection-ids [16 4] :keyed-rows [4 1]
+   :collection-maps [2 1] :rows-of-maps [2 1] :order [1 1]})
+
+(defn- by-age-then-id [a b]
+  (let [d (- (nth a 0) (nth b 0))]
+    (if (zero? d) (- (nth a 1) (nth b 1)) d)))
+
+(defn- by-age-then-map [a b]
+  (let [d (- (nth a 0) (nth b 0))]
+    (if (zero? d) (- (:db/id (nth a 1)) (:db/id (nth b 1))) d)))
+
+(defn- first-page
+  "The first 20 rows in an order: what a caller does with a result."
+  [order rows]
+  (into [] (take 20) (sort order rows)))
+
+(defn- shown
+  "A view in a form other than rows against a fresh query in both
+   libraries after the same edit. same? compares what the two give."
+  [pass db ref k label q tx batch same? size]
+  (let [view (d/materialise db k q)
+        report (d/with view tx)
+        expected (ds/q q (ds/db-with ref tx))]
+    (check [label :before] true (same? (ds/q q ref) (d/view view k)))
+    (check [label :after] true (same? expected (d/view (:db-after report) k)))
+    (check [label :fresh] true (same? expected (d/q q (d/db-with db tx))))
+    (check [label :changed] true (some? (get-in report [:view-changes k])))
+    [(assoc (measure pass (str label "-edit+fresh") batch
+                     (fn [_] (size (d/q q (d/db-with db tx))))
+                     (fn [_] (size (ds/q q (ds/db-with ref tx)))))
+            :rows (size expected))
+     (assoc (measure pass (str label "-edit+view") 256
+                     (fn [_] (size (d/view (d/db-with view tx) k))) nil)
+            :rows (size expected))]))
+
+(defn forms [n pass]
+  (let [rows (mapv #(f/unsalaried n %) (range 1 (inc n)))
+        db (d/db-with (d/empty-db f/org-schema) rows)
+        ref (ds/db-with (ds/empty-db f/org-reference) rows)
+        scale (if (< n 10000) 8 1)
+        batch (fn [k] (mapv #(* scale %) (form-batches k)))
+        ivans (into (sorted-set) (map first) (d/q f/ivan-ids db))
+        other (first (remove ivans (range 2 n)))
+        same-bag? (fn [a b] (and (= (count a) (count b)) (= (set a) (set b))))
+        pair (fn [k q same? size]
+               (let [theirs (ds/q q ref)
+                     ours (d/q q db)]
+                 (check k true (same? theirs ours))
+                 (assoc (measure pass (name k) (batch k)
+                                 (fn [_] (size (d/q q db))) (fn [_] (size (ds/q q ref))))
+                        :rows (size ours))))
+        by-hand #(d/pull-many db f/card (sort (map first (d/q f/ivan-ids db))))
+        their-hand #(ds/pull-many ref f/card (sort (map first (ds/q f/ivan-ids ref))))
+        ;; Person 2 is not an Ivan, and has an age that the edit changes.
+        aged [[:db/add 2 :age 0]]
+        ordered (d/materialise db :ages f/by-age)
+        mapped (d/materialise db :cards-by-age f/cards-by-age)
+        page (first-page by-age-then-id (d/view (d/db-with ordered aged) :ages))
+        page-ids (mapv second page)
+        their-page (first-page by-age-then-id (ds/q f/by-age (ds/db-with ref aged)))]
+    (check :count (count ivans) (d/q f/ivan-count db))
+    (check :maps-in-order (by-hand) (d/q f/ivan-card-collection db))
+    (check :rows-are-the-collection (into #{} (map vector) (d/q f/ivan-card-collection db))
+           (d/q f/ivan-cards db))
+    (check :page their-page page)
+    (check :page-first [0 2] (first page))
+    (check :page-of-maps
+           (mapv second (first-page by-age-then-map (d/view (d/db-with mapped aged) :cards-by-age)))
+           (d/pull-many (d/db-with db aged) f/card page-ids))
+    (check :page-pulled (d/pull-many (d/db-with db aged) f/card (sort page-ids))
+           (d/q f/page-cards (d/db-with db aged) page-ids))
+    {:n n :pass pass
+     :operations
+     (-> [(pair :scalar-count f/ivan-count = (constantly 1))
+          (pair :tuple-range f/ivan-range = (constantly 1))
+          (pair :collection-ids f/ivan-collection same-bag? count)
+          (pair :keyed-rows f/ivan-keyed (fn [a b] (= (set a) b)) count)
+          (pair :collection-maps f/ivan-card-collection same-bag? count)
+          (pair :rows-of-maps f/ivan-cards (fn [a b] (= (set a) b)) count)
+          (do (check :by-hand (their-hand) (by-hand))
+              (assoc (measure pass "maps-by-hand" (batch :collection-maps)
+                              (fn [_] (count (by-hand))) (fn [_] (count (their-hand))))
+                     :rows (count ivans)))]
+         (into (shown pass db ref :n "count" f/ivan-count [[:db/add other :name "Ivan"]]
+                      (batch :scalar-count) = (constantly 1)))
+         (into (shown pass db ref :ids "ids" f/ivan-collection [[:db/add other :name "Ivan"]]
+                      (batch :collection-ids) same-bag? count))
+         ;; Person 1 is an Ivan aged 35.
+         (into (shown pass db ref :maps "maps" f/ivan-card-collection [[:db/add 1 :age 36]]
+                      (batch :collection-maps) same-bag? count))
+         (conj (assoc (measure pass "order-edit+fresh" (batch :order)
+                               (fn [_] (count (first-page by-age-then-id (d/q f/by-age (d/db-with db aged)))))
+                               (fn [_] (count (first-page by-age-then-id (ds/q f/by-age (ds/db-with ref aged))))))
+                      :rows n)
+               (assoc (measure pass "order-build" 1 (fn [_] (d/materialise db :ages f/by-age)) nil)
+                      :rows n)
+               (assoc (measure pass "order-edit+view" (first (batch :order))
+                               (fn [_] (count (first-page by-age-then-id
+                                                          (d/view (d/db-with ordered aged) :ages))))
+                               nil)
+                      :rows n)
+               (assoc (measure pass "order-edit+view+maps" (first (batch :order))
+                               (fn [_]
+                                 (let [next-db (d/db-with ordered aged)
+                                       ids (mapv second (first-page by-age-then-id (d/view next-db :ages)))]
+                                   (count (d/q f/page-cards next-db ids))))
+                               nil)
+                      :rows n)
+               (assoc (measure pass "order-maps-build" 1
+                               (fn [_] (d/materialise db :cards-by-age f/cards-by-age)) nil)
+                      :rows n)
+               (assoc (measure pass "order-maps-edit+view" (first (batch :order))
+                               (fn [_] (count (first-page by-age-then-map
+                                                          (d/view (d/db-with mapped aged) :cards-by-age))))
+                               nil)
+                      :rows n)))}))

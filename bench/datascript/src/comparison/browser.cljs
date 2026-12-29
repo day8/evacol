@@ -87,4 +87,5 @@
                      "keyed" (workloads/keyed n pass)
                      "choices" (workloads/choices n pass)
                      "optional" (workloads/optional n pass)
+                     "forms" (workloads/forms n pass)
                      "graphs" (workloads/graphs pass))))))

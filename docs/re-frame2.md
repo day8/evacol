@@ -65,7 +65,8 @@ Four rules apply.
 is a vector that locates the database value inside app-db, as `get-in`
 would. `query` is a query vector in the
 [grammar that `d/q` accepts](queries.md#query-shape). The
-subscription's value is the query's result, a set of rows.
+subscription's value is the query's result: a set of rows, or the
+[form that `:find` asks for](#forms).
 
 A **subscription vector** is a subscription's ID followed by any
 arguments, such as `[::earners 100000]`. The arguments become the
@@ -97,6 +98,44 @@ subscription vector `[::earners 100000]` binds `?minimum` to `100000`.
 separate live query with its own result. The option
 `{:sensitive [[]]}` concerns traces and is covered
 [below](#database-values-in-app-db).
+
+### A live query gives the form that `:find` asks for { #forms }
+
+The query can be written in any
+[form of `:find`](queries.md#find-forms). The subscription's value
+then has the form that `d/q` returns for it: a vector of values for
+the collection form, one row for the tuple form, one value for the
+scalar form, and maps where the query has `:keys`, `:strs` or
+`:syms`. It is made from the rows that a fresh query finds. Where a
+form leaves a choice open, which is the order of a collection and the
+row to show among several, the subscription's choice can differ from
+a fresh query's. A component that wants a number subscribes to a
+number and has no row to take apart.
+
+```cljs
+(rf/reg-sub ::earner-count
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find (count ?e) . :in $ ?minimum
+                :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
+
+@(rf/subscribe [::earner-count 100000])  ;; => 1
+@(rf/subscribe [::earner-count 1000000]) ;; => nil
+```
+
+A count of nothing [has no row](queries.md#find-forms), so the second
+subscription is `nil`, and a component that shows it writes
+`(or n 0)`.
+
+The value keeps its identity as [a view's does](views.md#forms). Rows
+that did not change give the same object, so nothing downstream runs.
+A collection is a new vector when a row changes, and each value in it
+that stayed is the same object. A tuple or a scalar goes on showing
+its row while that row is in the result. A row of plain values that
+changes is another row, so when a value in the row shown changes, any
+row that qualifies may be shown next. A row with a
+[pulled map](#pulled-columns) keeps showing the same entity while it
+qualifies.
 
 ### A live query can return maps { #pulled-columns }
 
@@ -140,7 +179,9 @@ Three further rules govern the handler.
 * **An empty path means app-db is the database.**
   `(live/query [] query)` reads app-db itself.
 * **A missing database gives an empty result.** When nothing is at the
-  path, the handler returns `#{}` and releases any view it held.
+  path, the handler returns `#{}` and releases any view it held. In
+  another form it returns that form's value for no rows: `[]` for a
+  collection, and `nil` for a tuple or a scalar.
 * **Only the first call in a composite handler is incremental.** A
   handler can call the function that `live/query` returns as one part
   of a larger computation, and it can call several. The reaction has
@@ -353,6 +394,99 @@ one attribute by value, with different arguments. Each reports
 subscription reads the new database. Each now reports `:readers 1`,
 because the two are on different databases. When the second
 subscription reads, both report 2 again.
+
+## A list in an order is sorted in a subscription { #ordering }
+
+A query has [no section that sorts](queries.md#limits), and a result
+has no order. A screen that shows a list in an order sorts the result
+where it is used. In re-frame2 that place is a subscription. A live
+query keeps the rows current, and an ordinary subscription that takes
+the live query as its input sorts the rows and takes the part to
+show.
+
+The rows carry the sort key. In the integration project, `::by-pay`
+is a row of salary and ID for each person. `::highest-paid` sorts
+those rows and takes a page of them.
+
+```cljs
+(rf/reg-sub ::by-pay
+  {:sensitive [[]]}
+  (live/query [::team :current] '[:find ?pay ?e :where [?e :salary ?pay]]))
+
+(defn- highest-first [[pay id] [other-pay other-id]]
+  (if (= pay other-pay) (compare id other-id) (compare other-pay pay)))
+
+(rf/reg-sub ::highest-paid
+  {:inputs [[::by-pay]] :sensitive [[]]}
+  (fn [[rows] [_ offset size]]
+    (into [] (comp (drop offset) (take size)) (sort highest-first rows))))
+
+@(rf/subscribe [::highest-paid 0 20])
+;; => [[120000 102] [99000 101]]
+```
+
+Three things follow from doing the work there.
+
+* **The order is the program's.** The comparator is ordinary code. It
+  can sort by several keys, by a computed value or by the rules of a
+  language. It should settle every tie, as this one does by ID,
+  because rows have no order of their own to fall back on.
+* **The sort runs when the rows change, and not otherwise.** A
+  transaction that changes no salary leaves `::by-pay` the
+  [identical set](views.md#result-identity), so `::highest-paid` is
+  not computed again.
+* **The sort takes every row.** Each change to a row sorts all of
+  them again, so the cost grows with the length of the list and not
+  with the size of the page.
+  [The comparison](datascript-benchmarks.md#sorting-in-the-caller)
+  times it at 2,000 and at 20,000 rows.
+
+### A page of maps comes from a second query { #paging }
+
+A list usually shows more than its sort key. For a short list, the
+rows of `::by-pay` can carry what is shown, such as the name beside
+the salary. A [pull expression](#pulled-columns) in those rows would
+build a map for every person and keep each one current, for a screen
+that shows twenty.
+
+The pattern for a long list is two queries. The first is the one
+above: a sort key and an ID for every person, sorted and cut by a
+subscription. The second pulls the maps of the IDs it is given, and
+the component gives it the IDs of the page.
+
+```cljs
+(rf/reg-sub ::cards-of
+  {:sensitive [[]]}
+  (live/query [::team :current]
+              '[:find [(pull ?e [:name :salary]) ...] :in $ [?e ...]
+                :where [?e :name _]]))
+
+(let [ids   (mapv second @(rf/subscribe [::highest-paid 0 20]))
+      cards @(rf/subscribe [::cards-of ids])
+      by-id (into {} (map (juxt :db/id identity)) cards)]
+  (mapv by-id ids))
+;; => [{:db/id 102 :name "Eli" :salary 120000} {:db/id 101 :name "Maya" :salary 99000}]
+```
+
+The IDs are a [collection input](queries.md#collection-inputs), and
+the [collection form](queries.md#find-forms) returns the maps as a
+vector. That vector has no order, so the last lines put the maps in
+the order of the page. The pattern `[?e :name _]` gives the query its
+`:where`, and passes each ID that still has a name.
+
+Only the maps of the page are pulled, and they are kept current. A
+change to a fact that one of them shows replaces that map. A change to
+anyone off the page leaves the vector identical. When the page turns,
+the component subscribes with other IDs. That is another subscription
+vector and so [another live query](#lifetime), and the query of the
+old page is released with its last subscriber.
+
+**The second query removes the cost of the maps and leaves the cost
+of the sort.** The list of sort keys still has a row for every
+person, and it is sorted again whenever one of those rows changes.
+EvaCol keeps no result in an order, so a list that is too long to
+sort on each change needs an ordered structure that the application
+maintains for itself.
 
 ## What the application is responsible for { #in-an-application }
 

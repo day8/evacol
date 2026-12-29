@@ -291,7 +291,9 @@ For example, the view below counts the employees who earn at least
 The [transaction report](values.md#transaction-report) shows the row
 `[1]` leaving the view and nothing taking its place. `tracked` is the
 earlier database, and its view still holds `#{[1]}`. A caller that
-wants a number reads the empty set as zero.
+wants a number reads the empty set as zero. In the
+[scalar form](queries.md#find-forms), `(count ?e) .` gives the number
+alone, and `nil` in place of the empty set.
 
 ## What a materialised aggregate retains { #maintained-aggregates }
 
