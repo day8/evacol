@@ -102,12 +102,15 @@ separate live query with its own result. The option
 ### A live query gives the form that `:find` asks for { #forms }
 
 The query can be written in any
-[form of `:find`](queries.md#find-forms). The subscription's value is
-then what `d/q` returns for it: a vector of values for the collection
-form, one row for the tuple form, one value for the scalar form, and
-maps where the query has `:keys`, `:strs` or `:syms`. A component
-that wants a number subscribes to a number and has no row to take
-apart.
+[form of `:find`](queries.md#find-forms). The subscription's value
+then has the form that `d/q` returns for it: a vector of values for
+the collection form, one row for the tuple form, one value for the
+scalar form, and maps where the query has `:keys`, `:strs` or
+`:syms`. It is made from the rows that a fresh query finds. Where a
+form leaves a choice open, which is the order of a collection and the
+row to show among several, the subscription's choice can differ from
+a fresh query's. A component that wants a number subscribes to a
+number and has no row to take apart.
 
 ```cljs
 (rf/reg-sub ::earner-count
@@ -128,7 +131,11 @@ The value keeps its identity as [a view's does](views.md#forms). Rows
 that did not change give the same object, so nothing downstream runs.
 A collection is a new vector when a row changes, and each value in it
 that stayed is the same object. A tuple or a scalar goes on showing
-its row while that row is in the result.
+its row while that row is in the result. A row of plain values that
+changes is another row, so when a value in the row shown changes, any
+row that qualifies may be shown next. A row with a
+[pulled map](#pulled-columns) keeps showing the same entity while it
+qualifies.
 
 ### A live query can return maps { #pulled-columns }
 

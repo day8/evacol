@@ -107,9 +107,11 @@ on the view.
 
 ## `d/view` returns the stored result { #reading-a-view }
 
-`(d/view db name)` returns the view's result. It is a set of rows, or
-the [form that the query asks for](#forms), equal to what `d/q`
-returns for the view's query and inputs on that database. `d/view` runs nothing. The result is stored in the database
+`(d/view db name)` returns the view's result. It is a set of rows,
+equal to what `d/q` returns for the view's query and inputs on that
+database, or those rows in the
+[form that the query asks for](#forms). `d/view` runs nothing. The
+result is stored in the database
 value and is fetched by name. A name the database doesn't have throws
 `Unknown view`.
 
@@ -301,11 +303,15 @@ and update.
 
 A view's query can be written in any
 [form of `:find`](queries.md#find-forms), with or without
-[`:keys`](queries.md#return-maps). `d/view` then returns what `d/q`
-returns for that query: a vector of values, one row, one value, or
-maps in place of rows. **The view still keeps rows.** A form is a way
-of showing rows, so the view maintains its rows as every view does
-and keeps the value it shows beside them.
+[`:keys`](queries.md#return-maps). `d/view` then returns a value in
+the form that `d/q` returns for that query: a vector of values, one
+row, one value, or maps in place of rows. The value is made from the
+rows that a fresh query finds. Rows as maps are therefore equal to
+the fresh result, a collection holds the same values in
+[an order of its own](queries.md#find-forms), and a tuple or a scalar
+shows one row of the same result. **The view still keeps rows.** A
+form is a way of showing rows, so the view maintains its rows as
+every view does and keeps the value it shows beside them.
 
 For example, `:payroll` is the total of the engineers' salaries as
 one number, and `:names` is their names as a vector.
@@ -353,18 +359,23 @@ When rows change, each form keeps what it can.
 
 * **Rows as maps.** The set is new, and the map of every row that
   stayed is the same object. One map is built for each row that
-  entered.
-* **A collection.** The vector is built again from the rows, so the
-  cost of a change grows with the length of the vector, where a set
-  of rows is updated at a cost that does not. Each value that stayed
-  is the same object, which matters where the values are
+  entered, and the view keeps its rows and its maps.
+* **A collection.** The vector is made again from the rows whenever
+  a row enters or leaves, so the cost of such a change grows in
+  proportion to the length of the vector, where a set of rows is
+  updated at a cost that does not. Each value that stayed is the same
+  object, which matters where the values are
   [pulled maps](#pulled-columns).
 * **One row or one value.** When the query matches several rows, the
   tuple and the scalar form show one of them. The view goes on
   showing that row for as long as it is in the result, and turns to
-  another only when it leaves. A fresh query has no earlier answer to
-  keep to, so `d/q` and `d/view` can show different rows of such a
-  result.
+  another only when it leaves. A row of plain values that changes is
+  another row: when a value in the row shown changes, that row has
+  left, and the view may show any row that qualifies. A row with a
+  [pulled map](#pulled-columns) keeps showing the same entity while
+  it qualifies, with the map as it is now. A fresh query has no
+  earlier answer to keep to, so `d/q` and `d/view` can show different
+  rows of such a result.
 
 ```clojure
 (def nora (d/db-with hired [{:db/id 103 :name "Nora B"}]))
@@ -380,12 +391,14 @@ vector.
 In [the comparison](datascript-benchmarks.md#forms), a view that shows
 2,500 IDs as a vector takes about 0.11 ms to follow a transaction
 that adds one and build the vector again. A view of one count takes
-about 0.03 ms for the same transaction.
+about 0.03 ms for the same transaction. The difference is the time to
+make the vector again, and it grows with the length of the vector.
 
 A [derived attribute](derive.md#derive) stores rows of an entity and
 a value, and `d/derive` rejects a query in any other form. A
 [snapshot](values.md#save-and-restore) saves the query of a view, so
-a restored view shows the same form.
+a restored view shows the same form, though a tuple or a scalar with
+several rows to choose from can show another of them.
 
 ## A pulled column follows every fact its pull read { #pulled-columns }
 

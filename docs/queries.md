@@ -892,7 +892,9 @@ written as they appear here.
 made from the rows, and the rows are a set. Two employees in one
 department give that department once. The vector can be counted and
 walked, and a caller who needs an order sorts it, as the first example
-does.
+does. The order is not defined, and it can differ between a fresh
+query and a [view](views.md#forms) of the same query on the same
+database, so two collections are compared as sets or after sorting.
 
 ```clojure
 (sort (d/q '[:find [?dept ...] :where [?e :dept ?dept]] db))
@@ -926,8 +928,10 @@ message that shows the form.
 ```
 
 A [materialised view](views.md#forms) and a
-[live query](re-frame2.md#forms) accept every form and show the same
-value that `d/q` returns. A [derived attribute](derive.md#derive) is
+[live query](re-frame2.md#forms) accept every form, and make the
+value from the rows that `d/q` finds: the same values in a
+collection, and one row of the same result in a tuple or a scalar. A
+[derived attribute](derive.md#derive) is
 made of rows of an entity and a value, so its query is in the
 relation form.
 
