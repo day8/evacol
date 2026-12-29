@@ -58,14 +58,7 @@
     (is (not (zero? (ordered/compare-values :a 'a))))
     (is (not (zero? (ordered/compare-values [1] #{1}))))
     (is (not (zero? (ordered/compare-values {:a 1} [[:a 1]]))))
-    (is (not (zero? (ordered/compare-values {:a [1 #{2}]} {:a [1 #{3}]})))))
-  (testing "a value of no type that a database holds still has a place"
-    (let [a (js/Date. 5)
-          b (js/Date. 9)]
-      (is (zero? (ordered/compare-values a (js/Date. 5))))
-      (is (not (zero? (ordered/compare-values a b))))
-      (is (= (- (sign (ordered/compare-values a b))) (sign (ordered/compare-values b a))))
-      (is (pos? (ordered/compare-values a {:a 1}))))))
+    (is (not (zero? (ordered/compare-values {:a [1 #{2}]} {:a [1 #{3}]}))))))
 
 (deftest the-order-of-values-is-transitive
   (let [pick (random-generator 1729)
@@ -86,32 +79,30 @@
       (is (= (= a b) (zero? (ordered/compare-values a b))) (pr-str a b)))))
 
 ;; ---------------------------------------------------------------------------
-;; What a specification accepts.
+;; What a specification holds. The query that asks for an order checks the
+;; terms, the limit and the offset, and says what is wrong with them: the
+;; tests of views give it each wrong form. The stage takes what it is given.
 
-(deftest a-specification-says-what-it-accepts
-  (let [refused (fn [f]
-                  (try (f) nil
-                       (catch :default e
-                         (when (instance? ExceptionInfo e) (ex-message e)))))]
-    (is (map? (ordered/compile [[1 :desc] [0 :asc]] 3 20 40)))
-    (is (map? (ordered/compile [] 2 nil nil)))
+(deftest a-specification-holds-the-order-and-the-window
+  (let [spec (ordered/compile [[1 :desc] [0 :asc]] 3 20 40)]
+    (is (= [[1 :desc] [0 :asc]] (:terms spec)))
+    (is (= 20 (:limit spec)))
+    (is (= 40 (:offset spec)))
+    (is (= 1 (:lead spec)))
+    (is (true? (:falling? spec)))
+    (is (neg? ((:compare spec) [1 9 :x] [1 8 :x])) "the first term falls")
+    (is (neg? ((:compare spec) [1 9 :x] [2 9 :x])) "the second rises")
+    (is (neg? ((:compare spec) [1 9 :a] [1 9 :b])) "the position that no term names breaks the tie")
+    (is (zero? ((:compare spec) [1 9 :a] [1 9 :a]))))
+  (testing "no limit is every row, and no offset is none before the window"
+    (let [spec (ordered/compile [] 2 nil nil)]
+      (is (nil? (:limit spec)))
+      (is (= 0 (:offset spec)))
+      (is (= 0 (:lead spec)))
+      (is (false? (:falling? spec)))
+      (is (= [[1 :b] [2 :a]] (ordered/top spec #{[2 :a] [1 :b]}))))
     (is (= 0 (:offset (ordered/compile [] 2 5 nil))))
-    (is (= "An order term is a position in :find with :asc or :desc"
-           (refused #(ordered/compile [[2 :asc]] 2 nil 0))
-           (refused #(ordered/compile [[0 :up]] 2 nil 0))
-           (refused #(ordered/compile [[-1 :asc]] 2 nil 0))
-           (refused #(ordered/compile [0] 2 nil 0))
-           (refused #(ordered/compile [[0]] 2 nil 0))
-           (refused #(ordered/compile :asc 2 nil 0))))
-    (is (= "An order names each element once"
-           (refused #(ordered/compile [[0 :asc] [0 :desc]] 2 nil 0))))
-    (is (= "A limit is a whole number, zero or more"
-           (refused #(ordered/compile [] 2 -1 0))
-           (refused #(ordered/compile [] 2 1.5 0))
-           (refused #(ordered/compile [] 2 "3" 0))))
-    (is (= "An offset is a whole number, zero or more"
-           (refused #(ordered/compile [] 2 nil -1))
-           (refused #(ordered/compile [] 2 nil 0.5))))))
+    (is (= 7 (:offset (ordered/compile [] 2 5 7))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Rows in an order.

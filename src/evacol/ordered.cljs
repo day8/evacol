@@ -25,8 +25,7 @@
     (uuid? x) 6
     (sequential? x) 7
     (set? x) 8
-    (map? x) 9
-    :else 10))
+    :else 9))
 
 (defn- compare-in-turn
   "Element by element. Of two that begin alike, the shorter is first."
@@ -46,8 +45,7 @@
    are in numeric order and strings in the order of their UTF-16 code
    units, which no locale changes. A keyword or symbol is placed by its
    full name, a vector or list by its elements in turn, a set by its
-   elements in order, and a map by its entries in the order of their keys.
-   A value of no type that a database holds is placed by its hash."
+   elements in order, and a map by its entries in the order of their keys."
   [a b]
   (cond
     (identical? a b) 0
@@ -65,18 +63,10 @@
           7 (compare-in-turn a b)
           8 (compare-in-turn (in-order a) (in-order b))
           9 (compare-in-turn (in-order a) (in-order b))
-          10 (let [c (garray/defaultCompare (hash a) (hash b))]
-               (cond
-                 (not (zero? c)) c
-                 (= a b) 0
-                 :else (garray/defaultCompare (pr-str a) (pr-str b))))
           (garray/defaultCompare a b))))))
 
 (defn- fail [reason data]
   (throw (ex-info reason data)))
-
-(defn- whole? [x]
-  (and (js/Number.isSafeInteger x) (>= x 0)))
 
 (defn- row-order
   "A comparator of rows. The order terms decide first, each in its
@@ -105,25 +95,14 @@
   "An order and a window. terms holds a [position direction] for each
    order term: the position of an element of :find, and :asc or :desc.
    width is the number of elements in :find. limit is the size of the
-   window, or nil for every row from the offset on."
+   window, or nil for every row from the offset on, and offset the number
+   of rows before it, or nil for none. The query that asks for an order
+   has checked each of them."
   [terms width limit offset]
-  (let [offset (if (nil? offset) 0 offset)]
-    (when-not (and (sequential? terms)
-                   (every? #(and (sequential? %) (= 2 (count %))
-                                 (whole? (first %)) (< (first %) width)
-                                 (contains? #{:asc :desc} (second %)))
-                           terms))
-      (fail "An order term is a position in :find with :asc or :desc" {:terms terms}))
-    (when-not (or (empty? terms) (apply distinct? (map first terms)))
-      (fail "An order names each element once" {:terms terms}))
-    (when-not (or (nil? limit) (whole? limit))
-      (fail "A limit is a whole number, zero or more" {:limit limit}))
-    (when-not (whole? offset)
-      (fail "An offset is a whole number, zero or more" {:offset offset}))
-    {:terms (vec terms) :compare (row-order terms width) :limit limit :offset offset
-     ;; The position compared first, and whether it falls.
-     :lead (if (seq terms) (ffirst terms) 0)
-     :falling? (= :desc (second (first terms)))}))
+  {:terms (vec terms) :compare (row-order terms width) :limit limit :offset (or offset 0)
+   ;; The position compared first, and whether it falls.
+   :lead (if (seq terms) (ffirst terms) 0)
+   :falling? (= :desc (second (first terms)))})
 
 (defn- arrange
   "The rows of an array in order, as an array. A sort compares the same
