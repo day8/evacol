@@ -5,18 +5,19 @@ sections. `:find` names what to return, `:where` lists the clauses
 that must hold, `:in` names the inputs, `:with` changes how
 aggregates count and `:keys` names the positions of a row. A
 **clause** is one entry of `:where`. There are
-eight kinds: a pattern, a predicate, an arithmetic expression, an
-optional value, a test for absence, a negation, a disjunction and a
-view clause.
+nine kinds: a pattern, a predicate, an arithmetic expression, an
+optional value, a test for absence, a negation, a disjunction, a call
+to a rule and a view clause.
 
 The language is a subset of the Datalog that DataScript and Datomic
 accept. It covers patterns over declared attributes, joins, inputs
 that bind one value or many, comparison predicates, arithmetic, three
 text predicates, a default for a value that is absent with `get-else`,
 the test `missing?`, the negation of one pattern, disjunction with
-`or` and `or-join`, six aggregates, a pull expression in `:find`,
-and the collection, tuple and scalar forms of a result. It has no
-attribute variables, no rules and no section that sorts a result.
+`or` and `or-join`, rules that name a group of clauses, six
+aggregates, a pull expression in `:find`, and the collection, tuple
+and scalar forms of a result. It has no attribute variables, no
+recursive rules and no section that sorts a result.
 [What the language omits](#limits) gives the full list.
 
 [EAV and Datalog](eav.md) explains the ideas these forms rest on:
@@ -50,7 +51,7 @@ to the end of the vector.
 | `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](#pull-in-find) such as `(pull ?e [:name])`. The terms can be written in a [form](#find-forms) that returns a vector of values, one row or one value. | Yes |
 | `:keys`, `:strs` or `:syms` | One name for each `:find` term. Each row is then [returned as a map](#return-maps). | No |
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
-| `:in` | `$` for the database, then one binding for each [input](#inputs). | No |
+| `:in` | `$` for the database, then one binding for each [input](#inputs), and `%` for a set of [rules](#rules). | No |
 | `:where` | One or more clauses. | Yes |
 
 The sections are conventionally written in the order shown. Each may
@@ -162,7 +163,8 @@ attribute [has no fact for it](values.md#missing-values), and
 stands for the database. Every further entry is a **binding**, and
 `d/q` takes one extra argument for each, in the same order. An input
 variable is bound before the clauses that use it, so any clause can
-use it.
+use it. The entry `%` is no binding: its argument is a set of
+[rules](#rules).
 
 A binding has one of four shapes. The shape says how the argument
 supplies values to the variables.
@@ -770,8 +772,7 @@ and is returned once.
 
 The listed variables follow the rule of `or`. One that is not yet
 bound must be bound by every branch. One that is already bound may be
-left out of a branch. The vector lists each variable once and is not
-empty.
+left out of a branch. The vector lists each variable once.
 
 A value from outside reaches a branch only through the vector, and an
 `:in` input is no exception. A branch that compares against a
@@ -801,8 +802,200 @@ have somebody reporting to them.
 ;; => #{[2]}
 ```
 
+The vector can list nothing. An `or-join` that shares no variable
+with the rest of the query is a test of the database. While some
+branch has a match, every row that reaches the `or-join` goes on,
+once. While none has, no row does. The first query below returns
+every name because somebody earns more than 110,000. The second
+returns none, since nobody is in Legal and nobody earns 1.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] (and [?p :salary ?pay] [(> ?pay 110000)]))]
+     db)
+;; => #{["Maya"] ["Bob"] ["Nora"]}
+
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] [?p :dept :legal] [?p :salary 1])]
+     db)
+;; => #{}
+```
+
 A [view maintains a disjunction](differential.md#or) as it does any
 other clause.
+
+## A rule names a group of clauses { #rules }
+
+Several queries often need the same few clauses. “Earns at least
+100,000” is a pattern and a predicate, and every query that asks it
+repeats both. A **rule** gives such a group of clauses a name, and a
+query **calls** the rule where it would have written the clauses.
+
+A rule is a vector. Its first element is the **head**, a list holding
+the rule's name and one or more variables. The rest are the clauses
+of its **body**. Rules are data: a vector of them is passed to a
+query as an input, and `%` in `:in` marks where.
+
+```clojure
+(def rules
+  '[[(well-paid ?p) [?p :salary ?pay] [(>= ?pay 100000)]]
+    [(reports-to ?p ?boss) [?p :manager ?boss]]])
+
+(d/q '[:find ?name :in $ % :where (well-paid ?e) [?e :name ?name]] db rules)
+;; => #{["Maya"] ["Nora"]}
+```
+
+A call is a list holding the name of a rule and one **argument** for
+each variable of its head. The call matches what the body matches
+when each head variable stands for its argument. A variable as an
+argument joins the call to the rest of the query, as a variable in a
+pattern does. A constant fixes the position, and `_` leaves it open.
+
+```clojure
+(d/q '[:find ?name :in $ % :where (reports-to ?e 101) [?e :name ?name]] db rules)
+;; => #{["Bob"]}
+
+(d/q '[:find (count ?e) :in $ % :where (reports-to ?e _)] db rules)
+;; => #{[2]}
+```
+
+**EvaCol replaces each call by the clauses of its rule before it
+compiles the query.** A query with rules is therefore the query
+written out. It returns the same result and runs the same steps, and
+a [view](views.md#a-views-inputs-are-fixed) of it is maintained in
+the same way. The clauses stand where the call stood, so the
+[order of the clauses](#clause-order) applies to a call: a rule whose
+body tests a variable is called after the clause that binds it.
+
+**A variable that the head does not list belongs to the rule.**
+`?pay` in `well-paid` is unrelated to a `?pay` in the query or in
+another call, and the query cannot read it. The query below uses
+`?pay` for a value of its own, the department, and the salary test
+inside the rule is undisturbed.
+
+```clojure
+(d/q '[:find ?name ?pay
+       :in $ %
+       :where [?e :name ?name] [?e :dept ?pay] (well-paid ?e)]
+     db rules)
+;; => #{["Maya" :engineering] ["Nora" :sales]}
+```
+
+### Several definitions of one rule mean any of them { #rule-definitions }
+
+A name can be defined more than once. Every definition lists the same
+number of variables, and a call matches when the body of any one of
+them does. Below, a person is senior who earns at least 110,000 or
+who has somebody reporting to them. Maya qualifies both ways and is
+returned once.
+
+A rule can also call another rule. `senior-boss` pairs each person
+with their manager when the manager is senior.
+
+```clojure
+(def more-rules
+  '[[(senior ?p) [?p :salary ?pay] [(>= ?pay 110000)]]
+    [(senior ?p) [?r :manager ?p]]
+    [(reports-to ?p ?boss) [?p :manager ?boss]]
+    [(senior-boss ?p ?boss) (reports-to ?p ?boss) (senior ?boss)]])
+
+(d/q '[:find ?name :in $ % :where (senior ?e) [?e :name ?name]] db more-rules)
+;; => #{["Maya"] ["Bob"]}
+
+(d/q '[:find ?name ?boss-name
+       :in $ %
+       :where (senior-boss ?e ?b) [?e :name ?name] [?b :name ?boss-name]]
+     db more-rules)
+;; => #{["Bob" "Maya"] ["Nora" "Bob"]}
+```
+
+A call to a rule of several definitions becomes an
+[`or-join`](#or-join) that lists the variables of the call and has a
+branch for each definition. A call to a rule of one definition
+becomes the clauses themselves. When every argument of a call is a
+constant, the `or-join` lists nothing, and the call is a test of the
+database: `(senior 101)` lets every row through while Maya is
+senior.
+
+A call can stand wherever a clause can: in `:where`, in a branch of
+an `or` or an `or-join`, in an `(and …)` group and in the body of a
+rule.
+
+```clojure
+(d/q '[:find ?name
+       :in $ %
+       :where [?e :name ?name] (or (senior ?e) [?e :dept :sales])]
+     db more-rules)
+;; => #{["Maya"] ["Bob"] ["Nora"]}
+```
+
+Inside `(not …)` a call has to name a rule of one definition whose
+body is one pattern, since [`not` holds one pattern](#negation). A
+variable inside `not` must be bound already, so a variable of the
+rule's own, and one that the call gives `_` for, is written `_` in
+the pattern. The query below asks who reports to nobody. A rule whose
+pattern holds such a variable in two positions is rejected inside
+`not`, since `_` cannot say that the two hold the same value.
+
+```clojure
+(d/q '[:find ?name
+       :in $ %
+       :where [?e :name ?name] (not (reports-to ?e _))]
+     db more-rules)
+;; => #{["Maya"]}
+```
+
+A set of rules is checked in two parts. The head of every definition
+is checked when a query that takes the set is compiled. A definition
+with a constant in its head, with a head variable that its body never
+uses, or with a name that the language uses already, such as `or`, is
+rejected whether or not the query calls it. A body is checked only
+where a call puts its clauses into a query, so a mistake in the body
+of a rule that the query never calls goes unnoticed. A call is
+rejected when no rule has its name, when it gives the wrong number of
+arguments, and when an argument is a list, since a call does not
+evaluate its arguments. An error in a clause that a rule gave names
+the rule whose body holds the clause.
+
+A call can stand at most 100 rules deep, and one query can replace at
+most 1,000 calls, a number that rules of several definitions reach
+quickly when they call one another, because each definition repeats
+the calls of its body.
+
+Rules are passed as any other [input](#arguments) is, so they are
+plain immutable data, and `%` can stand anywhere after `$`. `d/q`
+keeps the steps it compiled for a query and a set of rules, and finds
+them again when it is given the same two objects. A program therefore
+keeps its rules in a `def`, as it keeps its queries.
+
+These are the rules of Datalog, which name clauses for a query to
+use. [A rules engine in 30 lines](rules.md) is about another kind of
+rule, one that acts when its conditions come to hold.
+
+### A rule cannot call itself { #recursive-rules }
+
+Since a call is replaced by clauses, a rule that reached itself,
+directly or through other rules, would be replaced without end. A
+query that calls such a rule is rejected, and the message names the
+path.
+
+```clojure
+(try
+  (d/q '[:find ?boss :in $ % :where (above 103 ?boss)]
+       db
+       '[[(above ?p ?boss) [?p :manager ?boss]]
+         [(above ?p ?boss) [?p :manager ?m] (above ?m ?boss)]])
+  (catch :default error (ex-message error)))
+;; => "Rule above calls itself, through above → above. A call is replaced by the clauses of its rule, so a rule cannot be recursive. d/closure maintains every pair that a reference attribute reaches in one or more steps"
+```
+
+The rule above is the one that recursion is most often wanted for:
+everyone above a person, however many steps up.
+[`d/closure`](recursion.md#closure) computes that for a reference
+attribute and keeps it current, as an attribute that a pattern can
+match, in a rule as anywhere else.
 
 ## A view clause matches the rows of a view { #view-clauses }
 
@@ -1116,6 +1309,7 @@ Each kind of clause has its own requirement.
 | Negation | Every variable in its pattern | Nothing |
 | `or` | What each branch needs, by the rules of its own clauses | The variables its branches bind, which are the same in every branch |
 | `or-join` | What each branch needs among the listed variables | Each listed variable that is not yet bound |
+| Call to a [rule](#rules) | What the clauses of the rule need, once each head variable stands for its argument | What those clauses bind among the arguments |
 
 `:find` and `:with` may name only variables that are bound by the end
 of `:where`.
@@ -1180,11 +1374,12 @@ In `:where`:
 * **Negation of several clauses.** `(not …)` holds one pattern or one
   view clause. There is no `not-join` and no `not` around a group of
   clauses.
-* **Rules and recursion.** A query cannot define or call a rule, so it
-  cannot recurse. The one recursive computation is the
+* **Recursive rules.** A [rule](#rules) cannot call itself, directly
+  or through another rule, so a query cannot recurse. The one
+  recursive computation is the
   [transitive closure](recursion.md#closure) of a reference attribute,
   which `d/closure` maintains as an attribute that a pattern can
-  match.
+  match. Rules are given as data, not as a string to be read.
 * **Functions.** A predicate or an expression uses one of the
   operators on this page, with two operands. `get-else` and
   `missing?` are the only built-ins that read the database. A query
@@ -1198,8 +1393,7 @@ In `:in`:
   [four shapes](#inputs). A binding inside a binding, such as
   `[[?x ?y] ...]` or `[?x [?y ...]]`, is rejected. So is a binding
   that names no variable and would ignore its argument: a lone `_`,
-  `[_ ...]`, `[_ _]` and `[[_ _]]`. The rules input `%` is rejected
-  too.
+  `[_ ...]`, `[_ _]` and `[[_ _]]`.
 
 In `:find`:
 

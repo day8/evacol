@@ -329,7 +329,7 @@
            ["Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]"
             '[:find ?e :in $ _ :where [?e :dept :eng]] 1]
            ["Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]"
-            '[:find ?e :in $ % :where [?e :dept :eng]] []]]]
+            '[:find ?e :in $ $other :where [?e :dept :eng]] []]]]
     (is (= expected (message #(apply d/q q db inputs))) (pr-str q inputs))
     (is (= expected (message #(apply d/materialise db :v q inputs))) (pr-str q inputs))))
 

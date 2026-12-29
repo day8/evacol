@@ -381,7 +381,13 @@
          [:aliased '[:find ?e ?n
                      :where [?e :name ?n]
                      (or-join [?e] [?e :alias "shared"]
-                              (and [?e :alias ?a] [(= ?a "A1")]))]]]))
+                              (and [?e :alias ?a] [(= ?a "A1")]))]]
+         ;; Rules: one definition, a rule that calls two, and two definitions
+         ;; of which one has a variable of its own.
+         [:ruled f/ruled-q4 f/rules]
+         [:ruled-nested f/ruled-q4-early f/rules]
+         [:ruled-either '[:find ?e ?n :in $ % :where [?e :name ?n] (aged-35-or-a3 ?e)]
+          f/rules]]))
 
 (defn- answers [ref]
   (into {} (for [[k q & args] history-queries
@@ -403,6 +409,7 @@
                :ref new-ref :expected want}]
     (verify-version i child)
     (check [i :clause-order] (:q4 want) (:q4-early want))
+    (check [i :rules] [(:q4 want) (:q4 want)] [(:ruled want) (:ruled-nested want)])
     (doseq [[k rows] want]
       (check [i k :signed-change] (delta (expected k) rows)
              (get-in report [:view-changes k] {})))

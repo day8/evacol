@@ -58,19 +58,40 @@
 ;; named views it is a function of the form, the inputs and the schema alone.
 (defonce ^:private compiled (js/WeakMap.))
 
+(defn- same-inputs?
+  "Whether a call gives the inputs that a kept plan was compiled for.
+   Scalars are compared. Rules, at position at, are the same object."
+  [kept inputs at]
+  (if (nil? at)
+    (= kept inputs)
+    (loop [a (seq kept) b (seq inputs) i 0]
+      (cond
+        (or (nil? a) (nil? b)) (and (nil? a) (nil? b))
+        (if (== i at) (identical? (first a) (first b)) (= (first a) (first b)))
+        (recur (next a) (next b) (inc i))
+        :else false))))
+
 (defn- plan-for [db query inputs]
   (let [schema (:schema db)
         hit (.get compiled query)]
-    (if (and hit (identical? schema (aget hit 0)) (= (aget hit 1) inputs))
+    (if (and hit (identical? schema (aget hit 0)) (same-inputs? (aget hit 1) inputs (aget hit 3)))
       (aget hit 2)
-      (let [plan (query/compile-query db query inputs)]
+      (let [plan (query/compile-query db query inputs)
+            at (:rules plan)
+            rules (when at (nth inputs at))]
         ;; Key only a form that was immutable as given. Compare only scalars,
-        ;; since an unchecked lazy sequence can equal a checked vector. A
-        ;; source in the schema is the same column wherever the schema is.
+        ;; since an unchecked lazy sequence can equal a checked vector. Rules
+        ;; are a collection: they are kept when they were immutable as given,
+        ;; which leaves them as the plan's own copy, and only the same object
+        ;; finds the plan again. A source in the schema is the same column
+        ;; wherever the schema is.
         (when (and (identical? query (:query plan))
-                   (not-any? coll? inputs)
+                   (if (nil? at)
+                     (not-any? coll? inputs)
+                     (and (identical? rules (nth (:inputs plan) at))
+                          (every? true? (map-indexed #(or (== %1 at) (not (coll? %2))) inputs))))
                    (every? #(contains? schema %) (:deps plan)))
-          (.set compiled query (array schema inputs plan)))
+          (.set compiled query (array schema inputs plan at)))
         plan))))
 
 (defn q

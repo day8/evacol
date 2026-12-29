@@ -69,6 +69,22 @@
               '[:find (pull ?e [:name :salary]) :in $ ?minimum
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
 
+;; Rules name the clauses that several subscriptions share. They are an
+;; input of the query, and the handler appends them, so a component
+;; subscribes with the threshold alone.
+(def rules
+  '[[(engineer ?e) [?e :dept :engineering]]
+    [(well-paid ?e ?minimum) [?e :salary ?pay] [(>= ?pay ?minimum)]]])
+
+(def ^:private well-paid-engineers
+  (live/query [::team :current]
+              '[:find [?name ...] :in $ ?minimum %
+                :where (engineer ?e) (well-paid ?e ?minimum) [?e :name ?name]]))
+
+(rf/reg-sub ::well-paid-engineers
+  {:sensitive [[]]}
+  (fn [app-db subscription] (well-paid-engineers app-db (conj subscription rules))))
+
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))

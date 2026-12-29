@@ -196,8 +196,8 @@ variable, the result of an aggregate, or the map of an entity for a
 `(pull ?e [:name])`. `inputs` supplies
 one argument for each [binding](queries.md#inputs) that follows `$` in
 `:in`, in order: a value for a variable, a collection for
-`[?x ...]`, a tuple for `[?x ?y]` and a collection of tuples for
-`[[?x ?y]]`.
+`[?x ...]`, a tuple for `[?x ?y]`, a collection of tuples for
+`[[?x ?y]]` and a vector of [rules](queries.md#rules) for `%`.
 
 `:find` can ask for [another form](queries.md#find-forms).
 `[?x ...]` returns a vector that holds the one value of each row,
@@ -226,8 +226,9 @@ the databases that descend from it, updates the result.
 
 `name` must be a keyword other than `:db/id` that is not already the
 name of an attribute or a view, and the call throws otherwise. `inputs`
-is as for `d/q`. The query may read a view registered earlier with a
-clause of the form `[(:view :other) ?x …]`.
+is as for `d/q`, [rules](queries.md#rules) included. The query may
+read a view registered earlier with a clause of the form
+`[(:view :other) ?x …]`.
 
 A [pull expression](views.md#pulled-columns) in `:find` makes a view
 whose rows hold maps. The maps are kept current with every fact that

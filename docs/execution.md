@@ -54,8 +54,22 @@ database whose schema has not changed since. A query held in a `def`
 and called without inputs is therefore compiled once. A query is
 compiled again when its vector is built anew for the call, when an
 input differs from the previous call's or is a collection, or when it
-reads a view made by `d/materialise`. The steps hold no facts, so
-reusing them never changes a result.
+reads a view made by `d/materialise`. A set of
+[rules](queries.md#rules) is the one collection that the steps are
+kept for: they are reused when the next call passes the same rules
+object, since the calls were replaced by the clauses of those rules
+when the query was compiled. The steps hold no facts, so reusing them
+never changes a result.
+
+A query that is compiled again, because a scalar input beside the
+rules changed, replaces its calls again. That costs what compiling
+the query written out costs and a little more for each call that is
+replaced, whatever the size of the set: the checked definitions of a
+set of rules are kept with the
+rules object, so the set is read once and each later compile looks up
+only the rules it calls. Rules that had to be copied, because they
+were given as a lazy sequence or held something that can change, are
+read in full on every call.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the

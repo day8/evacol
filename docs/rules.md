@@ -10,6 +10,10 @@ rule.
 So few lines are enough because the hard part of a rules engine is
 the matching, and a view already does it.
 
+The rules here pair a condition with an action. A Datalog
+[rule](queries.md#rules), which names a group of clauses for a query
+to call, is a different thing with the same name.
+
 ## An engine matches, then acts, until nothing follows { #the-job }
 
 A **rule** pairs a condition with an action: *when an item's stock

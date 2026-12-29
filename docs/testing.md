@@ -130,7 +130,10 @@ ClojureScript build.
   argument and must come back from a snapshot as a vector. A symbol
   that begins with `?` inside a stored vector must stay a constant
   inside an `or-join`, and a chain of `or-join` clauses whose local
-  variables have many values each must answer as its view does.
+  variables have many values each must answer as its view does. An
+  `or-join` that lists nothing is checked against queries that hold
+  no `or-join`: beside other clauses, nested in a branch and inside
+  another of its kind, fresh and as a view through 150 transactions.
   Each view is followed through a list of transactions: after every
   one it must equal its query run fresh, and the change it reported
   must be exactly the difference from its result before. Two
@@ -143,6 +146,28 @@ ClojureScript build.
   column, so that each size on either side of every
   [limit of the per-element strategy](execution.md#strategies) is
   covered.
+* **Rules.** The
+  [rule tests](https://github.com/day8/evacol/blob/main/test/evacol/rules_test.cljs)
+  write 58 queries twice, once with calls to
+  [rules](queries.md#rules) and once with the clauses written out,
+  and the two must return the same rows. Each pair is registered as
+  two views and followed through 150 transactions. After every one
+  the view with rules must equal its query run fresh and the view
+  written out, and the two views must report the same change. The
+  history ends in a snapshot and a restore, which must keep the rules
+  of each view. A query that calls rules of one definition must
+  compile to the steps of its clauses, a query that calls a rule of
+  several must compile to the steps of the `or-join` written out, and
+  a variable that belongs to a rule must not multiply a count or a
+  sum. Other tests pin the
+  message of each form that is refused, a recursive rule and the path
+  it takes among them, and the rule that an error names. A chain of
+  rules is called at the greatest depth allowed and one deeper, and a
+  tower of rules of two definitions at the most calls allowed and
+  past it. Further tests check that the steps kept for a query are
+  used again only with the rules they were compiled with, that a set
+  of rules is read once, and that rules built with `cons` over an
+  array are read on every call.
 * **Optional values and pulled columns.** The
   [optional-value tests](https://github.com/day8/evacol/blob/main/test/evacol/optional_test.cljs)
   run [`get-else`](queries.md#get-else) and
@@ -276,6 +301,12 @@ a count of each value, and each tuple and scalar query matches one
 row at most, so both libraries have one answer to give. A further
 check pins the
 [cases where the two part](datascript.md#find-forms).
+A fifth history of 97 database states compares 25 queries that call
+[rules](queries.md#rules), with the same rules given to DataScript:
+rules of one definition and of several, rules that call rules,
+constants and `_` as arguments, and calls inside `or`, `or-join`
+and `not`, beside aggregates and inputs. A further check pins the
+[cases where the two part](datascript.md#rules).
 Separate
 checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
@@ -327,10 +358,10 @@ DataScript's answer, a fresh EvaCol query and a materialised view
 must agree. One of the queries takes its pull pattern as an input,
 which DataScript's JavaScript API cannot be given.
 
-A separate history in the browser suite runs 17 queries on an initial
+A separate history in the browser suite runs 20 queries on an initial
 database and 48 transactions, branching from an earlier database every
 fifth transaction. Five of the queries take a collection or a relation
-input or use `or` and `or-join`. Each transaction gets three answers. DataScript
+input or use `or` and `or-join`, and three call rules. Each transaction gets three answers. DataScript
 runs the query, EvaCol runs it on a database with no views, and
 EvaCol reads it from a materialised view. The suite checks the exact
 added and removed rows against the difference between the two
