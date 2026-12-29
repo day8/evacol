@@ -380,7 +380,38 @@
           (cond
             (neg? c) (recur (inc i) j (assoc! out a -1))
             (pos? c) (recur i (inc j) (assoc! out b 1))
-            :else (do (aset next j a) (recur (inc i) (inc j) out))))))))
+            ;; The same row. It is written only when the chunks hold another
+            ;; object for it, so a window that was not built again writes nothing.
+            :else (do (when-not (identical? a b) (aset next j a))
+                      (recur (inc i) (inc j) out))))))))
+
+(defn paired
+  "What stands beside each row of a window, from what stood beside the
+   rows of the window before it: a map for a row under :keys, or a row of
+   maps for a row of IDs. was holds the rows of the window before and
+   held what stood beside each, at the same place.
+
+   Both windows are in order and a row that stays is the object it was,
+   so one pass pairs them. A row at its place keeps what stood beside it,
+   or takes (stay row old) when stay is given. A row that is not at its
+   place entered, or the row at that place left: (entered? row) says
+   which, and a row that entered takes (make row). So a change costs the
+   rows that entered and a pass over the rest, and no row is hashed or
+   looked up. A row that is not found at its place is made anew, so
+   nothing here can show the value of another row."
+  [was held rows entered? stay make]
+  (let [n (count was)
+        m (count rows)]
+    (loop [i 0 j 0 out (transient [])]
+      (if (== j m)
+        (persistent! out)
+        (let [row (-nth rows j)]
+          (cond
+            (and (< i n) (identical? row (-nth was i)))
+            (let [old (-nth held i)]
+              (recur (inc i) (inc j) (conj! out (if (nil? stay) old (stay row old)))))
+            (or (== i n) (entered? row)) (recur i (inc j) (conj! out (make row)))
+            :else (recur (inc i) j out)))))))
 
 (defn advance
   "Carry a change of rows into the order and its window. delta maps each

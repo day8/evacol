@@ -4,7 +4,8 @@
    one row, or for one value, and :keys, :strs or :syms turn a row into a
    map. Every form is a way to present the same rows, so a view keeps its
    rows as any view does and keeps the presented value beside them."
-  (:refer-clojure :exclude [compile]))
+  (:refer-clojure :exclude [compile])
+  (:require [evacol.ordered :as ordered]))
 
 (defn- fail [reason form]
   (throw (ex-info reason {:form form})))
@@ -146,26 +147,6 @@
     (let [row (first rows)]
       (assoc plan :shown-row row :shown (when (some? row) (of-row shape row))))))
 
-(defn- along
-  "The maps of rows in an order, from the maps of the rows before them:
-   was holds those rows and maps the map of each, at the same place. Both
-   vectors of rows are in the order and a row that stays is the object it
-   was, so one pass pairs them. A row at its place keeps its map. A row
-   that is not at its place entered, or the row at that place left, which
-   delta says. So a change costs a map for each row that entered and a
-   pass over the rest, and no row is hashed or looked up."
-  [names was maps rows delta]
-  (let [n (count was)
-        m (count rows)]
-    (loop [i 0 j 0 out (transient [])]
-      (if (== j m)
-        (persistent! out)
-        (let [row (-nth rows j)]
-          (cond
-            (and (< i n) (identical? row (-nth was i))) (recur (inc i) (inc j) (conj! out (-nth maps i)))
-            (or (== i n) (pos? (get delta row 0))) (recur i (inc j) (conj! out (as-map names row)))
-            :else (recur (inc i) j out)))))))
-
 (defn present
   "Bring the value that a plan shows in line with its rows. delta is the
    rows that entered and left since the value was last made, or nil when
@@ -197,7 +178,9 @@
           (assoc plan :shown
                  (cond
                    (or (nil? was) (nil? delta)) (fresh shape rows ordered?)
-                   ordered? (along names was (:shown plan) rows delta)
+                   ;; A row that stays keeps its map, and a row that entered has one made.
+                   ordered? (ordered/paired was (:shown plan) rows
+                                            #(pos? (get delta % 0)) nil #(as-map names %))
                    :else (reduce-kv (fn [maps row w]
                                       (if (pos? w) (conj maps (as-map names row)) (disj maps (as-map names row))))
                                     (:shown plan) delta)))

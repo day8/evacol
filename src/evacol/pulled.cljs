@@ -4,6 +4,7 @@
    of a view current from the facts that a transaction changed."
   (:refer-clojure :exclude [compile])
   (:require [evacol.facts :as facts]
+            [evacol.ordered :as ordered]
             [evacol.pull :as pull]
             [evacol.shape :as shape]))
 
@@ -443,13 +444,13 @@
    place of its row of IDs. Return the next stage, the rows of maps that
    entered and left, and the number of entities that were pulled.
 
-   Both windows are in order and a row of IDs that stays is the object it
-   was, so one pass pairs them. A row at its place keeps its row of maps,
-   unless a map in it changed. A row that is not at its place entered, or
-   the row at that place left, which entered says. So a window in which a
-   row enters costs that row and a pass over the rest, and no row is
-   hashed or looked up. With every? each entity is pulled again, as for
-   advance."
+   The two windows are paired by place. A row of IDs at its place keeps
+   its row of maps, unless a map in it changed, and a row of IDs that
+   entered has one made. So a window in which a row enters costs that row
+   and a pass over the rest. When a map changed in a row that stays, the
+   rows of maps that left say which rows to make again, and a row is
+   looked for among them by its hash, which a row keeps once it is
+   computed. With every? each entity is pulled again, as for advance."
   [before db pulls stage bases entered changes every?]
   (guarded
    pulls
@@ -461,26 +462,16 @@
             stage
             (assoc stage :pulled pulled :bases bases))
           out read]
-         (let [was (:bases stage)
-               held (:result stage)
-               n (count was)
-               m (count bases)
-               positions (into-array (map :pos pulls))
+         (let [positions (into-array (map :pos pulls))
                maps (into-array (map :maps (:els pulled)))
                find (fn [i id] (get (aget maps i) id))
-               result (loop [i 0 j 0 result (transient [])]
-                        (if (== j m)
-                          (persistent! result)
-                          (let [base (-nth bases j)]
-                            (cond
-                              (and (< i n) (identical? base (-nth was i)))
-                              (let [old (-nth held i)]
-                                ;; A row of maps that changed is in out, as one that left.
-                                (recur (inc i) (inc j)
-                                       (conj! result (if (and moved? (contains? out old))
-                                                       (shown positions find base)
-                                                       old))))
-                              (or (== i n) (pos? (get entered base 0)))
-                              (recur i (inc j) (conj! result (shown positions find base)))
-                              :else (recur (inc i) j result)))))]
+               make #(shown positions find %)
+               ;; A row of maps that changed is in out, as one that left.
+               left (js/Set.)
+               _ (when moved?
+                   (reduce-kv (fn [_ row w] (when (neg? w) (.add left (hash row))) nil) nil out))
+               stay (when moved?
+                      (fn [base old] (if (and (.has left (hash old)) (contains? out old)) (make base) old)))
+               result (ordered/paired (:bases stage) (:result stage) bases
+                                      #(pos? (get entered % 0)) stay make)]
            [{:pulled pulled :bases bases :result result} out read]))))))
