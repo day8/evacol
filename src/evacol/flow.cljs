@@ -285,16 +285,54 @@
      output (cond-> (assoc stats :output-count (count output))
               pulls (assoc :entities-pulled pulled))]))
 
+(defonce ^:private idle (array))
+
+(defn- idle-work
+  "What an advance reports when nothing left any of n steps."
+  [n]
+  (or (aget idle n)
+      (aset idle n {:stage-deltas (vec (repeat n 0)) :output-count 0})))
+
+(defn- quiet?
+  "Whether the changes meet no binding that the steps hold: every step that
+   reads a changed source has no binding under the key of any changed row.
+   Nothing then leaves any step, no index changes and the result stands. An
+   or decides for itself, so a plan with one is never quiet."
+  [steps changes]
+  (let [n (count steps)]
+    (loop [i 0]
+      (if (== i n)
+        true
+        (let [step (nth steps i)]
+          (if (= :or (:kind step))
+            false
+            (let [dr (get changes (:source step))]
+              (if (zero? (count dr))
+                (recur (inc i))
+                (let [left (:left step)]
+                  (if (or (zero? (count left))
+                          (let [right-key (:right-key step)]
+                            (reduce-kv (fn [_ row _]
+                                         (if (contains? left (right-key row)) (reduced false) true))
+                                       true dr)))
+                    (recur (inc i))
+                    false))))))))))
+
 (defn advance [before after plan changes]
-  (let [moved (cond
-                (:ordered plan) (ordered-pipeline before after plan changes)
-                (:pulls plan) (pulled-pipeline before after plan changes)
-                (:histogram plan) (histogram/advance before after plan changes)
-                :else (join-pipeline before after plan changes))]
-    ;; A form other than plain rows shows the rows, once they have moved.
-    (if (:shape plan)
-      (assoc moved 0 (shape/present (nth moved 0) (nth moved 1)))
-      moved)))
+  ;; A pulled column reads facts that no step does, and the value-count form
+  ;; has no steps to ask.
+  (if (and (some? before) (nil? (:pulls plan)) (nil? (:histogram plan))
+           (quiet? (:steps plan) changes))
+    [plan {} (idle-work (count (:steps plan)))]
+    (let [moved (cond
+                  (:ordered plan) (ordered-pipeline before after plan changes)
+                  (:pulls plan) (pulled-pipeline before after plan changes)
+                  (:histogram plan) (histogram/advance before after plan changes)
+                  :else (join-pipeline before after plan changes))]
+      ;; A form other than plain rows shows the rows, once they have moved.
+      (if (:shape plan)
+        (assoc moved 0 (shape/present (nth moved 0) (nth moved 1)))
+        moved))))
 
 (defn- fuse
   "Mark the last step when the projection keeps the very variables that the

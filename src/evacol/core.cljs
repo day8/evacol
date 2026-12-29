@@ -224,11 +224,11 @@
   (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
 
 (defn- advance-plan [before {:keys [db updates] :as acc} k]
-  (let [{:keys [deps reach advance] :as plan} (get-in db [:plans k])]
+  (let [{:keys [deps reach advance] :as plan} (get (:plans db) k)]
     (if-not (some #(contains? updates %) deps)
       acc
       (let [[next-plan delta stats] (advance before db plan updates)
-            acc (cond-> (assoc-in acc [:work k] stats)
+            acc (cond-> (assoc acc :work (assoc (:work acc) k stats))
                   (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
         (if (empty? delta)
           acc
