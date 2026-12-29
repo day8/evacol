@@ -22,6 +22,29 @@
 (defn- resolve-term [row t]
   (if (variable? t) (get row t) t))
 
+(def ^:private order-term
+  "An :order-by term is an element of :find, or [element :asc] or [element :desc]")
+
+(defn- amount [k]
+  (str k " takes a whole number, zero or more, or an :in variable that is given one"))
+
+(defn- stray
+  "What to say of a keyword that is not a section of a query, from the
+   section that it was written in. A section that takes no keyword names
+   what it does take, since the keyword was most likely meant for it."
+  [part parts x]
+  (cond
+    (#{:keys :strs :syms} part)
+    (str part " takes a symbol for each :find element, as in :keys name age, and "
+         x " is not a section of a query")
+    (and (= :order-by part) (#{:asc :desc} x))
+    (let [term (peek (:order-by parts))]
+      (str "An :order-by term with a direction is written in brackets, as in "
+           (pr-str [(if (or (nil? term) (vector? term)) '?name term) x])))
+    (= :order-by part) (str order-term ", and " x " is not a section of a query")
+    (#{:limit :offset} part) (str (amount part) ", and " x " is not a section of a query")
+    :else "Unexpected or duplicate query section"))
+
 (defn- sections [query]
   (when-not (vector? query) (fail "Queries must be vectors" query))
   (second
@@ -29,13 +52,9 @@
     (fn [[part parts] x]
       (if (keyword? x)
         (do
-          (when (or (not (#{:find :with :in :where :keys :strs :syms :order-by :limit :offset} x))
-                    (contains? parts x))
-            (fail (if (and (#{:keys :strs :syms} part) (not (contains? parts x)))
-                    (str part " takes a symbol for each :find element, as in :keys name age, and "
-                         x " is not a section of a query")
-                    "Unexpected or duplicate query section")
-                  x))
+          (when (contains? parts x) (fail "Unexpected or duplicate query section" x))
+          (when-not (#{:find :with :in :where :keys :strs :syms :order-by :limit :offset} x)
+            (fail (stray part parts x) x))
           [x (assoc parts x [])])
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
     [nil {}] query)))
@@ -439,12 +458,26 @@
                   (apply list (map realise-form form)))
     :else form))
 
+(defn- window-fault
+  "What to say when the first value that no query can hold, such as nil,
+   stands under :order-by, :limit or :offset: what that section takes."
+  [query]
+  (when (vector? query)
+    (loop [part nil xs (seq query)]
+      (when xs
+        (let [x (first xs)]
+          (cond
+            (keyword? x) (recur x (next xs))
+            (facts/immutable? x) (recur part (next xs))
+            (= :order-by part) order-term
+            (#{:limit :offset} part) (amount part)))))))
+
 (defn- data-query [query]
   (if (facts/immutable? query)
     query
     (let [copy (realise-form query)]
       (when-not (facts/immutable? copy)
-        (fail "Queries and inputs must use immutable finite values" :query))
+        (fail (or (window-fault copy) "Queries and inputs must use immutable finite values") :query))
       copy)))
 
 (defn- window-spec
@@ -454,14 +487,13 @@
    whole number, or an :in variable that is given one. The scalar and the
    tuple form show the first row, so they keep a window of one."
   [find seed order-by limit offset single?]
-  (let [amount (fn [section k]
-                 (when section
-                   (let [x (first section)
-                         n (if (variable? x) (get seed x) x)]
-                     (when-not (and (= 1 (count section)) (js/Number.isSafeInteger n) (>= n 0))
-                       (fail (str k " takes a whole number, zero or more, or an :in variable that is given one")
-                             (into [k] section)))
-                     n)))
+  (let [given (fn [section k]
+                (when section
+                  (let [x (first section)
+                        n (if (variable? x) (get seed x) x)]
+                    (when-not (and (= 1 (count section)) (js/Number.isSafeInteger n) (>= n 0))
+                      (fail (amount k) (into [k] section)))
+                    n)))
         place (fn [element]
                 (loop [i 0]
                   (cond
@@ -473,20 +505,20 @@
                                     (contains? #{:asc :desc} (second term)))
                          element (if pair? (first term) term)]
                      (when (and (vector? term) (not pair?))
-                       (fail "An :order-by term is an element of :find, or [element :asc] or [element :desc]" term))
+                       (fail order-term term))
                      (when (pulled/element? element)
                        (fail "A pulled column has no order. Order by a variable of :find" term))
                      (when (nil? (place element))
                        (fail "An :order-by term must be an element of :find. Add it to :find to order by it" term))
                      [element (if pair? (second term) :asc)]))
                  order-by)
-        limit (amount limit :limit)]
+        limit (given limit :limit)]
     (when (and (some? order-by) (empty? order-by))
       (fail "Expected at least one term after :order-by" :order-by))
     (when-not (or (empty? by) (apply distinct? (map first by)))
       (fail "An :order-by names each element once" (into [:order-by] order-by)))
     (assoc (ordered/compile (mapv (fn [[element direction]] [(place element) direction]) by)
-                            (count find) (if single? (min 1 (or limit 1)) limit) (amount offset :offset))
+                            (count find) (if single? (min 1 (or limit 1)) limit) (given offset :offset))
            :by by)))
 
 (defn compile-query [db query inputs]

@@ -106,6 +106,62 @@
                (d/view (d/materialise unled :o (conj q :offset 3)) :o)))))))
 
 ;; ---------------------------------------------------------------------------
+;; What a section says when it is given the wrong thing.
+
+(deftest a-section-given-the-wrong-thing-says-what-it-takes
+  (let [db (d/db-with (d/empty-db {:salary {:type :long} :dept {:type :ref}})
+                      [{:db/id 1 :salary 10 :dept 7} {:db/id 2 :salary 20 :dept 7}])
+        refused (fn [query & inputs] (refusal #(apply d/q query db inputs)))]
+    (testing "a term followed by a bare direction"
+      (is (= "An :order-by term with a direction is written in brackets, as in [?s :desc]"
+             (refused '[:find ?s :where [_ :salary ?s] :order-by ?s :desc])
+             (refused '[:find ?e ?s :where [?e :salary ?s] :order-by ?e ?s :desc :limit 2])))
+      (is (= "An :order-by term with a direction is written in brackets, as in [(count ?e) :asc]"
+             (refused '[:find ?d (count ?e) :where [?e :dept ?d] :order-by (count ?e) :asc])))
+      (is (= "An :order-by term with a direction is written in brackets, as in [?name :desc]"
+             (refused '[:find ?s :where [_ :salary ?s] :order-by :desc])
+             (refused '[:find ?s :where [_ :salary ?s] :order-by [?s :asc] :desc]))))
+    (testing "a keyword where a term or a number belongs"
+      (is (= (str "An :order-by term is an element of :find, or [element :asc] or [element :desc], "
+                  "and :pay is not a section of a query")
+             (refused '[:find ?s :where [_ :salary ?s] :order-by :pay])))
+      (is (= (str ":limit takes a whole number, zero or more, or an :in variable that is given one, "
+                  "and :all is not a section of a query")
+             (refused '[:find ?s :where [_ :salary ?s] :limit :all])))
+      (is (= (str ":offset takes a whole number, zero or more, or an :in variable that is given one, "
+                  "and :none is not a section of a query")
+             (refused '[:find ?s :where [_ :salary ?s] :order-by ?s :offset :none]))))
+    (testing "nil, and a number that is not finite, written in the query"
+      (is (= "An :order-by term is an element of :find, or [element :asc] or [element :desc]"
+             (refused '[:find ?s :where [_ :salary ?s] :order-by nil])
+             (refused '[:find ?s :where [_ :salary ?s] :order-by [nil :desc]])
+             (refused '[:find ?s :where [_ :salary ?s] :order-by ?s nil :limit 2])))
+      (is (= ":limit takes a whole number, zero or more, or an :in variable that is given one"
+             (refused '[:find ?s :where [_ :salary ?s] :limit nil])
+             (refused '[:find ?s :where [_ :salary ?s] :order-by ?s :limit ##Inf])
+             (refused '[:find ?s :where [_ :salary ?s] :limit ##NaN])))
+      (is (= ":offset takes a whole number, zero or more, or an :in variable that is given one"
+             (refused '[:find ?s :where [_ :salary ?s] :offset nil])
+             (refused '[:find ?s :where [_ :salary ?s] :limit 1 :offset ##Inf]))))
+    (testing "the same values given as an input keep the message of every input"
+      (is (= "Queries and inputs must use immutable finite values"
+             (refused '[:find ?s :in $ ?n :where [_ :salary ?s] :limit ?n] nil)
+             (refused '[:find ?s :in $ ?n :where [_ :salary ?s] :limit ?n] ##Inf)
+             (refused '[:find ?s :in $ ?n :where [_ :salary ?s] :offset ?n] ##NaN))))
+    (testing "what the other sections say is as it was"
+      (is (= "Unexpected or duplicate query section"
+             (refused '[:find ?s :where [_ :salary ?s] :sort ?s])
+             (refused '[:find ?s :where [_ :salary ?s] :order-by ?s :order-by ?s])
+             (refused '[:find ?s :where [_ :salary ?s] :limit 1 :limit 2])))
+      (is (= "Queries and inputs must use immutable finite values"
+             (refused '[:find ?s :where [_ :salary nil] :limit nil])))
+      (is (= ":keys takes a symbol for each :find element, as in :keys name age, and :pay is not a section of a query"
+             (refused '[:find ?s :keys :pay :where [_ :salary ?s]]))))
+    (testing "the forms that are right still answer"
+      (is (= [[20] [10]] (d/q '[:find ?s :where [_ :salary ?s] :order-by [?s :desc]] db)))
+      (is (= [[10]] (d/q '[:find ?s :where [_ :salary ?s] :order-by ?s :limit 1] db))))))
+
+;; ---------------------------------------------------------------------------
 ;; Live queries: the rows and the maps that stay, after a build.
 
 (def ^:private pay-schema
