@@ -907,7 +907,12 @@
           ;; Each entity the changes name, and whether a fact was added to it.
           ;; The IDs are numbers, so a plain map can hold them. It is dropped
           ;; when this column has been staged.
-          ^js touched (js/Map.)]
+          ^js touched (js/Map.)
+          ;; A derived attribute of one value must not be given two. Of the
+          ;; entities that would be, the error names the one with the lowest
+          ;; ID, whatever order the changes arrive in.
+          single? (and derived? (not many?))
+          broken (when single? (volatile! nil))]
       (reduce-kv
        (fn [_ pair w]
          (let [e (nth pair 0)]
@@ -917,13 +922,16 @@
        nil changes)
       (.forEach touched
                 (fn [added? e]
-                  (when (and derived? (not many?) added? (> (count (storage/lookup t e)) 1))
-                    (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
+                  (when (and single? added? (> (count (storage/lookup t e)) 1)
+                             (or (nil? @broken) (< e @broken)))
+                    (vreset! broken e))
                   (let [fields (or (.get edits e) (get dir e) #{})]
                     (if added?
                       (when-not (contains? fields a) (.set edits e (conj fields a)))
                       (when (or (not many?) (empty? (storage/lookup t e)))
                         (.set edits e (disj fields a)))))))
+      (when-some [e (when single? @broken)]
+        (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
       (raise (assoc-in db [:tables a] t) top))))
 
 (defn publish
