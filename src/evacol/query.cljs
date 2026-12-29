@@ -8,6 +8,7 @@
             [evacol.histogram :as histogram]
             [evacol.project :as project]
             [evacol.pulled :as pulled]
+            [evacol.rules :as rules]
             [evacol.shape :as shape]
             [evacol.storage :as storage]))
 
@@ -267,6 +268,10 @@
                          "A predicate, an arithmetic expression or get-else cannot stand inside it"))
                   clause))
           (pattern db params bound inner true))
+        (and (symbol? op) (not= 'not op) (not= 'not-join op))
+        (fail (str "(" op " …) reads as a call to a rule, and the query was given no rules. "
+                   "Pass them as an input, with :in $ % and the rules after the database")
+              clause)
         :else (pattern db params bound clause false)))
     (if (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
       (case (ffirst clause)
@@ -277,6 +282,18 @@
                        clause)
         (expression bound clause))
       (pattern db params bound clause false))))
+
+(defn- compile-top
+  "The step of one clause of :where. A clause that a rule gave says so
+   when it does not compile, since the query shows only the call."
+  [env bound clause]
+  (if-some [rule (:rule (meta clause))]
+    (try
+      (compile-clause env bound clause)
+      (catch :default error
+        (throw (ex-info (str (ex-message error) ". The clause comes from a call to rule " rule)
+                        (assoc (ex-data error) :rule rule) error))))
+    (compile-clause env bound clause)))
 
 (defn- compile-branch
   "The steps of one branch: a single clause, or the clauses of (and …)."
@@ -369,7 +386,7 @@
                      looked-up? (and late (not (seq? e)) (not= '_ e)
                                      (or (not (variable? e)) (contains? (bound-of acc) e)))
                      acc (if (and late (not looked-up?)) (join acc late) acc)
-                     acc (add acc clause (compile-clause env (bound-of acc) clause))]
+                     acc (add acc clause (compile-top env (bound-of acc) clause))]
                  (if looked-up? (join acc late) acc)))
              {:steps [] :forms [] :pending relations} where)]
     ;; An input that no clause names multiplies the rows only if :find or
@@ -428,7 +445,18 @@
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
                    (= (count inputs) (count forms)))
       (fail "Expected :find, :where and one argument for each :in binding" query))
-    (let [;; Scalar inputs alone need none of the work below for a
+    (let [;; Rules are the argument of %. Each call to one is replaced by the
+          ;; clauses it stands for, and what follows compiles those.
+          at (.indexOf forms '%)
+          rules (when-not (neg? at)
+                  (when-not (= at (.lastIndexOf forms '%))
+                    (fail "% is given twice in :in. A query takes one set of rules" query))
+                  (data-query (nth inputs at)))
+          where (if rules (rules/expand rules where) where)
+          without (fn [xs] (let [xs (vec xs)] (into (subvec xs 0 at) (subvec xs (inc at)))))
+          forms (if rules (without forms) forms)
+          inputs (if rules (without inputs) inputs)
+          ;; Scalar inputs alone need none of the work below for a
           ;; collection or a relation, which joins through a step of its own.
           scalar? (every? variable? forms)
           _ (when (and scalar? (not (every? facts/immutable? inputs)))
@@ -452,7 +480,7 @@
             (compile-where env given relations where (live-variables [find with]))
             {:forms where
              :steps (reduce (fn [steps clause]
-                              (conj steps (compile-clause env (or (:next-bound (peek steps)) given) clause)))
+                              (conj steps (compile-top env (or (:next-bound (peek steps)) given) clause)))
                             [] where)})
           {:keys [kind source access terms negative? cols]} (first steps)
           [e v] terms
@@ -487,7 +515,13 @@
                (histogram/fits? find e v))
           (assoc :histogram source)))]
       (cond-> (if pulls (pulled/attach db plan (:pulls pulls)) plan)
-        shown (assoc :shape (:shape shown))))))
+        shown (assoc :shape (:shape shown))
+        ;; The plan keeps its own copy of the rules among its inputs, where
+        ;; % stands, so that a view can be built again from what it holds.
+        rules (as-> plan
+                    (let [others (or (:inputs plan) (vec inputs))]
+                      (assoc plan :rules at
+                             :inputs (into (conj (subvec others 0 at) rules) (subvec others at)))))))))
 
 (defn blank
   "What a query gives when it finds nothing, read from its :find alone."
