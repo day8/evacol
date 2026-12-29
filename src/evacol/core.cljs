@@ -18,12 +18,9 @@
   ;; usually differs at a block token, before a directory or join is walked.
   ;; :max-id is the allocation mark: the highest entity ID this database or
   ;; any ancestor of it has used. A new entity gets the next one.
-  ;; :shaped names the views whose :find asks for a form other than rows,
-  ;; so that reading any other view costs one look at a set that is empty.
   (reduce-kv facts/add-attribute
              (array-map :tables {} :schema {} :order [] :directory {} :field-sets {}
-                        :plans {} :derived #{} :views {} :arrangements {} :max-id 0
-                        :shaped #{})
+                        :plans {} :derived #{} :views {} :arrangements {} :max-id 0)
              schema))
 
 (defn entid
@@ -88,11 +85,26 @@
   "Read a materialised view: its rows, or the value that the form of its
    :find asks for. Its identity survives net-zero result changes."
   [db k]
-  (let [rows (get-in db [:views k])]
+  (let [views (:views db)
+        rows (get views k)
+        marked (meta views)]
     (cond
       (nil? rows) (throw (ex-info "Unknown view" {:view k}))
-      (contains? (:shaped db) k) (:shown (get-in db [:plans k]))
+      ;; The map of views names those in a form in its metadata, so a
+      ;; database with none of them pays one test for nil here.
+      (nil? marked) rows
+      (contains? (:shaped marked) k) (:shown (get-in db [:plans k]))
       :else rows)))
+
+(defn- mark-shaped
+  "Record in the metadata of the map of views whether view k shows a form
+   other than its rows. assoc and dissoc on that map keep the metadata."
+  [db k shaped?]
+  (update db :views
+          (fn [views]
+            (let [names (:shaped (meta views) #{})
+                  names (if shaped? (conj names k) (disj names k))]
+              (with-meta views (when (seq names) {:shaped names}))))))
 
 (defn- check-name [db k]
   (when (or (not (keyword? k)) (= k :db/id)
@@ -134,7 +146,7 @@
                    (facts/publish k (zipmap tuples (repeat 1)))
                    (reread #(conj % k))))
              db)]
-    (-> (if (:shape plan) (update db :shaped conj k) db)
+    (-> (if (:shape plan) (mark-shaped db k true) db)
         (assoc-in [:plans k] plan)
         (assoc-in [:views k] tuples)
         ;; A view with a pulled column reads the database after every other
@@ -322,7 +334,7 @@
                    (facts/remove-field k (into #{} (map first) tuples))
                    (reread #(disj % k)))
                db)]
-      (-> (if (contains? (:shaped db) k) (update db :shaped disj k) db)
+      (-> (if (some? (meta (:views db))) (mark-shaped db k false) db)
           (update :order (fn [order] (filterv #(not= k %) order)))
           (update :plans dissoc k)
           (update :views dissoc k)
