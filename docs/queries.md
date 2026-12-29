@@ -772,8 +772,7 @@ and is returned once.
 
 The listed variables follow the rule of `or`. One that is not yet
 bound must be bound by every branch. One that is already bound may be
-left out of a branch. The vector lists each variable once and is not
-empty.
+left out of a branch. The vector lists each variable once.
 
 A value from outside reaches a branch only through the vector, and an
 `:in` input is no exception. A branch that compares against a
@@ -801,6 +800,27 @@ have somebody reporting to them.
 ```clojure
 (d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
 ;; => #{[2]}
+```
+
+The vector can list nothing. An `or-join` that shares no variable
+with the rest of the query is a test of the database. While some
+branch has a match, every row that reaches the `or-join` goes on,
+once. While none has, no row does. The first query below returns
+every name because somebody earns more than 110,000. The second
+returns none, since nobody is in Legal and nobody earns 1.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] (and [?p :salary ?pay] [(> ?pay 110000)]))]
+     db)
+;; => #{["Maya"] ["Bob"] ["Nora"]}
+
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] [?p :dept :legal] [?p :salary 1])]
+     db)
+;; => #{}
 ```
 
 A [view maintains a disjunction](differential.md#or) as it does any
@@ -894,12 +914,14 @@ with their manager when the manager is senior.
 A call to a rule of several definitions becomes an
 [`or-join`](#or-join) that lists the variables of the call and has a
 branch for each definition. A call to a rule of one definition
-becomes the clauses themselves.
+becomes the clauses themselves. When every argument of a call is a
+constant, the `or-join` lists nothing, and the call is a test of the
+database: `(senior 101)` lets every row through while Maya is
+senior.
 
 A call can stand wherever a clause can: in `:where`, in a branch of
 an `or` or an `or-join`, in an `(and …)` group and in the body of a
-rule. Inside `(not …)` it has to call a rule of one definition whose
-body is one pattern, since [`not` holds one pattern](#negation).
+rule.
 
 ```clojure
 (d/q '[:find ?name
@@ -909,11 +931,39 @@ body is one pattern, since [`not` holds one pattern](#negation).
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 ```
 
-A set of rules is checked when a query that takes it is compiled. A
-call to a name that no rule defines, or with the wrong number of
-arguments, is rejected. So is a definition with a constant in its
-head, with a head variable that its body never uses, or with a name
-that the language uses already, such as `or`.
+Inside `(not …)` a call has to name a rule of one definition whose
+body is one pattern, since [`not` holds one pattern](#negation). A
+variable inside `not` must be bound already, so a variable of the
+rule's own, and one that the call gives `_` for, is written `_` in
+the pattern. The query below asks who reports to nobody. A rule whose
+pattern holds such a variable in two positions is rejected inside
+`not`, since `_` cannot say that the two hold the same value.
+
+```clojure
+(d/q '[:find ?name
+       :in $ %
+       :where [?e :name ?name] (not (reports-to ?e _))]
+     db more-rules)
+;; => #{["Maya"]}
+```
+
+A set of rules is checked in two parts. The head of every definition
+is checked when a query that takes the set is compiled. A definition
+with a constant in its head, with a head variable that its body never
+uses, or with a name that the language uses already, such as `or`, is
+rejected whether or not the query calls it. A body is checked only
+where a call puts its clauses into a query, so a mistake in the body
+of a rule that the query never calls goes unnoticed. A call is
+rejected when no rule has its name, when it gives the wrong number of
+arguments, and when an argument is a list, since a call does not
+evaluate its arguments. An error in a clause that a rule gave names
+the rule whose body holds the clause.
+
+Two limits keep a set of rules from growing a query without bound. A
+call can stand at most 100 rules deep, and one query can replace at
+most 1,000 calls, a number that rules of several definitions reach
+quickly when they call one another, because each definition repeats
+the calls of its body.
 
 Rules are passed as any other [input](#arguments) is, so they are
 plain immutable data, and `%` can stand anywhere after `$`. `d/q`

@@ -61,6 +61,16 @@ object, since the calls were replaced by the clauses of those rules
 when the query was compiled. The steps hold no facts, so reusing them
 never changes a result.
 
+A query that is compiled again, because a scalar input beside the
+rules changed, replaces its calls again. That costs what compiling
+the query written out costs and a little more for each call that is
+replaced, whatever the size of the set: the checked definitions of a
+set of rules are kept with the
+rules object, so the set is read once and each later compile looks up
+only the rules it calls. Rules that had to be copied, because they
+were given as a lazy sequence or held something that can change, are
+read in full on every call.
+
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
 scalar and tuple [`:in` inputs](queries.md#inputs) if the query has

@@ -404,18 +404,22 @@ The results agree except in the cases below.
 | Case | DataScript 1.8.1 | EvaCol |
 | --- | --- | --- |
 | A rule that calls itself, directly or through other rules | Evaluated | Refused when a query calls it, with the path in the message. [`d/closure`](recursion.md#closure) maintains the pairs that a reference attribute reaches. A recursive rule that the query never calls is no obstacle. |
-| A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](queries.md#negation) |
+| A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](queries.md#negation). A variable of the rule's own, or one given `_`, is written `_` in the pattern, and a rule that holds such a variable twice is refused. |
+| A call inside `(not …)` whose arguments are all constants, `(not (mentor 2 1))` | Refused | Answered |
+| A constant as the argument of a variable that a `(not …)` in the body uses | Refused | Answered |
+| A rule that calls a rule that calls a third, as `great` does over `grand` over `mentor` | Refused: “Insufficient bindings” | Answered |
 | `_` as an argument | The blank is written into the body, so each place where the variable stood matches on its own | The variable stays one variable, which the rest of the query cannot read |
-| The head that lists first what must arrive bound, `[(rule [?a] ?b) …]` | Parsed, and the variables in the vector are then given no value. A pattern that uses one matches any value, and a predicate that uses one fails for want of a binding. | The variables in the vector are the first arguments. Nothing checks that they arrive bound, since each clause already says what it needs. |
-| A constant as the argument of a variable that an `or-join` in the body lists | Refused, since the constant is written into the vector of the `or-join` | The constant takes the variable's place, and leaves the vector |
-| A call with more arguments than the head has variables | The extra argument is ignored | Refused |
+| The head that lists first what must arrive bound, `[(rule [?a] ?b) …]` | Parsed, and not read as Datomic reads it. One variable in the vector is given no value: a pattern that uses it matches any value, and a predicate that uses it fails for want of a binding. With two, as in `[(r [?team ?pay] ?e) [?e :team ?team] [?e :pay ?pay]]`, the call `(r "Legal" 95 ?e)` returns nothing. | The variables in the vector are the first arguments, as in Datomic, so that call returns whoever is in Legal on a pay of 95. Nothing checks that they arrive bound, since each clause already says what it needs. An empty vector is refused. |
+| A constant as the argument of a variable that an `or-join` in the body lists | Refused, since the constant is written into the vector of the `or-join` | The constant takes the variable's place and leaves the vector, which may then [list nothing](queries.md#or-join) |
+| A call with more or fewer arguments than the head has variables | Answered. An extra argument is ignored, and a missing one leaves its variable open. | Refused |
 | A head variable that the body never uses | Accepted, and left unbound | Refused |
 | Rules given as a string of EDN | Read | Refused. Rules are data. |
 
 Both libraries refuse a call to a name that no rule defines, a call
 in a query that has no `%`, definitions of one name with different
-numbers of variables, a variable twice in one head and a definition
-with no clause. In both, a clause of a rule runs where the call
+numbers of variables, a variable twice in one head, a definition
+with no clause and a vector in a head that is not its first element.
+In both, a clause of a rule runs where the call
 stands, so a rule that tests a variable is called after the clause
 that binds it.
 

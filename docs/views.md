@@ -396,10 +396,10 @@ vector is the same object. The hire changed a row and built a new
 vector.
 
 In [the comparison](datascript-benchmarks.md#forms), a view that shows
-2,500 IDs as a vector takes about 0.11 ms to follow a transaction
-that adds one and build the vector again. A view of one count takes
-about 0.03 ms for the same transaction. The difference is the time to
-make the vector again, and it grows with the length of the vector.
+2,500 IDs as a vector takes several times as long to follow a
+transaction that adds one as a view of one count takes for the same
+transaction. The difference is the time to make the vector again,
+and it grows with the length of the vector.
 
 A [derived attribute](derive.md#derive) stores rows of an entity and
 a value, and `d/derive` rejects a query in any other form. A
@@ -598,8 +598,10 @@ rendering.
 | Give one raise and read the updated EvaCol view | 0.025 ms |
 
 In this run the saving on each raise repaid the cost of building the
-view after an estimated
-[28 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
+view after an estimated 28 edits and reads: 29.3 ms, divided by the
+1.065 ms that each read of the view saved.
+[The comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
+works the figure out again for its current recording.
 
 These figures describe one query, one size of database and one kind
 of edit. DataScript was faster at individual inserts and removals.

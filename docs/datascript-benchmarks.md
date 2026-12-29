@@ -321,18 +321,22 @@ with its clauses written out.
 
 EvaCol [replaces each call by the clauses of its rule](queries.md#rules)
 when it compiles the query, and keeps the compiled steps for the
-query and its rules. A query with rules is then the query written
-out, and each pair of rows took the same time to within the noise of
-the run: 0.85 ms and 0.8 ms for the first pair, 7.4 ms and 7.05 ms
-for the last. A rule of two definitions becomes an
+query and its rules. A query with rules then runs the steps of the
+query written out, so nothing in the query separates the two rows of
+a pair. On each of the three pages, the two EvaCol times of every
+pair at 20,000 people were within a tenth of each other. At 2,000
+people the first three pairs were as close. In the last pair the
+query with the rule was the slower on all three pages, by 8% to 31%,
+which the steps do not account for, since they are the same. A rule
+of two definitions becomes an
 [`or-join`](queries.md#or-join) with a branch for each, so the last
 two pairs are the [disjunctions above](#inputs-and-disjunction) under
 another name.
 
-DataScript evaluates a rule while the query runs. In this run each of
-its four queries with rules took longer than the query written out,
-from 21.2 ms against 19.4 ms in the last pair to 15.5 ms against
-10.8 ms in the first.
+DataScript evaluates a rule while the query runs. Its first three
+queries with rules took longer than the query written out on every
+page, at both sizes. The last did so on every page at 2,000 people,
+and on one page of the three at 20,000.
 
 A [view](views.md) over a query with rules is the view of the query
 written out, and is updated from the changed facts alone.
@@ -797,9 +801,10 @@ whole transaction.
 
 ### The effect of a smaller block { #does-a-smaller-block-help }
 
-With 64 rows per block in place of the default 512, removing people
-one at a time took about two thirds as long in EvaCol. Adding them
-one at a time took about an eighth less time in this run.
+With 64 rows per block in place of the default 512, EvaCol removed
+people one at a time in about half the time. Adding them one at a
+time took the same time with either size, to within the spread of
+the run.
 
 <!-- results:blocks -->
 
@@ -950,11 +955,15 @@ microseconds a person. Each map asks the index who holds its address before any 
 its facts is staged, and again when the address itself is staged.
 With one transaction per person the two took 14.5 ms and 11.6 ms.
 
-A lookup ref is resolved once. In this run the rows that set a salary
-through one were level with their twins:
-10.5 ms against 11 ms with one transaction per person, and 5.7 ms
-against 6.1 ms in a single transaction. The maps that refer to earlier
-maps were level too, at 19.6 ms against 19.9 ms. The maps with forward
+A lookup ref is resolved once, with one probe of the index, so it
+adds about what one of a map's lookups adds: a microsecond or two a
+person, and a millisecond or two over these 1,024 people. That is
+less than one row varies from page to page of a recording. In this
+one the by-ID twin of the fifth row took 11.0 ms, 11.4 ms and 8.0 ms
+on the three pages. So the table cannot tell the rows that set a
+salary through a lookup ref from their twins, nor the maps that refer
+to earlier maps: each came out ahead of its twin on two pages and
+behind on the third. The maps with forward
 references took half as long again as their twin, 2.3 ms against
 1.5 ms for 128 people, which is the price of the placeholders. A pull
 by lookup ref took more than twice as long as the same pull by ID,
@@ -1146,7 +1155,7 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   size uses three fresh pages. Each page uses five warmups and 21 samples,
   or two warmups and seven samples for employee loads, writes, new entities,
   transactions that name entities by value, three-attribute view builds
-  and graphs. The tables use the median of
+  and graphs. The queries with rules use the first. The tables use the median of
   the three page medians. Ratios use those times before display rounding.
 * The [workloads](https://github.com/day8/evacol/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
