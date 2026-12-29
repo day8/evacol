@@ -5,8 +5,10 @@
             [clojure.string :as str]
             [clojure.walk :as walk]
             [evacol.core :as d]
+            [evacol.facts :as facts]
             [evacol.maintained :as m]
-            [evacol.query :as query]))
+            [evacol.query :as query]
+            [evacol.rules :as expansion]))
 
 (def ^:private schema
   {:name  {:type :string}
@@ -48,7 +50,34 @@
     [(backed ?p ?m) [?p :boss ?m] (or-join [?p] [?p :tags :b] (and [?m :boss ?p] [?m :tags :flag]))]
     [(marked ?p) (or-join [?p] [?p :tags :flag] (and [?p :tags ?t] [(= ?t :lead)]))]
     [(marked-pair ?p ?q) (or-join [?p ?q] (and [?p :tags :flag] [?q :boss ?p])
-                                  (and [?p :tags ?t] [(= ?t :lead)] [?q :boss ?p]))]])
+                                  (and [?p :tags ?t] [(= ?t :lead)] [?q :boss ?p]))]
+    [(both ?e) (or-join [?e] [?e :tags :flag] [?e :tags :lead]) (or-join [?e] [?e :dept :sales] [?e :dept :ops])]
+    [(deep ?e) (or-join [?e] (and [?e :dept :eng] (or-join [?e] [?e :tags :a] [?e :level 5])) [?e :tags :flag])]
+    [(vip ?p) (or (senior ?p) [?p :dept :sales])]
+    [(managed ?p) (reports ?p _)]
+    [(own-boss ?m) [?m :boss ?m]]
+    [(linked ?a ?b) [?a :boss ?b]]
+    [(linked ?a ?b) [?b :boss ?a]]
+    ;; The head begins with a vector of the variables that arrive bound.
+    [(in-dept-at [?d ?least] ?p) [?p :dept ?d] [?p :level ?l] [(>= ?l ?least)]]])
+
+(defn- chain
+  "c0 is one pattern, and each cK calls the rule below it."
+  [n]
+  (into '[[(c0 ?x) [?x :tags :flag]]]
+        (map (fn [i] [(list (symbol (str "c" i)) '?x) (list (symbol (str "c" (dec i))) '?x)]))
+        (range 1 (inc n))))
+
+(defn- tower
+  "r0 has two definitions, and each rK has two that each call the rule below."
+  [k]
+  (into '[[(r0 ?x) [?x :tags :flag]] [(r0 ?x) [?x :tags :lead]]]
+        (mapcat (fn [i]
+                  (let [me (symbol (str "r" i))
+                        below (symbol (str "r" (dec i)))]
+                    [[(list me '?x) (list below '?x)]
+                     [(list me '?x) '[?x :name _] (list below '?x)]])))
+        (range 1 (inc k))))
 
 (defn- message [f]
   (try (f) nil (catch :default error (if (instance? ExceptionInfo error) (ex-message error) (str "RAW " error)))))
@@ -80,10 +109,20 @@
     (is (= #{[1] [2] [3] [5]} (d/q '[:find ?l :in $ % :where (senior ?l)] db rules)))
     (is (= #{[1 2] [2 1] [3 6] [6 3] [4 5] [5 4]}
            (d/q '[:find ?d ?b :in $ % :where (colleague ?d ?b)] db rules)))
-    (is (some? (message #(d/q '[:find ?l :in $ % :where (senior ?p) [(> ?l 0)]] db rules)))))
+    ;; ?l of the query is not the ?l of the rule, and nothing binds it.
+    (is (= "Expected a binary predicate or an arithmetic expression with a fresh output"
+           (message (fn [] (d/q '[:find ?l :in $ % :where (senior ?p) [(> ?l 0)]] db rules)))
+           (message (fn [] (d/q '[:find ?m :in $ % :where (skip ?p ?top) [(> ?m 0)]] db rules))))))
   (testing "the same rule called twice keeps its variables apart"
     (is (= #{[2 1] [3 1] [5 3]}
-           (d/q '[:find ?a ?b :in $ % :where (senior ?a) (senior ?b) (reports ?a ?b)] db rules))))
+           (d/q '[:find ?a ?b :in $ % :where (senior ?a) (senior ?b) (reports ?a ?b)] db rules)))
+    ;; 4 and 5 reach 1 through 3, and 6 through 2. Each call has its own
+    ;; variable for the one in between.
+    (is (= #{[4 4] [4 5] [4 6] [5 4] [5 5] [5 6] [6 4] [6 5] [6 6]}
+           (d/q '[:find ?a ?b :in $ % :where (skip ?a ?t) (skip ?b ?t)] db rules))))
+  (testing "a head that begins with a vector of the variables that arrive bound"
+    (is (= #{[2]} (d/q '[:find ?p :in $ % :where (in-dept-at :eng 5 ?p)] db rules)))
+    (is (= #{[3] [6]} (d/q '[:find ?p :in $ % :where (at :ops ?p)] db '[[(at [?d] ?p) [?p :dept ?d]]]))))
   (testing "$ before the name, and % anywhere after $"
     (is (= #{[4] [5]} (d/q '[:find ?p :in $ % :where ($ flagged ?p)] db rules)))
     (is (= #{[1] [3]} (d/q '[:find ?p :in $ ?city % :where (local ?p ?city)] db "Oslo" rules)))
@@ -183,23 +222,67 @@
    [:or-join-keeps-its-own-variable '[:find ?p ?m :in $ % :where (backed ?p ?m)] [:rules]
     '[:find ?p ?m :where [?p :boss ?m] (or-join [?p] [?p :tags :b] (and [?x :boss ?p] [?x :tags :flag]))] []]
    [:constant-into-or-join '[:find ?n :in $ % :where [?p :name ?n] (marked 5)] [:rules]
-    '[:find ?n :where [?p :name ?n]
-      (or-join [?u] (and [5 :tags :flag] [(+ 0 0) ?u]) (and [5 :tags ?t] [(= ?t :lead)] [(+ 0 0) ?u]))] []]
+    '[:find ?n :where [?p :name ?n] (or-join [] [5 :tags :flag] (and [5 :tags ?t] [(= ?t :lead)]))] []]
    [:constant-into-or-join-none '[:find ?n :in $ % :where [?p :name ?n] (marked 2)] [:rules]
-    '[:find ?n :where [?p :name ?n]
-      (or-join [?u] (and [2 :tags :flag] [(+ 0 0) ?u]) (and [2 :tags ?t] [(= ?t :lead)] [(+ 0 0) ?u]))] []]
+    '[:find ?n :where [?p :name ?n] (or-join [] [2 :tags :flag] (and [2 :tags ?t] [(= ?t :lead)]))] []]
    [:one-constant-into-or-join '[:find ?q :in $ % :where (marked-pair 3 ?q)] [:rules]
     '[:find ?q :where (or-join [?q] (and [3 :tags :flag] [?q :boss 3])
                                (and [3 :tags ?t] [(= ?t :lead)] [?q :boss 3]))] []]
    [:constant-through-a-rule '[:find ?n :in $ % :where [?p :name ?n] (elder 2)] [:rules]
     '[:find ?n :where [?p :name ?n]
-      (or-join [?u] (and [2 :level ?l] [(>= ?l 5)] [(+ 0 0) ?u]) (and [2 :tags :lead] [(+ 0 0) ?u]))] []]
+      (or-join [] (and [2 :level ?l] [(>= ?l 5)]) [2 :tags :lead])] []]
    [:constant-through-a-rule-none '[:find ?n :in $ % :where [?p :name ?n] (elder 4)] [:rules]
     '[:find ?n :where [?p :name ?n]
-      (or-join [?u] (and [4 :level ?l] [(>= ?l 5)] [(+ 0 0) ?u]) (and [4 :tags :lead] [(+ 0 0) ?u]))] []]
+      (or-join [] (and [4 :level ?l] [(>= ?l 5)]) [4 :tags :lead])] []]
    [:constant-through-a-rule-in-or '[:find ?p :in $ % :where [?p :name _] (or (elder ?p) [?p :dept :sales])] [:rules]
     '[:find ?p :where [?p :name _]
-      (or (or-join [?p] (and [?p :level ?l] [(>= ?l 5)]) [?p :tags :lead]) [?p :dept :sales])] []]])
+      (or (or-join [?p] (and [?p :level ?l] [(>= ?l 5)]) [?p :tags :lead]) [?p :dept :sales])] []]
+   ;; Two or-joins in one body, each left with nothing to list.
+   [:two-tests-in-a-body '[:find ?p :in $ % :where [?p :name _] (both 5)] [:rules]
+    '[:find ?p :where [?p :name _] (or-join [] [5 :tags :flag] [5 :tags :lead])
+      (or-join [] [5 :dept :sales] [5 :dept :ops])] []]
+   [:two-tests-twice '[:find ?p :in $ % :where [?p :name _] (both 5) (both 4)] [:rules]
+    '[:find ?p :where [?p :name _] (or-join [] [5 :tags :flag] [5 :tags :lead])
+      (or-join [] [5 :dept :sales] [5 :dept :ops]) (or-join [] [4 :tags :flag] [4 :tags :lead])
+      (or-join [] [4 :dept :sales] [4 :dept :ops])] []]
+   [:a-test-inside-a-test '[:find ?p :in $ % :where [?p :name _] (deep 2)] [:rules]
+    '[:find ?p :where [?p :name _]
+      (or-join [] (and [2 :dept :eng] (or-join [] [2 :tags :a] [2 :level 5])) [2 :tags :flag])] []]
+   ;; A call of constants in a branch of or binds nothing, as the other branch does.
+   [:constants-in-a-branch-of-or
+    '[:find ?p :in $ % :where [?p :name _] (or (and [?p :dept :eng] (senior 3)) [?p :dept :ops])] [:rules]
+    '[:find ?p :where [?p :name _]
+      (or (and [?p :dept :eng] (or-join [] (and [3 :level ?l] [(>= ?l 5)]) [3 :tags :lead])) [?p :dept :ops])] []]
+   [:constants-into-an-or-in-a-body '[:find ?n :in $ % :where [?x :name ?n] (vip 3)] [:rules]
+    '[:find ?n :where [?x :name ?n]
+      (or (or-join [] (and [3 :level ?l] [(>= ?l 5)]) [3 :tags :lead]) [3 :dept :sales])] []]
+   ;; Under not, a blank and a variable of the rule's own are written _.
+   [:not-with-a-blank '[:find ?p :in $ % :where [?p :name _] (not (reports ?p _))] [:rules]
+    '[:find ?p :where [?p :name _] (not [?p :boss _])] []]
+   [:not-with-a-blank-first '[:find ?p :in $ % :where [?p :name _] (not (reports _ ?p))] [:rules]
+    '[:find ?p :where [?p :name _] (not [_ :boss ?p])] []]
+   [:not-with-a-variable-of-the-rule '[:find ?p :in $ % :where [?p :name _] (not (tagged ?p))] [:rules]
+    '[:find ?p :where [?p :name _] (not [?p :tags _])] []]
+   [:not-through-two-rules '[:find ?p :in $ % :where [?p :name _] (not (managed ?p))] [:rules]
+    '[:find ?p :where [?p :name _] (not [?p :boss _])] []]
+   [:not-with-one-variable-twice '[:find ?p :in $ % :where [?p :name _] (not (own-boss ?p))] [:rules]
+    '[:find ?p :where [?p :name _] (not [?p :boss ?p])] []]
+   [:not-of-constants '[:find ?p :in $ % :where [?p :name _] (not (reports 2 1))] [:rules]
+    '[:find ?p :where [?p :name _] (not [2 :boss 1])] []]
+   ;; Each use of a rule of one definition has its own copy of the rule's variables.
+   [:one-definition-twice '[:find ?a ?b :in $ % :where (skip ?a ?t) (skip ?b ?t)] [:rules]
+    '[:find ?a ?b :where [?a :boss ?m] [?m :boss ?t] [?b :boss ?n] [?n :boss ?t]] []]
+   ;; One variable given twice is listed once.
+   [:one-variable-twice-into-an-or-join '[:find ?x :in $ % :where (marked-pair ?x ?x)] [:rules]
+    '[:find ?x :where (or-join [?x] (and [?x :tags :flag] [?x :boss ?x])
+                               (and [?x :tags ?t] [(= ?t :lead)] [?x :boss ?x]))] []]
+   [:one-variable-twice-to-several-definitions '[:find ?x :in $ % :where (linked ?x ?x)] [:rules]
+    '[:find ?x :where (or-join [?x] [?x :boss ?x] [?x :boss ?x])] []]
+   ;; A blank leaves the rule a variable of its own, which a branch of or cannot bring.
+   [:blank-inside-or '[:find ?p :in $ % :where [?p :name _] (or (reports ?p _) [?p :dept :sales])] [:rules]
+    '[:find ?p :where [?p :name _] (or [?p :boss _] [?p :dept :sales])] []]
+   [:bracketed-head '[:find ?p :in $ % :where (in-dept-at :eng 5 ?p)] [:rules]
+    '[:find ?p :where [?p :dept :eng] [?p :level ?l] [(>= ?l 5)]] []]])
 
 (defn- given [inputs] (mapv #(if (= :rules %) rules %) inputs))
 
@@ -271,7 +354,8 @@
                              ['(senior 3) everyone] ['(senior 6) #{}] ['(flagged 4) everyone]
                              ['(flagged 1) #{}] ['(reports 2 1) everyone] ['(reports 1 2) #{}]
                              ['(senior-boss 6 2) everyone] ['(senior-boss 5 3) everyone]
-                             ['(senior-boss 2 6) #{}]]]
+                             ['(senior-boss 2 6) #{}] ['(both 5) everyone] ['(both 1) #{}]
+                             ['(deep 2) everyone] ['(deep 3) #{}] ['(vip 3) everyone] ['(vip 6) #{}]]]
       (is (= expected (ask db call)) (pr-str call)))
     (testing "and a view of one follows the facts it tests"
       (let [view (d/materialise db :v '[:find ?n :in $ % :where [_ :name ?n] (marked 5)] rules)
@@ -373,7 +457,145 @@
             given (seq box)]
         (is (= #{[1] [5]} (d/q q db given)))
         (aset box 0 (first flags))
-        (is (= #{[4] [5]} (d/q q db given)))))))
+        (is (= #{[4] [5]} (d/q q db given)))))
+    (testing "a collection beside the rules is checked on each call, so the plan is not kept"
+      (let [compile query/compile-query
+            calls (volatile! 0)
+            q '[:find ?p :in $ % [?d ...] :where [?p :dept ?d] (senior ?p)]]
+        (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
+          (dotimes [_ 3] (is (= #{[1] [2]} (d/q q db rules [:eng]))))
+          (is (= 3 @calls)))))
+    (testing "a view keeps its own copy of a collection given beside the rules"
+      (let [box (to-array [:eng])
+            q '[:find ?p :in $ % [?d ...] :where [?p :dept ?d] (senior ?p)]
+            view (d/materialise db :v q rules (seq box))]
+        (aset box 0 :ops)
+        (is (= #{[1] [2]} (d/view view :v)))
+        (is (= #{[1] [2]} (d/view (d/restore (d/snapshot view)) :v)))
+        (is (= #{[2]} (d/view (d/db-with (d/restore (d/snapshot view)) [[:db/retract 1 :tags :lead]]) :v)))))))
+
+(deftest a-set-of-rules-is-read-once
+  (let [q '[:find ?p :in $ % ?tag :where (has ?p ?tag)]
+        mine '[[(has ?p ?tag) [?p :tags ?tag]] [(unused ?p) [?p :nope 1]]]]
+    (is (not (expansion/kept? mine)))
+    (is (= #{[1] [2]} (d/q q db mine :a)))
+    (is (expansion/kept? mine))
+    ;; Another value of the scalar compiles the query again, with the rules as they were read.
+    (is (= #{[4] [5]} (d/q q db mine :flag)))
+    (is (= #{[1] [5]} (d/q q db mine :lead)))
+    (testing "a rule that the query does not call has only its head checked"
+      (is (= "Expected [entity known-attribute value]. The clause comes from a call to rule unused"
+             (message (fn [] (d/q '[:find ?p :in $ % :where (unused ?p)] db mine))))))
+    (testing "rules that had to be copied are read on each call"
+      (let [box (to-array mine)
+            given (seq box)]
+        (is (= #{[1] [2]} (d/q q db given :a)))
+        (is (not (expansion/kept? given)))
+        (aset box 0 '[(has ?p ?tag) [?p :tags ?tag] [?p :dept :eng]])
+        (is (= #{[1] [2]} (d/q q db given :a)))
+        (is (= #{} (d/q q db given :flag)))))
+    (testing "rules that are refused are not kept"
+      (let [bad '[[(has ?p ?tag) [?p :tags ?tag]] [(lost ?p ?q) [?p :name _]]]]
+        (dotimes [_ 2]
+          (is (str/starts-with? (message (fn [] (d/q q db bad :a))) "Rule lost lists ?q in its head")))
+        (is (not (expansion/kept? bad)))))))
+
+(deftest a-cons-is-immutable-only-over-a-list
+  (is (facts/immutable? (cons 1 '(2 3))))
+  (is (facts/immutable? (cons 1 nil)))
+  (is (facts/immutable? (list* 1 2 '(3))))
+  (is (facts/immutable? (conj (cons 1 '(2)) 0)))
+  (is (not (facts/immutable? (cons 1 (seq (to-array [2]))))))
+  (is (not (facts/immutable? (cons 1 (cons 2 (map identity [3]))))))
+  (is (not (facts/immutable? (cons 1 (list (js-obj))))))
+  ;; The walk ends at the first tail that is not a cons, so a sequence
+  ;; without an end is answered at once.
+  (is (not (facts/immutable? (cons 1 (repeat 2)))))
+  (is (not (facts/immutable? (cons 1 (iterate inc 2)))))
+  (let [q '[:find ?p :in $ % :where (chosen ?p)]
+        lead '[(chosen ?p) [?p :tags :lead]]
+        flag '[(chosen ?p) [?p :tags :flag]]
+        other '[(other ?p) [?p :name _]]]
+    (testing "rules built with cons over an array are copied, and read on each call"
+      (let [box (to-array [lead])
+            given (cons other (seq box))]
+        (is (= #{[1] [5]} (d/q q db given)))
+        (is (not (expansion/kept? given)))
+        (aset box 0 flag)
+        (is (= #{[4] [5]} (d/q q db given)))))
+    (testing "rules and a query built with cons or list* over lists are kept"
+      (let [compile query/compile-query
+            calls (volatile! 0)
+            consed (cons lead (list other))
+            starred (list* flag other '())
+            built [:find '?p :where (cons 'or '([?p :tags :flag] [?p :tags :lead]))]
+            starred-query [:find '?p :where (list* 'or '[?p :tags :flag] '([?p :tags :a]))]]
+        (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
+          (dotimes [_ 3] (is (= #{[1] [5]} (d/q q db consed))))
+          (is (= 1 @calls))
+          (dotimes [_ 3] (is (= #{[4] [5]} (d/q q db starred))))
+          (is (= 2 @calls))
+          (dotimes [_ 3] (is (= #{[1] [4] [5]} (d/q built db))))
+          (is (= 3 @calls))
+          (dotimes [_ 3] (is (= #{[1] [2] [4] [5]} (d/q starred-query db))))
+          (is (= 4 @calls)))))
+    (testing "rules or a clause without an end are refused, and at once"
+      (is (= "Invalid computed query form" (message (fn [] (d/q q db (cons lead (repeat other)))))))
+      (is (= "Invalid computed query form"
+             (message (fn [] (d/q [:find '?p :where (cons 'or (repeat '[?p :name _]))] db))))))))
+
+(deftest rules-are-bounded-in-depth-and-in-number-of-calls
+  (testing "a call can stand 100 rules deep"
+    (is (= #{[4] [5]} (d/q '[:find ?x :in $ % :where (c99 ?x)] db (chain 99))))
+    (is (= (str "The call to rule c0 is more than 100 rules deep, under c100 → c99 → c98 → c97 → …. "
+                "A chain of rules that long is not supported")
+           (message (fn [] (d/q '[:find ?x :in $ % :where (c100 ?x)] db (chain 100))))
+           (message (fn [] (d/materialise db :v '[:find ?x :in $ % :where (c100 ?x)] (chain 100))))))
+    (is (str/starts-with? (message (fn [] (d/q '[:find ?x :in $ % :where (c700 ?x)] db (chain 700))))
+                          "The call to rule c600 is more than 100 rules deep, under c700 → c699 → c698 → c697 → …")))
+  (testing "a query can come to 1,000 calls"
+    ;; rK expands twice the calls of the rule below it and one more: 511 for r8.
+    (is (= #{[1] [4] [5]} (d/q '[:find ?x :in $ % :where (r8 ?x)] db (tower 8))))
+    (let [said (message (fn [] (d/q '[:find ?x :in $ % :where (r9 ?x)] db (tower 9))))]
+      (is (str/starts-with? said "The rules of this query come to more than 1,000 calls"))
+      (is (str/includes? said "A rule of several definitions that calls another multiplies the clauses"))
+      (is (re-find #"The count ran out in rule r\d$" said))
+      (is (= said (message (fn [] (d/materialise db :v '[:find ?x :in $ % :where (r9 ?x)] (tower 9)))))))
+    ;; Written out, r40 would be some million million clauses.
+    (is (str/starts-with? (message (fn [] (d/q '[:find ?x :in $ % :where (r40 ?x)] db (tower 40))))
+                          "The rules of this query come to more than 1,000 calls"))))
+
+(deftest an-error-names-the-rule-whose-body-holds-the-clause
+  (let [said (fn [query given] (message (fn [] (d/q query db given))))
+        unknown "Expected [entity known-attribute value]"]
+    (is (= (str unknown ". The clause comes from a call to rule inner")
+           (said '[:find ?p :in $ % :where (outer ?p)] '[[(outer ?p) (inner ?p)] [(inner ?p) [?p :nope 1]]])
+           ;; outer is an or-join here, and inner's clause stands in a branch of it.
+           (said '[:find ?p :in $ % :where (outer ?p)]
+                 '[[(outer ?p) (inner ?p)] [(outer ?p) [?p :level 9]] [(inner ?p) [?p :nope 1]]])
+           (said '[:find ?p :in $ % :where (outer ?p)]
+                 '[[(outer ?p) [?p :level ?l] (inner ?p ?l)] [(outer ?p) [?p :level 9]]
+                   [(inner ?p ?l) [?p :name ?n] [?p :nope ?l]] [(inner ?p ?l) [?p :city ?l]]])))
+    ;; The not is a list in a branch of outer's or-join, and keeps the mark of inner.
+    (is (= "Negation requires bound variables or wildcards. Nil is not a fact. The clause comes from a call to rule inner"
+           (said '[:find ?p :in $ % :where (outer ?p)]
+                 '[[(outer ?p) [?p :name _] (inner ?p)] [(outer ?p) [?p :level 9]]
+                   [(inner ?p) [?p :name _] (not [?q :boss ?p])]])))
+    (testing "in a branch of the query's own or and or-join"
+      (is (= (str unknown ". The clause comes from a call to rule odd")
+             (said '[:find ?p :in $ % :where (or (odd ?p) [?p :dept :ops])] '[[(odd ?p) [?p :nope 1]]])
+             (said '[:find ?p :in $ % :where (or-join [?p] (and [?p :name ?n] (odd ?p)) [?p :dept :ops])]
+                   '[[(odd ?p) [?p :nope 1]]]))))
+    (testing "a clause that the query wrote names no rule"
+      (is (= unknown (said '[:find ?p :in $ % :where (or (flagged ?p) [?p :nope 1])] rules)))
+      (is (= unknown (said '[:find ?p :in $ % :where (flagged ?p) [?p :nope 1]] rules)))
+      (is (= "Every branch of or must bind the same variables"
+             (said '[:find ?p :in $ % :where [?p :name _] (or (tagged ?q) [?p :dept :ops])] rules))))
+    (testing "a message that ends in a period keeps one"
+      (is (= (str "Negation requires bound variables or wildcards. Nil is not a fact. "
+                  "The clause comes from a call to rule lone")
+             (said '[:find ?p :in $ % :where [?p :name _] (lone ?p)]
+                   '[[(lone ?p) [?p :name _] (not [?q :boss ?p])]]))))))
 
 (deftest rules-are-any-finite-immutable-collection
   (let [q '[:find ?p :in $ % :where (flagged ?p)]
@@ -425,17 +647,54 @@
            ["not takes one pattern" '[:find ?p :in $ % :where [?p :name _] (not (senior ?p))] rules]
            ["not takes one pattern" '[:find ?p :in $ % :where [?p :name _] (not (colleague ?p 1))] rules]
            ["not takes one pattern" '[:find ?p :in $ % :where [?p :name _] (not (unranked ?p))] rules]
-           ["Negation requires bound variables or wildcards" '[:find ?p :in $ % :where [?p :name _] (not (tagged ?p))] rules]
+           ;; _ cannot say that two places hold the same value.
+           ["A rule called inside not gives one pattern, in which a variable of its own or one that the call leaves blank is written _. ?m stands twice in [?m :boss ?m]"
+            '[:find ?p :in $ % :where [?p :name _] (not (own-boss _))] rules]
+           ["?x stands twice in [?x :boss ?x]" '[:find ?p :in $ % :where [?p :name _] (not (lonely _))]
+            '[[(lonely ?x) (self ?x)] [(self ?m) [?m :boss ?m]]]]
+           ["given no rules" '[:find ?p :where [?p :name _] (not (flagged ?p))]]
+           ["given no rules" '[:find ?p :where [?p :name _] (or [?p :dept :ops] (not ($ flagged ?p)))]]
+           ["After $ a call names its rule, as in ($ rule ?x)" '[:find ?p :in $ % :where [?p :name _] ($)] rules]
+           ["After $ a call names its rule, as in ($ rule ?x)" '[:find ?p :in $ % :where [?p :name _] ($ 5 ?p)] rules]
+           ["An argument of a call is a variable, a constant or _. (foo) is a list, and a call does not evaluate one"
+            '[:find ?p :in $ % :where (has ?p (foo))] rules]
+           ["An argument of a call is a variable, a constant or _. (inc 1) is a list"
+            '[:find ?p :in $ % :where [?p :name _] (not (has ?p (inc 1)))] rules]
+           ["A clause of a rule is a vector or a list. Rule r holds :oops" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r ?p) :oops [?p :name _]]]]
+           ["A clause of a rule is a vector or a list. Rule r holds 7" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r ?p) [?p :name _] 7]]]
+           ["A clause of a rule is a vector or a list. Rule r holds \"text\"" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r ?p) "text" [?p :name _]]]]
+           ["A clause of a rule is a vector or a list. Rule r holds true" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r ?p) [?p :name _] true]]]
+
+           ["A clause of a rule is a vector or a list. Rule r holds ?q" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r ?p) [?p :name _] ?q]]]
+           ;; The vector of variables that arrive bound comes first, and holds one or more.
+           ["The head of rule r can begin with a vector of the variables that arrive bound, as in [(r [?a ?b] ?c) …]. The vector comes first and holds at least one variable"
+            '[:find ?p :in $ % :where [?p :name _]] '[[(r ?p [?q]) [?p :boss ?q]]]]
+           ["The head of rule r can begin with a vector" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r [?q] [?p]) [?p :boss ?q]]]]
+           ["The head of rule r can begin with a vector" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r [] ?p) [?p :name _]]]]
+           ["The head of rule r can begin with a vector" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r [[?p]]) [?p :name _]]]]
+           ["A rule is [(name ?variable …) clause …]" '[:find ?p :in $ % :where [?p :name _]] '[[(r) [?p :name _]]]]
+           ["The head of rule r can begin with a vector" '[:find ?p :in $ % :where [?p :name _]] '[[(r []) [?p :name _]]]]
+           ["The head of rule r lists each of its variables once" '[:find ?p :in $ % :where [?p :name _]]
+            '[[(r [?p ?p]) [?p :name _]]]]
+           ;; The cycle is named from where it begins, wherever it was entered.
+           ["Rule a calls itself, through a → b → a. A call" '[:find ?x :in $ % :where (start ?x)]
+            '[[(start ?x) [?x :name _] (a ?x)] [(a ?x) (b ?x)] [(b ?x) [?x :name _] (a ?x)]]]
            ["Expected [entity known-attribute value]. The clause comes from a call to rule odd"
             '[:find ?p :in $ % :where (odd ?p)] '[[(odd ?p) [?p :nope 1]]]]
-           ["The clause comes from a call to rule outer" '[:find ?p :in $ % :where (outer ?p)]
-            '[[(outer ?p) (inner ?p)] [(inner ?p) [?p :nope 1]]]]
+
            ["Expected a binary predicate or an arithmetic expression with a fresh output. The clause comes from a call to rule big"
             '[:find ?p :in $ % :where (big ?p)] '[[(big ?p) [?p :level 9]] [(big ?p) [(> ?p 5)]]]]
            ["Expected a binary predicate or an arithmetic expression with a fresh output. The clause comes from a call to rule big"
             '[:find ?p :in $ % :where (big ?p)] '[[(big ?p) [(> ?p 5)]]]]
-           ["The clause comes from a call to rule tagged" '[:find ?p :in $ % :where [?p :name _] (or (tagged ?q) [?p :dept :ops])]
-            rules]
+
            ["Invalid :find term or unbound variable" '[:find ?l :in $ % :where (senior ?p)] rules]
            ;; What an or-join cannot list is refused in a rule as it is in a query.
            ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule needs"
@@ -443,9 +702,7 @@
             '[[(needs ?p ?l) (or-join [[?l] ?p] [?p :dept :eng] (and [?p :city "Oslo"] [(> ?l 2)]))]]]
            ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule needs"
             '[:find ?p :in $ % :where (needs ?p 3)]
-            '[[(needs ?p ?l) (or-join [[?l] ?p] [?p :dept :eng] (and [?p :city "Oslo"] [(> ?l 2)]))]]]
-           ["Expected (or-join [?variable …] branch …). The clause comes from a call to rule bare"
-            '[:find ?p :in $ % :where (bare ?p)] '[[(bare ?p) [?p :name _] (or-join [] [?p :dept :eng])]]]]]
+            '[[(needs ?p ?l) (or-join [[?l] ?p] [?p :dept :eng] (and [?p :city "Oslo"] [(> ?l 2)]))]]]]]
     (let [said (message #(apply d/q query db inputs))]
       (is (and (some? said) (str/includes? said expected) (not (str/starts-with? said "RAW")))
           (str (pr-str query) " said " (pr-str said)))

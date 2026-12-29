@@ -538,6 +538,32 @@
           (is (not= 1 (first (pay left))) (pr-str query))))
       (close!))))
 
+(deftest a-live-query-with-an-or-join-that-lists-nothing-follows-edits
+  ;; The or-join shares no variable with the query. It lets every row
+  ;; through while someone is on team C or earns 90, and none otherwise.
+  (let [db (example)
+        query '[:find ?e :in $ ?t
+                :where [?e :team ?t] (or-join [] [?x :team "C"] (and [?x :salary ?s] [(>= ?s 90)]))]
+        handler (live/query [] query)
+        [read! close!] (reaction (fn [db] (handler db [:team "A"])))
+        fresh (fn [db] (d/q query db "A"))]
+    (is (= #{} (read! db) (fresh db)))
+    (reduce (fn [before [tx expected]]
+              (let [child (d/db-with before tx)]
+                (is (= expected (fresh child) (read! child)) (pr-str tx))
+                child))
+            db
+            [[[{:db/id 3 :team "C"}] #{[1] [2]}]
+             [[{:db/id 4 :team "A" :salary 95}] #{[1] [2] [4]}]
+             [[{:db/id 3 :team "B"}] #{[1] [2] [4]}]
+             [[{:db/id 4 :salary 10}] #{}]
+             [[{:db/id 5 :team "C" :salary 99}] #{[1] [2] [4]}]
+             [[[:db/retractEntity 5] {:db/id 1 :team "B"}] #{}]])
+    (is (= 6 (:advances (live/status read!))))
+    (is (= 1 (:builds (live/status read!))))
+    (close!)
+    (is (nil? (live/status read!)))))
+
 (deftest a-live-query-with-rules-follows-edits-and-lets-go
   (let [db (example)
         rules '[[(peer ?a ?b) [?a :team ?t] [?b :team ?t] [(not= ?a ?b)]]

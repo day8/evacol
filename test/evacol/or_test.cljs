@@ -174,8 +174,12 @@
             '[:find ?e :where (and [?e :dept :eng] [?e :level 5])]]
            ["An (and …) group is only a branch of or"
             '[:find ?e :where (or [?e :dept :eng] (and [?e :level 5] (and [?e :city "Oslo"])))]]
-           ["Expected (or-join [?variable …] branch …)"
+           ;; A vector that lists nothing shares nothing, so ?e is the branch's own.
+           ["Invalid :find term or unbound variable"
             '[:find ?e :where (or-join [] [?e :dept :eng])]]
+           ["Expected (or-join [?variable …] branch …)"
+            '[:find ?e :where [?e :name _] (or-join () [?e :dept :eng])]]
+           ["Expected at least one branch" '[:find ?e :where [?e :name _] (or-join [])]]
            ["Expected (or-join [?variable …] branch …)"
             '[:find ?e :where (or-join ?e [?e :dept :eng])]]
            ["Expected (or-join [?variable …] branch …)"
@@ -505,3 +509,112 @@
                (str i " " k)))
          after))
      start (range 400))))
+
+;; An or-join whose vector lists nothing shares no variable with the rest
+;; of the query. It is a test that some branch matches: every binding that
+;; reaches it passes once, or none does.
+
+(defn- holds? [db query]
+  (boolean (seq (d/q query db))))
+
+(defn- fact? [db e a v]
+  (boolean (seq (d/q [:find '?x :in '$ '?e '?v :where ['?e a '?x] '[(= ?x ?v)]] db e v))))
+
+(def ^:private names '[:find ?n :where [?p :name ?n]])
+(def ^:private in-dept '[:find ?p :in $ ?d :where [?p :name _] [?p :dept ?d]])
+
+(def ^:private tests-of-a-fact
+  ;; A name, a query, and what the query gives, worked out from queries
+  ;; that hold no or-join.
+  [[:after '[:find ?n :where [?p :name ?n] (or-join [] [5 :tags :c] (and [5 :level ?l] [(> ?l 4)]))]
+    (fn [db] (if (or (fact? db 5 :tags :c) (holds? db '[:find ?l :where [5 :level ?l] [(> ?l 4)]]))
+               (d/q names db)
+               #{}))]
+   [:before '[:find ?n :where (or-join [] [2 :tags :c] (and [2 :level ?l] [(>= ?l 5)])) [?p :name ?n]]
+    (fn [db] (if (or (fact? db 2 :tags :c) (holds? db '[:find ?l :where [2 :level ?l] [(>= ?l 5)]]))
+               (d/q names db)
+               #{}))]
+   ;; A branch whose own variables many facts match lets each row through once.
+   [:once '[:find (count ?p) (sum ?l) :where [?p :level ?l] (or-join [] [?x :tags :c] [?x :boss 3])]
+    (fn [db] (if (or (holds? db '[:find ?x :where [?x :tags :c]]) (holds? db '[:find ?x :where [?x :boss 3]]))
+               (d/q '[:find (count ?p) (sum ?l) :where [?p :level ?l]] db)
+               #{}))]
+   [:two '[:find ?p :where [?p :name _] (or-join [] [4 :tags :c] [4 :tags :a])
+           (or-join [] [3 :dept :ops] [3 :dept :eng])]
+    (fn [db] (if (and (or (fact? db 4 :tags :c) (fact? db 4 :tags :a))
+                      (or (fact? db 3 :dept :ops) (fact? db 3 :dept :eng)))
+               (d/q '[:find ?p :where [?p :name _]] db)
+               #{}))]
+   [:one-branch '[:find ?n :where [?p :name ?n] (or-join [] (and [?x :level ?l] [(> ?l 5)]))]
+    (fn [db] (if (holds? db '[:find ?x :where [?x :level ?l] [(> ?l 5)]]) (d/q names db) #{}))]
+   [:nested '[:find ?n :where [?p :name ?n]
+              (or-join [] (and [1 :tags :a] (or-join [] [2 :level 5] [2 :tags :c])) [4 :dept :ops])]
+    (fn [db] (if (or (and (fact? db 1 :tags :a) (or (fact? db 2 :level 5) (fact? db 2 :tags :c)))
+                     (fact? db 4 :dept :ops))
+               (d/q names db)
+               #{}))]
+   ;; In a branch it decides for that branch alone.
+   [:in-or '[:find ?p :where [?p :name _]
+             (or (and [?p :dept :eng] (or-join [] [3 :level 5] [3 :tags :a])) [?p :dept :ops])]
+    (fn [db] (set/union (d/q in-dept db :ops)
+                        (if (or (fact? db 3 :level 5) (fact? db 3 :tags :a)) (d/q in-dept db :eng) #{})))]
+   [:in-or-join '[:find ?p :where [?p :name _]
+                  (or-join [?p] (and [?p :dept :eng] (or-join [] [?x :boss 1] [?x :tags :b])) [?p :dept :ops])]
+    (fn [db] (set/union (d/q in-dept db :ops)
+                        (if (or (holds? db '[:find ?x :where [?x :boss 1]])
+                                (holds? db '[:find ?x :where [?x :tags :b]]))
+                          (d/q in-dept db :eng)
+                          #{})))]])
+
+(def ^:private test-edits
+  ;; The same 150 transactions on every run, from a small generator.
+  (let [state (volatile! 7)
+        roll (fn [n] (vswap! state #(mod (* % 48271) 2147483647)) (mod (quot @state 7) n))]
+    (vec (for [i (range 150)]
+           (let [e (inc (roll 6))
+                 f (inc (roll 6))]
+             (case (roll 9)
+               0 [[:db/add e :level (roll 7)]]
+               1 [[:db/add e :tags (nth [:a :b :c] (roll 3))]]
+               2 [[:db/retract e :tags (nth [:a :b :c] (roll 3))]]
+               3 [[:db/add e :boss f]]
+               4 [[:db/add e :dept (nth [:eng :ops :sales] (roll 3))]]
+               5 [[:db/retract e :level] [:db/add f :tags :c]]
+               6 [[:db/retractEntity e]]
+               7 [{:db/id e :name (str "N" i) :dept :eng :level 5} [:db/add f :boss e]]
+               8 [[:db/retract e :boss] [:db/retract f :tags :c] [:db/retract f :tags :a]]))))))
+
+(deftest an-or-join-that-lists-nothing-tests-for-a-match
+  (testing "every branch fails, or one matches"
+    (is (= #{} (d/q '[:find ?n :where [?p :name ?n] (or-join [] [1 :tags :c] [1 :level 9])] db)))
+    (is (= (d/q names db) (d/q '[:find ?n :where [?p :name ?n] (or-join [] [1 :tags :c] [1 :level 3])] db)))
+    (is (= (d/q names db) (d/q '[:find ?n :where (or-join [] [1 :tags :c] [1 :level 3]) [?p :name ?n]] db))))
+  (testing "a binding passes once, however many branches and facts match"
+    (is (= #{[5]} (d/q '[:find (count ?p) :where [?p :name _]
+                         (or-join [] [1 :tags :a] [1 :tags :b] [?x :level ?l])]
+                       db))))
+  (testing "a variable in a branch is the branch's own, whatever the query calls its variables"
+    ;; ?p outside is each person. ?p inside is anyone in sales.
+    (is (= #{[1] [2] [3] [4] [5]} (d/q '[:find ?p :where [?p :name _] (or-join [] [?p :dept :sales])] db)))
+    (is (= #{} (d/q '[:find ?p :where [?p :name _] (or-join [] [?p :dept :legal])] db))))
+  (testing "fresh and as a view, through every transaction"
+    (let [start (m/register db (mapv (fn [[k query]] [k query]) tests-of-a-fact))
+          seen (volatile! {})
+          end (reduce
+               (fn [db tx]
+                 (let [report (d/with db tx)
+                       after (:db-after report)]
+                   (doseq [[k query expected] tests-of-a-fact]
+                     (let [now (d/view after k)]
+                       (vswap! seen update k (fnil conj #{}) (boolean (seq now)))
+                       (is (= (expected after) (d/q query after) now) (str k " after " (pr-str tx)))
+                       (is (= (m/difference (d/view db k) now) (get-in report [:view-changes k] {}))
+                           (str k " changes after " (pr-str tx)))))
+                   after))
+               start test-edits)
+          back (d/restore (d/snapshot end))]
+      ;; Each test passed in some state and failed in another.
+      (doseq [k [:after :before :once :two :one-branch :nested]]
+        (is (= #{true false} (get @seen k)) (str k)))
+      (doseq [[k] tests-of-a-fact]
+        (is (= (d/view end k) (d/view back k)) (str k))))))
