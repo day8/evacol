@@ -496,7 +496,12 @@ A pulled column sets three limits on a view.
   [throws, and no database is produced](#views-can-reject-a-transaction).
   A `get-else` default that feeds the variable must be an ID for the
   same reason: with a default of 0, retracting the attribute from one
-  entity is such a transaction.
+  entity is such a transaction. The rule holds for every row of the
+  query. A view with [an order and a limit](#windows) pulls the
+  entities of its window alone, and it still reads the pulled
+  position of each row that enters the result. So the transaction
+  that is refused is the one that writes the value, wherever its row
+  stands in the order.
 * **A map can nest only as deep as a row can be hashed.** A
   recursive pattern that would nest a map some thousands of levels
   deep is refused by `d/materialise`, and a transaction that would
@@ -504,6 +509,15 @@ A pulled column sets three limits on a view.
   a [fresh query](queries.md#pull-in-find), and it holds for a view of
   any size and in any [form](#forms): a fresh query meets it only in a
   result of more than eight rows.
+* **Under an order and a limit, a map is examined when its row enters
+  the window.** How deep a map nests is known only once it is pulled,
+  and a view with [a window](#windows) pulls the rows of the window
+  and no others. Such a view is therefore built while a row with a
+  map that deep stands after its window, and it refuses the
+  transaction that would bring the row in. That transaction need not
+  touch the row or its map: retracting a row above it moves it up,
+  and the retraction is what throws. A recursion with a depth, such as
+  `{:manager 100}`, keeps every map shallow and rules this out.
 
 A view with a pulled column is updated after every other view in a
 transaction, whatever the order of registration. Its maps can show a
@@ -656,7 +670,7 @@ and the next one moves up when the first leaves.
 [`:view-changes`](values.md#transaction-report) reports the rows that
 entered and left the window as rows, whatever form the view shows.
 
-An order sets four conditions on a view.
+An order sets five conditions on a view.
 
 * **The limit and the offset are fixed**, as
   [every input of a view is](#a-views-inputs-are-fixed). A view is one

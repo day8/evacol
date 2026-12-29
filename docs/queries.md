@@ -1250,6 +1250,19 @@ attribute it came from, as `d/pull` reads any number it is given.
 ;; => "A pulled variable must be bound to entity IDs"
 ```
 
+The rule is about the rows that the query finds, so
+[`:limit` and `:offset`](#order-and-limit) do not relax it. They cut a
+window, and only the entities of the window are pulled, yet a row
+outside the window with such a value throws all the same. The window
+below holds no row at all.
+
+```clojure
+(try
+  (d/q '[:find (pull ?name [:dept]) :where [_ :name ?name] :limit 0] db)
+  (catch :default error (ex-message error)))
+;; => "A pulled variable must be bound to entity IDs"
+```
+
 A [`get-else`](#get-else) default that feeds a pulled variable must
 therefore be an entity ID itself. With
 `[(get-else $ ?e :manager 0) ?m]` and `(pull ?m [:name])`, the default
@@ -1289,9 +1302,12 @@ A fresh query in the collection, the tuple or the scalar form puts no
 map in a set, so it hashes none. It costs less than the relation form
 for the same maps, as [the comparison](datascript-benchmarks.md#forms)
 measures, and the limit on depth above does not apply to it: such a
-query returns a map of any depth. A view keeps its rows as a set in
-every form, so the limit holds for a view in every form, at one row
-as at a thousand.
+query returns a map of any depth. So does a query with
+[an order, a limit or an offset](#order-and-limit) in any form, since
+its result is a vector. A view keeps its rows as a set in every form,
+so the limit holds for a view in every form, at one row as at a
+thousand. A view with a window keeps the rows of the window that way,
+and [meets the limit when a row enters the window](views.md#pulled-columns).
 
 A pattern that is wrong is rejected with the message that `d/pull`
 gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)
@@ -1535,12 +1551,28 @@ or maps of rows.
 | Form | Message |
 | --- | --- |
 | A term that is not an element of `:find` | “An :order-by term must be an element of :find. Add it to :find to order by it” |
-| A term in a vector that is not `[element :asc]` or `[element :desc]` | “An :order-by term is an element of :find, or [element :asc] or [element :desc]” |
+| A term in a vector that is not `[element :asc]` or `[element :desc]`, or `nil` as a term | “An :order-by term is an element of :find, or [element :asc] or [element :desc]” |
+| A direction after a term and outside brackets, as in `:order-by ?pay :desc` | “An :order-by term with a direction is written in brackets, as in [?pay :desc]” |
+| Another keyword as a term, as in `:order-by :pay` | “An :order-by term is an element of :find, or [element :asc] or [element :desc], and :pay is not a section of a query” |
 | A pull expression as a term | “A pulled column has no order. Order by a variable of :find” |
 | One element named by two terms | “An :order-by names each element once” |
 | `:order-by` with no term | “Expected at least one term after :order-by” |
-| A limit that is negative, not whole, not a number, missing, or a variable that `:in` does not bind to one value | “:limit takes a whole number, zero or more, or an :in variable that is given one” |
-| The same for an offset | “:offset takes a whole number, zero or more, or an :in variable that is given one” |
+| A limit that is negative, not whole, not a number, `nil`, missing, or a variable that `:in` does not bind to one value | “:limit takes a whole number, zero or more, or an :in variable that is given one” |
+| A keyword as a limit, as in `:limit :all` | “:limit takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query” |
+| The same for an offset | The two messages above, with `:offset` for `:limit` |
+
+A keyword in a query starts a section, so a keyword that is written
+where a term or a number belongs is read as a section that does not
+exist. The message names the section it was written in, since that
+section is most likely the one it was meant for. To take every row,
+leave `:limit` out.
+
+A limit or an offset that arrives as an input is checked twice. Every
+input must be a value that a database can hold, so `nil` and a number
+that is not finite are refused, as for any input, with `Queries and
+inputs must use immutable finite values`. An input that passes and is
+not a whole number, such as `"3"` or `1.5`, gets the message of its
+section.
 
 [`d/derive`](derive.md#derive) refuses a query with any of the three
 sections, and a [view clause](#view-clauses) cannot read a view that
