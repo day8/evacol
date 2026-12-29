@@ -7,8 +7,8 @@ value, a transaction returns a new one, and a Datalog query returns a
 set of rows. The schema, the transaction forms and the shapes of
 several results do not carry over.
 
-EvaCol has no connection, no rules and no transaction IDs or
-history. A program that builds database values and runs queries
+EvaCol has no connection, no recursive rules and no transaction IDs
+or history. A program that builds database values and runs queries
 against them has to change its schema and its transactions. A program
 that passes a connection around needs new application code as well.
 
@@ -218,9 +218,10 @@ Queries fall into three groups.
   comparison predicates, `get-else` on a single-valued attribute,
   `missing?`, `(not [...])` around one pattern, `or` and
   `or-join` with `(and …)` groups as branches, `:with`, the six
-  aggregates, the collection, tuple and scalar forms of `:find`, and
-  `:keys`, `:strs` and `:syms`. The forms
-  [differ at the edges](#find-forms). Keep the
+  aggregates, the collection, tuple and scalar forms of `:find`,
+  `:keys`, `:strs` and `:syms`, and rules that do not call
+  themselves, passed as `%`. The forms
+  [differ at the edges](#find-forms), and so do [rules](#rules). Keep the
   [clause order](queries.md#clause-order), so that a variable is bound
   before a predicate or a negation uses it.
 * **Ports with a different result.** A pull expression inside `:find`
@@ -229,7 +230,7 @@ Queries fall into three groups.
 * **Needs rewriting.** Attribute variables, several databases, a binding nested inside
   another, arbitrary functions and built-ins such as `get-some` and
   `ground`, `not-join`, a `not` around several clauses, required
-  variables in `or-join` and rules. For one recursive rule,
+  variables in `or-join` and recursive rules. For one recursive rule,
   reachability along a reference attribute,
   [`d/closure`](recursion.md#closure) maintains the transitive
   closure. It does not evaluate arbitrary recursive rules.
@@ -386,6 +387,53 @@ written beside another term.
 DataScript 1.8.1 answers the first query with `:engineering` twice,
 once for each engineer, and the second with
 `{:name nil :pay nil}`.
+
+### Rules port unless they recurse { #rules }
+
+[Rules](queries.md#rules) are written as DataScript writes them: a
+vector of definitions passed as the input `%`, each a head and the
+clauses of its body, with several definitions of one name meaning any
+of them. A call takes variables, constants and `_`, with or without
+`$` before the name, and a rule can call other rules. A variable
+that the head does not list is the rule's own in both libraries.
+
+EvaCol replaces each call by the clauses of its rule when the query
+is compiled, where DataScript evaluates a rule as the query runs.
+The results agree except in the cases below.
+
+| Case | DataScript 1.8.1 | EvaCol |
+| --- | --- | --- |
+| A rule that calls itself, directly or through other rules | Evaluated | Refused when a query calls it, with the path in the message. [`d/closure`](recursion.md#closure) maintains the pairs that a reference attribute reaches. A recursive rule that the query never calls is no obstacle. |
+| A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](queries.md#negation) |
+| `_` as an argument | The blank is written into the body, so each place where the variable stood matches on its own | The variable stays one variable, which the rest of the query cannot read |
+| The head that lists first what must arrive bound, `[(rule [?a] ?b) …]` | Parsed, and the variables in the vector are then given no value. A pattern that uses one matches any value, and a predicate that uses one fails for want of a binding. | The variables in the vector are the first arguments. Nothing checks that they arrive bound, since each clause already says what it needs. |
+| A call with more arguments than the head has variables | The extra argument is ignored | Refused |
+| A head variable that the body never uses | Accepted, and left unbound | Refused |
+| Rules given as a string of EDN | Read | Refused. Rules are data. |
+
+Both libraries refuse a call to a name that no rule defines, a call
+in a query that has no `%`, definitions of one name with different
+numbers of variables, a variable twice in one head and a definition
+with no clause. In both, a clause of a rule runs where the call
+stands, so a rule that tests a variable is called after the clause
+that binds it.
+
+```clojure
+(def reporting
+  '[[(under ?p ?boss ?dept) [?p :manager ?boss] [?boss :dept ?dept]]])
+
+(d/q '[:find ?name :in $ % :where (under ?e ?b :engineering) [?e :name ?name]] team reporting)
+;; => #{["Bob"]}
+
+(d/q '[:find ?name :in $ % :where (under ?e _ :sales) [?e :name ?name]] team reporting)
+;; => #{}
+```
+
+Both libraries give the first answer. The second query asks for
+everyone whose manager is in Sales, and nobody's is. DataScript 1.8.1
+answers it with Bob. It writes the blank into both patterns of the
+rule, which then share no variable, so its query asks for everyone
+who has a manager while anyone at all is in Sales.
 
 ### A pull in `:find` returns EvaCol's maps { #pull-in-find }
 

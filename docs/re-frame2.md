@@ -137,6 +137,40 @@ row that qualifies may be shown next. A row with a
 [pulled map](#pulled-columns) keeps showing the same entity while it
 qualifies.
 
+### Rules reach a live query as an argument { #rules }
+
+A query that calls [rules](queries.md#rules) takes them as the input
+`%`, and the inputs of a live query are the arguments of its
+subscription vector. A component should not have to carry the rules
+in every `subscribe`, so the registered handler adds them. The
+function that `live/query` returns takes app-db and a subscription
+vector, and a handler that calls it with the rules appended keeps the
+subscription vector short.
+
+```cljs
+(def rules
+  '[[(engineer ?e) [?e :dept :engineering]]
+    [(well-paid ?e ?minimum) [?e :salary ?pay] [(>= ?pay ?minimum)]]])
+
+(def well-paid-engineers
+  (live/query [::team :current]
+              '[:find [?name ...] :in $ ?minimum %
+                :where (engineer ?e) (well-paid ?e ?minimum) [?e :name ?name]]))
+
+(rf/reg-sub ::well-paid-engineers
+  {:sensitive [[]]}
+  (fn [app-db subscription] (well-paid-engineers app-db (conj subscription rules))))
+
+@(rf/subscribe [::well-paid-engineers 100000]) ;; => ["Eli"]
+```
+
+One set of rules in a `def` serves every subscription that calls
+them, and a change to a rule changes them all. Each call is replaced
+by the clauses of its rule when the live query is first read, so the
+subscription is maintained as the query written out would be: an
+edit to a salary costs it what it costs
+[any live query](#lifetime) that reads salaries.
+
 ### A live query can return maps { #pulled-columns }
 
 The query of a live query can hold a

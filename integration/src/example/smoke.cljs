@@ -18,6 +18,7 @@
         card     (fn [id] (first (filter #(= id (:db/id (first %))) @cards)))
         earning  (rf/subscribe [::team/earner-count 100000] opts)
         top      (rf/subscribe [::team/highest-paid 0 1] opts)
+        named    (rf/subscribe [::team/well-paid-engineers 100000] opts)
         eli      #{[102 "Eli"]}]
     (try
       (let [initial (snapshot)]
@@ -25,6 +26,7 @@
         (check (= #{[{:db/id 102 :name "Eli" :salary 120000}]} @cards) "Unexpected initial cards")
         (check (= 1 @earning) "A scalar count should be a bare number")
         (check (= [[120000 102]] @top) "Unexpected first page")
+        (check (= ["Eli"] @named) "A subscription with rules should name the one engineer")
         (let [nobody (rf/subscribe [::team/earner-count 1000000] opts)]
           (check (nil? @nobody) "A count of nothing should be nil")
           (rf/unsubscribe nobody))
@@ -35,6 +37,8 @@
           (check (= #{[101 "Maya"] [102 "Eli"]} both) "Employee should join")
           (check (= 2 @total) "Wrong count")
           (check (= 2 @earning) "The scalar count should follow an edit")
+          (check (= #{"Eli" "Maya"} (set @named)) "A subscription with rules should follow an edit")
+          (check (= 1 (:advances (live/status named))) "A subscription with rules should advance, not rebuild")
           (check (= [{:db/id 101 :name "Maya" :salary 100000}] (card 101)) "Card should join")
           (pay! 110000)
           (check (= [{:db/id 101 :name "Maya" :salary 110000}] (card 101)) "Card should follow the salary")
@@ -93,6 +97,7 @@
                 (finally (rf/unsubscribe page)))))))
       (finally
         (rf/unsubscribe top)
+        (rf/unsubscribe named)
         (rf/unsubscribe earning)
         (rf/unsubscribe cards)
         (rf/unsubscribe total)

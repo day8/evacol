@@ -1279,7 +1279,10 @@
     ;; each place it lands matches on its own. EvaCol keeps the variable.
     (let [sales '[[(sales-mentor ?e ?m) [?e :mentor ?m] [?m :team "Sales"]]]]
       (is (= [#{[2 1]} #{[2 1]}] (both '[:find ?e ?m :in $ % :where (sales-mentor ?e ?m)] sales)))
-      (is (= [#{[2] [3]} #{[2]}] (both '[:find ?e :in $ % :where (sales-mentor ?e _)] sales))))
+      (is (= [#{[2] [3]} #{[2]}] (both '[:find ?e :in $ % :where (sales-mentor ?e _)] sales)))
+      (is (= [#{[2] [3]} #{[3]}]
+             (both '[:find ?e :in $ % :where (under ?e _ "Legal")]
+                   '[[(under ?p ?boss ?team) [?p :mentor ?boss] [?boss :team ?team]]]))))
     ;; The head that lists what must arrive bound. DataScript parses it and
     ;; then gives the variables in the vector no value, so the rule tests
     ;; nothing with them. EvaCol reads them as the first arguments.
