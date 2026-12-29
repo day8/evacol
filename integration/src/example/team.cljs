@@ -96,6 +96,15 @@
                 :where [?e :salary ?pay]
                 :order-by [?pay :desc] :limit ?size :offset ?from]))
 
+;; A page cut from one longer window. Each page of ::ranked is a live
+;; query of its own, which is built when the page is opened. This reads
+;; one window of 400, so moving to another page builds nothing.
+(rf/reg-sub ::ranked-page
+  {:inputs [[::ranked 400 0]] :sensitive [[]]}
+  (fn [[ranked] [_ size from]]
+    (let [end (count ranked)]
+      (subvec ranked (min from end) (min (+ from size) end)))))
+
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))

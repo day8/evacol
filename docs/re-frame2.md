@@ -248,13 +248,66 @@ person's map and keeps the others. An edit that moves a person onto
 the page puts the map in at its place and drops the last one. Only the
 people on the page are pulled, however long the list is.
 
-Each subscription vector is its own reaction, so each page that is on
-screen is a live query of its own. Every one of them keeps all the
-rows of the query in order, since any of those rows may move into its
-page. A screen that shows one page at a time holds one such query. A
-screen that shows many pages of one long list at once pays for the
-order once for each page, and is better served by one subscription
-with a larger limit.
+Keeping a page current and opening a page are two costs, and only the
+first is small. Each subscription vector is its own reaction, so a
+page at another offset is another live query, and a live query starts
+with a build: it finds every row of its query and puts them in order,
+since any of those rows may later move into its page. The page is
+short, and the work of opening it is the work of the whole list. Once
+it is open, an edit reaches the page at a cost that does not grow with
+the list.
+
+The figures are for a page of 20, timed in Chromium. The last two
+rows are there to compare. A live query of the same rows with no order
+shows what any live query costs to open, and the same query run once
+with `d/q` keeps nothing.
+
+| | 2,000 people | 20,000 people |
+| --- | ---: | ---: |
+| One edit that moves a row into a page on screen | 20 µs | 29 µs |
+| Open another page as a live query | 13.5 ms | 94.7 ms |
+| Open a live query of the same rows with no order | 7.9 ms | 55.9 ms |
+| A fresh query for the page, run once | 1.27 ms | 14.6 ms |
+
+A screen that stays on one page is well served by a live query for
+that page. A screen that moves between pages should not open a live
+query for each, and has two ways not to.
+
+**Keep one window that is longer than a page, and cut the page from
+it.** One live query with a limit of several pages is opened once. A
+second subscription takes it as its input and returns the part to
+show, so moving to another page builds nothing. The integration
+project registers one beside `::ranked`.
+
+```cljs
+(rf/reg-sub ::ranked-page
+  {:inputs [[::ranked 400 0]] :sensitive [[]]}
+  (fn [[ranked] [_ size from]]
+    (let [end (count ranked)]
+      (subvec ranked (min from end) (min (+ from size) end)))))
+
+@(rf/subscribe [::ranked-page 1 1])
+;; => [{:pay 99000 :person {:db/id 101 :name "Maya"}}]
+```
+
+A map that stays in the window is the object it was, so a component
+that renders one line does no more work than it does for a page that
+the query cut. The window pulls every person in it, 400 here where a
+page pulls 20, so its length is a choice: long enough for the pages a
+user is likely to reach. The same subscription serves a screen that
+shows many pages of one list at once. Twenty live queries of a page
+each keep all the rows in order, and at 20,000 people an edit costs
+the twenty of them 0.5 ms together, where it costs one window of 400
+rows 40 µs.
+
+**For a list that is paged through quickly, run a fresh query for
+each page.** A page that is on screen for a moment gains little from
+being kept current, and the table gives a fresh query for it as a
+sixth to a tenth of what opening a live one costs. A handler that
+calls `d/q` on the database value with the limit and the offset is
+such a query. It runs again whenever app-db changes while its page is
+on screen, so it suits a page that is soon left or a list that
+seldom changes.
 
 Three further rules govern the handler.
 
@@ -525,10 +578,10 @@ Three things follow from doing the work there.
   [identical set](views.md#result-identity), so `::highest-paid` is
   not computed again.
 * **The sort takes every row.** Each change to a row sorts all of
-  them again, so the cost grows with the length of the list and not
-  with the size of the page, where a
+  them again, so the cost of an edit grows with the length of the
+  list and not with the size of the page. An edit to a
   [window that the query keeps](#sorted-pages) costs the same at any
-  length.
+  length, though opening that window does not.
   [The comparison](datascript-benchmarks.md#sorting-in-the-caller)
   times the sort at 2,000 and at 20,000 rows, and
   [the window beside it](datascript-benchmarks.md#order-and-limit).
