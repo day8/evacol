@@ -600,6 +600,12 @@
            (said '[:find ?p :in $ % :where (outer ?p)]
                  '[[(outer ?p) [?p :name _] (inner ?p)] [(outer ?p) [?p :level 9]]
                    [(inner ?p) [?p :name _] (not [?q :boss ?p])]])))
+    (testing "under not, where the pattern comes from a rule that the called rule calls"
+      (is (= (str unknown ". The clause comes from a call to rule inner")
+             (said '[:find ?p :in $ % :where [?p :name _] (not (outer ?p))]
+                   '[[(outer ?p) (inner ?p)] [(inner ?p) [?p :nope 1]]])))
+      (is (= (str unknown ". The clause comes from a call to rule odd")
+             (said '[:find ?p :in $ % :where [?p :name _] (not (odd ?p))] '[[(odd ?p) [?p :nope 1]]]))))
     (testing "in a branch of the query's own or and or-join"
       (is (= (str unknown ". The clause comes from a call to rule odd")
              (said '[:find ?p :in $ % :where (or (odd ?p) [?p :dept :ops])] '[[(odd ?p) [?p :nope 1]]])
