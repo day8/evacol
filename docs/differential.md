@@ -816,8 +816,9 @@ of its row. Both windows are in order and a row that stays is the same
 object, so one pass pairs the new window with the one before: a row
 found at its place keeps its map, and a map is made for each row that
 entered. No row is hashed or looked up. The stage that pulls keeps
-its rows of maps beside the rows of IDs in the same way. A window that
-did not change makes nothing.
+its rows of maps beside the rows of IDs in the same way, and makes a
+row of maps again when an entity in it changed. A window that did not
+change makes nothing.
 
 ```clojure
 (def ranked
