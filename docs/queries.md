@@ -1657,9 +1657,10 @@ In `:find`:
 * **Other aggregates.** There are
   [six aggregate functions](aggregates.md#aggregate-functions) and no
   way to add one.
-* **An order that is not a value of `:find`.** [`:order-by`](#order-terms)
-  names elements of `:find` and compares
-  [values in one fixed order](#order-of-values), in which strings go by
-  code unit. An order by a computed key, an order that ignores case and
-  the order of a locale are a sort in the caller, and
-  [a subscription](re-frame2.md#ordering) is the place for it.
+
+The sections that order are EvaCol's own, and they have a limit of
+their own. [`:order-by`](#order-terms) names elements of `:find` and
+compares [values in one fixed order](#order-of-values), in which
+strings go by code unit. An order by a computed key, an order that
+ignores case and the order of a language are a sort in the caller,
+and [a subscription](re-frame2.md#ordering) is the place for it.

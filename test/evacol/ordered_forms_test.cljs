@@ -7,7 +7,8 @@
   (:require [cljs.test :refer-macros [deftest is testing]]
             [evacol.core :as d]
             [evacol.live :as live]
-            [evacol.maintained :as maintained]))
+            [evacol.maintained :as maintained]
+            [evacol.transition :as transition]))
 
 (def ^:private schema
   {:name {:type :string} :age {:type :int} :salary {:type :long} :dept {:type :ref}
@@ -253,6 +254,43 @@
         (is (nil? (d/view none :best-paid)))
         (is (nil? (d/view none :highest)))
         (is (nil? (d/view none :second-card)))))))
+
+(deftest the-rows-of-a-window-are-not-handed-on
+  ;; A transaction hands the rows that changed to the readers of its
+  ;; database, as sources that a clause may read. No clause reads a view
+  ;; with an order, so its rows are reported and not handed on.
+  (let [db (-> (d/empty-db schema)
+               (d/db-with [{:db/id 1 :salary 10} {:db/id 2 :salary 20} {:db/id 3 :salary 30}])
+               (d/materialise :plain '[:find ?e ?s :where [?e :salary ?s]])
+               (d/materialise :top '[:find ?e ?s :keys id pay :where [?e :salary ?s]
+                                     :order-by [?s :desc] :limit 2]))]
+    (transition/observe! db)
+    (let [report (d/with db [[:db/add 1 :salary 40]])]
+      (is (= {[1 40] 1 [2 20] -1} (get-in report [:view-changes :top])))
+      (is (= #{:salary :plain} (set (keys (transition/between db (:db-after report)))))))
+    (transition/release! db)))
+
+(deftest a-window-of-maps-nested-too-deep
+  ;; A fresh window is a vector, which hashes nothing, so its maps may nest
+  ;; as deep as d/pull allows. A view compares the rows it keeps, and it
+  ;; refuses such a map by name as the row enters, whatever the limit.
+  (let [n 20000
+        db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
+                      (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i n) (assoc :leader (inc i))))
+                            (range 1 (inc n))))
+        levels (fn [m] (loop [m m k 0] (if (map? m) (recur (:leader m) (inc k)) k)))
+        query '[:find ?e (pull ?e [:name {:leader ...}]) :where [?e :name _] :order-by ?e :limit 2]
+        rows (d/q query db)]
+    (is (= [[1 20000] [2 19999]] (mapv (fn [[e m]] [e (levels m)]) rows)))
+    (is (= 19998 (levels (d/q '[:find (pull ?e [:name {:leader ...}]) . :where [?e :name _] :offset 2] db))))
+    (is (re-find #"A pulled map nests too deep for a row"
+                 (str (try (d/materialise db :deep query) nil (catch :default e (ex-message e))))))
+    (is (= [[19999 2] [20000 1]]
+           (mapv (fn [[e m]] [e (levels m)])
+                 (d/view (d/materialise db :shallow
+                                        '[:find ?e (pull ?e [:name {:leader ...}]) :where [?e :name _]
+                                          :order-by ?e :offset 19998])
+                         :shallow))))))
 
 (deftest snapshots-and-plans
   (let [pick (random-generator 5)
