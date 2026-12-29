@@ -110,6 +110,24 @@
       (is (= 40 (try (d/derive b :only {:type :keyword} '[:find ?e ?v :where [?e :tags ?v]]) nil
                      (catch cljs.core/ExceptionInfo e (:id (ex-data e)))))))))
 
+(deftest replacing-a-value-on-many-entities-keeps-the-attribute-of-each
+  ;; One transaction replaces the age of twenty people. Each replacement is
+  ;; a fact removed and a fact added, and with more than eight pairs the
+  ;; changes of the column are met in the order of a hash map, so for some
+  ;; people the removed fact comes after the added one. Every one of them
+  ;; still has :age among its attributes, which a pull of everything and the
+  ;; retraction of the entity both read.
+  (let [ids (range 1 21)
+        a (d/db-with (d/empty-db {:name {:type :string} :age {:type :int}})
+                     (for [i ids] {:db/id i :name (str "P" i) :age (+ 20 i)}))
+        b (d/db-with a (mapv (fn [i] [:db/add i :age (+ 1000 i)]) ids))
+        pulled (map first (d/q '[:find (pull ?e [*]) :where [?e :name _]] b))
+        gone (d/db-with b (mapv (fn [i] [:db/retractEntity i]) ids))]
+    (is (= 20 (count (filter :age pulled))))
+    (is (= (set (for [i ids] {:db/id i :name (str "P" i) :age (+ 1000 i)})) (set pulled)))
+    (is (= #{} (d/q '[:find ?e ?a :where [?e :age ?a]] gone)))
+    (is (= #{} (d/q '[:find ?e ?n :where [?e :name ?n]] gone)))))
+
 (deftest scalar-inputs-and-dictionary-codes
   (let [query '[:find ?n :in $ ?floor :where
                 [?e :salary ?v] [(>= ?v ?floor)] [?e :name ?n]]

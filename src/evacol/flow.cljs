@@ -342,6 +342,7 @@
   (let [steps (:steps plan)
         vars (:retain (peek steps))
         {:keys [basis terms]} (:projection plan)]
+    ;; They differ when :with keeps a variable that :find does not show.
     (if (and vars (= (set vars) (set (or basis (filter symbol? terms)))))
       (assoc-in plan [:steps (dec (count steps)) :fused] true)
       plan)))

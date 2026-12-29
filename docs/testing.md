@@ -285,11 +285,16 @@ ClojureScript build.
   snapshot must restore the same facts and the same views. The
   [step tests](https://github.com/day8/evacol/blob/main/test/evacol/flow_test.cljs)
   pin [`:stage-deltas`](differential.md#stage-deltas) in each case
-  where one step can produce the same binding twice: a wildcard, a
-  variable that is dropped, both inputs of a join changing in one
-  transaction, and two branches of an `or`. The fresh query would
-  not show a mistake there, because the result is the same whether
-  or not equal bindings were added together before the next step.
+  where one step can produce the same binding twice: a wildcard
+  while only one input of its step changes, a variable that is
+  dropped, both inputs of a join changing in one transaction, and
+  two branches of an `or`. Two more pin the count of the last step:
+  where it passes on exactly what `:find` shows, so that the
+  projection adds the equal rows, and where `:with` keeps a variable
+  that `:find` does not show, so that the step adds for itself. The
+  fresh query would not show a mistake in any of these, because the
+  result is the same whether or not equal bindings were added
+  together before the next step.
 * **Fresh queries and views.** A fresh query and a
   [materialised view](views.md) are evaluated by different code. The
   tests require both to return the same rows for the same query, which
