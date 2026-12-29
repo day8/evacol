@@ -140,7 +140,7 @@
       (is (re-find #"Unexpected or duplicate query section"
                    (str (said '[:find ?a :keys a :keys b :where [?a :manager _]]))))
       ;; A keyword after :keys starts a section, and no section has that name.
-      (is (re-find #"Unexpected or duplicate query section"
+      (is (re-find #":keys takes a symbol for each :find element, as in :keys name age, and :a is not a section"
                    (str (said '[:find ?a :keys :a :where [?a :manager _]])))))
     (testing "the element itself is checked as in rows"
       (is (= "Invalid :find term or unbound variable" (said '[:find [?x ...] :where [?a :manager _]])))
@@ -257,6 +257,9 @@
         compared (volatile! 0)
         kept (volatile! 0)
         check (fn [label before db]
+                ;; The map of views names in its metadata the views whose plan has a form.
+                (let [marked (into #{} (keep (fn [[k plan]] (when (:shape plan) k))) (:plans db))]
+                  (is (= (when (seq marked) marked) (:shaped (meta (:views db)))) (pr-str label)))
                 (doseq [[k query & inputs] named]
                   (let [rows (d/view db (twin k))
                         shown (d/view db k)
@@ -427,7 +430,9 @@
                                      db ids)))))
     (let [maps (d/q '[:find [(pull ?e [:name {:leader ...}]) ...] :in $ [?e ...] :where [?e :name _]] db ids)]
       (is (= 20 (count maps)))
-      (is (= (range 20000 19980 -1) (map levels maps))))
+      ;; Each entity's own map, in whatever order: p1 has 20,000 levels, p2 one fewer.
+      (is (= (into {} (map (fn [i] [(str "p" i) (- 20001 i)])) ids)
+             (into {} (map (juxt :name levels)) maps))))
     (is (= 19999 (levels (d/q '[:find (pull ?e [:name {:leader ...}]) . :where [?e :name "p2"]] db))))
     (is (= 19998 (levels (first (d/q '[:find [(pull ?e [:name {:leader ...}]) ?n]
                                        :where [?e :name ?n] [(= ?n "p3")]]
@@ -438,3 +443,201 @@
                                                '[:find [(pull ?e [:name {:leader ...}]) ...]
                                                  :in $ [?e ...] :where [?e :name _]]
                                                ids)))))))
+
+(deftest a-keyword-for-a-name-and-a-dot-after-with-are-named
+  (is (= ":keys takes a symbol for each :find element, as in :keys name age, and :p is not a section of a query"
+         (message #(d/q '[:find ?p :keys :p :where [?p :name _]] team))))
+  (is (= ":strs takes a symbol for each :find element, as in :keys name age, and :wher is not a section of a query"
+         (message #(d/q '[:find ?p :strs p :wher [?p :name _]] team))))
+  (is (= "Unexpected or duplicate query section"
+         (message #(d/q '[:find ?p :keys p :where [?p :name _] :keys q] team))))
+  (is (= "Unexpected or duplicate query section"
+         (message #(d/q '[:find ?p :limit 3 :where [?p :name _]] team))))
+  (is (= (str "A dot ends :find in the scalar form, so it goes before :with, "
+              "as in [:find (sum ?pay) . :with ?e :where …]")
+         (message #(d/q '[:find ?a :with ?b . :where [?a :name ?b]] team))))
+  (is (= "Unbound variable in :with" (message #(d/q '[:find ?a :with ?b :where [?a :name _]] team)))))
+
+(deftest dropping-one-view-in-a-form-leaves-the-others-in-theirs
+  (let [db (-> team
+               (d/materialise :names '[:find [?name ...] :where [_ :name ?name]])
+               (d/materialise :heads '[:find (count ?e) . :where [?e :dept :engineering]])
+               (d/materialise :plain '[:find ?name :where [_ :name ?name]]))
+        dropped (d/drop-view db :names)
+        bare (d/drop-view dropped :heads)]
+    (is (= #{:names :heads} (:shaped (meta (:views db)))))
+    (is (= 2 (d/view dropped :heads)))
+    (is (= #{:heads} (:shaped (meta (:views dropped)))))
+    (is (= 3 (d/view (d/db-with dropped [[:db/add 9 :dept :engineering]]) :heads)))
+    (is (set? (d/view dropped :plain)))
+    (is (nil? (meta (:views bare))))
+    (is (= (d/view db :plain) (d/view bare :plain)))
+    ;; The database before the drop reads both of its views in their forms.
+    (is (vector? (d/view db :names)))
+    (is (= 2 (d/view db :heads)))))
+
+(deftest a-form-follows-a-derived-attribute-that-comes-and-goes
+  ;; A pattern with * or a reverse reference is pulled again when a derived
+  ;; attribute arrives or goes, and no transaction reports that.
+  (let [stars '[:find [(pull ?e [*]) ...] :where [?e :dept :engineering]]
+        star '[:find (pull ?e [*]) . :where [?e :name "Nora"]]
+        keyed '[:find (pull ?e [*]) ?n :keys who name :where [?e :name ?n]]
+        back '[:find [(pull ?m [:name :_manager]) (count ?e)] :keys boss reports
+               :where [?e :manager ?m] [?m :name "Maya"]]
+        db (-> team (d/materialise :stars stars) (d/materialise :star star)
+               (d/materialise :keyed keyed) (d/materialise :back back))
+        bonus '[:find ?e ?b :where [?e :salary ?s] [(/ ?s 10) ?b]]
+        check (fn [label db]
+                (is (= (set (d/q stars db)) (set (d/view db :stars))) (pr-str label))
+                (is (= (count (d/q stars db)) (count (d/view db :stars))) (pr-str label))
+                (is (= (d/q star db) (d/view db :star)) (pr-str label))
+                (is (= (d/q keyed db) (d/view db :keyed)) (pr-str label))
+                (is (= (d/q back db) (d/view db :back)) (pr-str label)))
+        derived (d/derive db :bonus {:type :double} bonus)
+        edited (d/db-with derived [[:db/add 103 :salary 200000] [:db/add 102 :salary 50]])
+        dropped (d/drop-view edited :bonus)]
+    (check :before db)
+    (check :derived derived)
+    (is (= 10500 (:bonus (d/view derived :star))))
+    (is (every? :bonus (d/view derived :stars)))
+    (check :edited edited)
+    (is (= 20000 (:bonus (d/view edited :star))))
+    (check :dropped dropped)
+    (is (not (contains? (d/view dropped :star) :bonus)))
+    (is (not-any? :bonus (d/view dropped :stars)))
+    (check :again (d/derive dropped :bonus {:type :double} bonus))
+    (check :before-still db)))
+
+;; Two managers and eighteen people. The first twelve are engineers.
+(def ^:private staff
+  (d/db-with (d/empty-db schema)
+             (into [{:db/id 1 :name "Boss" :dept :board :salary 1}
+                    {:db/id 2 :name "Chief" :dept :board :salary 2}]
+                   (map (fn [i] {:db/id (+ 100 i) :name (str "P" i)
+                                 :dept (if (<= i 12) :engineering :sales)
+                                 :salary (* 1000 i) :manager (if (odd? i) 1 2)}))
+                   (range 1 19))))
+
+;; A query that shows one row with a pulled map, the rows of IDs behind
+;; its rows, and how to read a row and its row of IDs out of the value.
+(def ^:private one-entity
+  {:scalar {:q '[:find (pull ?e [:name :salary]) . :where [?e :dept :engineering]]
+            :ids '[:find ?e :where [?e :dept :engineering]]
+            :row (fn [shown] [shown])
+            :base (fn [shown] [(:db/id shown)])}
+   :nested {:q '[:find (pull ?e [:name {:manager [:name :salary]}]) . :where [?e :dept :engineering]]
+            :ids '[:find ?e :where [?e :dept :engineering]]
+            :row (fn [shown] [shown])
+            :base (fn [shown] [(:db/id shown)])}
+   :tuple {:q '[:find [(pull ?e [:name :salary]) ?d] :where [?e :dept ?d]]
+           :ids '[:find ?e ?d :where [?e :dept ?d]]
+           :row identity
+           :base (fn [[m dept]] [(:db/id m) dept])}
+   :keyed {:q '[:find [(pull ?e [:name :salary {:manager [:name]}]) ?d] :keys who dept :where [?e :dept ?d]]
+           :ids '[:find ?e ?d :where [?e :dept ?d]]
+           :row (fn [m] [(:who m) (:dept m)])
+           :base (fn [m] [(:db/id (:who m)) (:dept m)])}})
+
+(deftest a-pulled-single-row-stays-on-its-entity
+  ;; The row behind a pulled map is a row of IDs. An edit to the entity
+  ;; shown replaces its map, and the view goes on showing that entity
+  ;; until its row of IDs leaves the result. Most edits here are to the
+  ;; entity that one of the views shows.
+  (doseq [seed [7 99 2026]]
+    (let [rng (make-rng seed)
+          ks (vec (keys one-entity))
+          start (reduce (fn [db k] (d/materialise db k (get-in one-entity [k :q]))) staff ks)
+          counts (volatile! {:stayed 0 :moved 0})
+          other #(+ 101 (rng 18))]
+      (loop [db start i 0]
+        (when (< i 200)
+          (let [focus (nth ks (rng (count ks)))
+                shown (d/view db focus)
+                id (when (some? shown) (first ((get-in one-entity [focus :base]) shown)))
+                tx (if (nil? id)
+                     [[:db/add (other) :dept :engineering]]
+                     (case (rng 9)
+                       (0 1) [[:db/add id :salary (+ 50000 i)]]
+                       2 [[:db/add id :name (str "N" i)]]
+                       3 [[:db/add id :manager (if (even? i) 1 2)]]
+                       4 [[:db/add (inc (rng 2)) :name (str "M" i)] [:db/add (inc (rng 2)) :salary i]]
+                       5 [[:db/add (other) :salary (+ 70000 i)]]
+                       6 [[:db/add id :dept (if (even? i) :sales :legal)]]
+                       7 [[:db/add (other) :dept (if (even? i) :engineering :sales)]]
+                       [[:db/add id :salary (+ 90000 i)] [:db/add (other) :dept :engineering]]))
+                next-db (d/db-with db tx)]
+            (doseq [k ks]
+              (let [{:keys [q ids row base]} (one-entity k)
+                    was (d/view db k)
+                    now (d/view next-db k)
+                    id-rows (d/q ids next-db)]
+                (if (nil? now)
+                  (is (empty? id-rows) (pr-str seed i k tx))
+                  (do
+                    ;; The value shown is a row of the fresh result, so no map is stale.
+                    (is (contains? (d/q (relation-of q) next-db) (row now)) (pr-str seed i k tx))
+                    (if (and (some? was) (contains? id-rows (base was)))
+                      (do (vswap! counts update :stayed inc)
+                          (is (= (base was) (base now)) (pr-str seed i k tx))
+                          ;; An entity that no edit touched shows the same object.
+                          (when (= (row was) (row now))
+                            (is (identical? was now) (pr-str seed i k tx))))
+                      (vswap! counts update :moved inc))))))
+            (recur next-db (inc i)))))
+      (is (< 500 (:stayed @counts)) (pr-str seed @counts))
+      (is (< 5 (:moved @counts)) (pr-str seed @counts)))))
+
+;; Queries in each form and one of plain rows, each with a check of what a view of it shows.
+(def ^:private pool
+  (let [rows-of (fn [db q] (d/q q db))]
+    [{:q '[:find ?e :where [?e :dept :engineering]]
+      :check (fn [db v] (= v (rows-of db '[:find ?e :where [?e :dept :engineering]])))}
+     {:q '[:find [?e ...] :where [?e :dept :engineering]]
+      :check (fn [db v] (and (vector? v) (= (count v) (count (set v)))
+                             (= (set (map vector v)) (rows-of db '[:find ?e :where [?e :dept :engineering]]))))}
+     {:q '[:find ?e . :where [?e :dept :sales]]
+      :check (fn [db v] (let [rows (rows-of db '[:find ?e :where [?e :dept :sales]])]
+                          (if (nil? v) (empty? rows) (contains? rows [v]))))}
+     {:q '[:find [?e ?n] :where [?e :name ?n]]
+      :check (fn [db v] (contains? (rows-of db '[:find ?e ?n :where [?e :name ?n]]) v))}
+     {:q '[:find ?e ?n :keys id name :where [?e :name ?n]]
+      :check (fn [db v] (= v (into #{} (map (fn [[e n]] {:id e :name n}))
+                                   (rows-of db '[:find ?e ?n :where [?e :name ?n]]))))}
+     {:q '[:find ?e ?s :where [?e :salary ?s]]
+      :check (fn [db v] (= v (rows-of db '[:find ?e ?s :where [?e :salary ?s]])))}
+     {:q '[:find (count ?e) . :where [?e :dept :engineering]]
+      :check (fn [db v] (= v (ffirst (rows-of db '[:find (count ?e) :where [?e :dept :engineering]]))))}
+     {:q '[:find [(pull ?e [:name]) ...] :where [?e :dept :sales]]
+      :check (fn [db v] (and (vector? v)
+                             (= (set v) (set (map first (rows-of db '[:find (pull ?e [:name]) :where [?e :dept :sales]]))))))}]))
+
+(deftest the-mark-on-the-map-of-views-follows-the-plans
+  ;; Views come and go under fourteen names, in a form or as rows, between
+  ;; transactions. After each step the metadata of the map of views names
+  ;; the views in a form and no other, and every view reads as its query
+  ;; says. A database held from an earlier step still reads its own views.
+  (doseq [seed [3 41 777]]
+    (let [rng (make-rng seed)
+          ks (mapv #(keyword (str "v" %)) (range 14))
+          checks (volatile! 0)
+          verify (fn [db held step]
+                   (let [marked (into #{} (filter #(some? (get-in db [:plans % :shape]))) (keys held))]
+                     (is (= (when (seq marked) marked) (:shaped (meta (:views db)))) (pr-str seed step))
+                     (doseq [[k entry] held]
+                       (vswap! checks inc)
+                       (is ((:check entry) db (d/view db k)) (pr-str seed step k (:q entry))))))]
+      (loop [db staff held {} i 0 kept []]
+        (if (< i 220)
+          (let [k (nth ks (rng (count ks)))
+                [db held] (case (rng 4)
+                            (0 1) (if (contains? held k)
+                                    [(d/drop-view db k) (dissoc held k)]
+                                    (let [entry (nth pool (rng (count pool)))]
+                                      [(d/materialise db k (:q entry)) (assoc held k entry)]))
+                            2 [(d/db-with db [[:db/add (+ 101 (rng 18)) :dept ([:engineering :sales :legal] (rng 3))]]) held]
+                            [(d/db-with db [[:db/add (+ 101 (rng 18)) :name (str "R" i)]
+                                            [:db/add (+ 101 (rng 18)) :salary (+ 200 i)]]) held])]
+            (verify db held i)
+            (recur db held (inc i) (if (zero? (mod i 20)) (conj kept [db held i]) kept)))
+          (doseq [[old held step] kept] (verify old held [:held-from step]))))
+      (is (< 1000 @checks) (pr-str seed @checks)))))

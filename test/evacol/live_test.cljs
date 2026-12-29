@@ -474,13 +474,66 @@
         handler (live/query [] query)
         [read! close!] (reaction #(handler % [:lookup]))
         shown (read! db)
-        more (d/db-with db [{:db/id 7 :team "Z"} {:db/id 8 :team "Y"}])
-        ;; Rebuilt from scratch, the row shown before is still among the rows.
+        ;; Past eight rows a set orders them by hash, so its first row
+        ;; changes as rows arrive. The row shown does not.
+        grow (fn [db ids team]
+               (reduce (fn [db i]
+                         (let [db (d/db-with db [{:db/id i :team team}])]
+                           (is (= shown (read! db)) (pr-str i))
+                           db))
+                       db ids))
+        more (grow db (range 10 50) "Z")
+        ;; Built anew from the same rows, and built anew after other rows changed.
         rebuilt (d/restore (d/snapshot more))
-        left (d/db-with more [[:db/retractEntity shown]])]
+        changed (d/restore (d/snapshot (d/db-with more (mapv (fn [i] {:db/id i :team "Y"}) (range 50 70)))))]
     (is (contains? #{1 2 3} shown))
-    (is (= shown (read! more)))
+    (is (= 1 (:builds (live/status read!))))
     (is (= shown (read! rebuilt)))
-    (is (= shown (read! more)))
-    (is (contains? (disj #{1 2 3 7 8} shown) (read! left)))
+    (is (= 2 (:builds (live/status read!))))
+    ;; The query built anew is advanced, and goes on showing its row.
+    (grow rebuilt (range 70 90) "X")
+    (is (= 2 (:builds (live/status read!))))
+    (is (= shown (read! changed)))
+    (is (= 3 (:builds (live/status read!))))
+    (grow changed (range 90 100) "W")
+    (let [left (d/db-with changed [[:db/retractEntity shown]])]
+      (is (some? (read! left)))
+      (is (not= shown (read! left))))
     (close!)))
+
+(deftest a-live-pulled-single-row-stays-on-its-entity
+  ;; A pulled map changes when its entity does. The subscription goes on
+  ;; showing that entity, with its new map, until the entity leaves the result.
+  (doseq [[query who] [['[:find (pull ?e [:team :salary]) . :where [?e :team "A"]] identity]
+                       ['[:find [(pull ?e [:salary]) ?t] :keys who team :where [?e :team ?t]] :who]]]
+    (let [alone (d/db-with (d/empty-db {:team {:type :string} :salary {:type :int}})
+                           [{:db/id 1 :team "A" :salary 10}])
+          handler (live/query [] query)
+          [read! close!] (reaction #(handler % [:lookup]))
+          pay (fn [db] ((juxt :db/id :salary) (who (read! db))))
+          _ (is (= [1 10] (pay alone)))
+          ;; Forty more qualify, so the entity shown is one row of a set in hash order.
+          db (d/db-with alone (mapv (fn [i] {:db/id i :team "A" :salary (* 10 i)}) (range 2 42)))
+          raise (fn [db salary]
+                  (let [db (d/db-with db [[:db/add 1 :salary salary]])]
+                    (is (= [1 salary] (pay db)) (pr-str query salary))
+                    db))
+          raised (reduce raise db (range 500 540))
+          ;; An edit to an entity that is not shown leaves the same object.
+          aside (d/db-with raised [[:db/add 2 :salary 1]])
+          _ (is (identical? (read! raised) (read! aside)) (pr-str query))
+          ;; Built anew after the entity changed, the query is still on the entity.
+          rebuilt (d/restore (d/snapshot (d/db-with aside [[:db/add 1 :salary 7] [:db/add 2 :salary 2]])))]
+      (is (= 1 (:builds (live/status read!))))
+      (is (= [1 7] (pay rebuilt)) (pr-str query))
+      (is (= 2 (:builds (live/status read!))))
+      ;; Built anew with its map as it was and another row changed, it shows the same object.
+      (let [answer (read! rebuilt)
+            again (d/restore (d/snapshot (d/db-with rebuilt [[:db/add 2 :salary 3]])))]
+        (is (identical? answer (read! again)) (pr-str query))
+        (is (= 3 (:builds (live/status read!))))
+        (let [after (raise (raise again 8) 9)
+              left (d/db-with after [[:db/retract 1 :team]])]
+          (is (some? (read! left)))
+          (is (not= 1 (first (pay left))) (pr-str query))))
+      (close!))))

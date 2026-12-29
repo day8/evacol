@@ -93,7 +93,7 @@
       ;; The map of views names those in a form in its metadata, so a
       ;; database with none of them pays one test for nil here.
       (nil? marked) rows
-      (contains? (:shaped marked) k) (:shown (get-in db [:plans k]))
+      (contains? (:shaped marked) k) (:shown (get (:plans db) k))
       :else rows)))
 
 (defn- mark-shaped

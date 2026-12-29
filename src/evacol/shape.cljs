@@ -118,6 +118,32 @@
     :collection (firsts rows)
     (when-some [row (first rows)] (of-row shape row))))
 
+(defn- filled
+  "The row that a plan with pulled columns shows for a row of IDs: each
+   pulled position holds the map that the plan keeps for its entity."
+  [plan base]
+  (let [els (get-in plan [:projection :els])]
+    (reduce-kv (fn [row i {:keys [pos]}]
+                 (assoc row pos (get (:maps (nth els i)) (nth base pos))))
+               base (:pulls plan))))
+
+(defn- another
+  "Choose the row that the scalar or the tuple form shows, once the row
+   shown is no longer among the rows. A row of plain values that changed
+   is another row, so any row will do. A row with a pulled map is one
+   entity's, and an edit to the entity replaces the map: the plan is
+   anchored on the row of IDs behind it, and shows the row that those
+   IDs give now for as long as they are in the result."
+  [plan shape rows]
+  (if (:pulls plan)
+    (let [bases (get-in plan [:base :result])
+          was (:shown-base plan)
+          base (if (and (some? was) (contains? bases was)) was (first bases))
+          row (when (some? base) (filled plan base))]
+      (assoc plan :shown-base base :shown-row row :shown (when (some? row) (of-row shape row))))
+    (let [row (first rows)]
+      (assoc plan :shown-row row :shown (when (some? row) (of-row shape row))))))
+
 (defn present
   "Bring the value that a plan shows in line with its rows. delta is the
    rows that entered and left since the value was last made, or nil when
@@ -129,7 +155,8 @@
    so a map that stays is the same object. The scalar and the tuple form
    show one row, and keep showing it for as long as it is among the rows:
    which row they show is otherwise not defined, and a subscription must
-   not flip between rows on a change that touched neither."
+   not flip between rows on a change that touched neither. A row with a
+   pulled map stays on its entity while the entity is in the result."
   [plan delta]
   (let [rows (get-in plan [:projection :result])
         was (:shown-of plan)]
@@ -149,20 +176,34 @@
           (let [row (:shown-row plan)]
             (if (and (some? row) (contains? rows row))
               plan
-              (let [row (first rows)]
-                (assoc plan :shown-row row :shown (when (some? row) (of-row shape row)))))))))))
+              (another plan shape rows))))))))
 
 (defn carry
   "Take the value that an earlier plan of the same query showed into a
    plan built anew, where it still stands: the same rows show the same
-   value, and one row that is still there is still the row shown."
+   value, and one row that is still there is still the row shown. A row
+   with a pulled map is found by its row of IDs, and shows the map that
+   the new plan pulled unless that map is equal to the one shown."
   [old plan]
-  (let [rows (get-in plan [:projection :result])]
+  (let [rows (get-in plan [:projection :result])
+        shape (:shape plan)
+        row (:shown-row old)
+        base (:shown-base old)]
     (cond
       (nil? (:shape old)) plan
       (identical? rows (:shown-of old))
-      (assoc plan :shown-of rows :shown (:shown old) :shown-row (:shown-row old))
-      (and (#{:scalar :tuple} (get-in plan [:shape :form]))
-           (some? (:shown-row old)) (contains? rows (:shown-row old)))
-      (assoc plan :shown (:shown old) :shown-row (:shown-row old))
+      (assoc plan :shown-of rows :shown (:shown old) :shown-row row :shown-base base)
+      (not (#{:scalar :tuple} (:form shape))) plan
+      (nil? (:pulls plan))
+      (if (and (some? row) (contains? rows row))
+        (assoc plan :shown (:shown old) :shown-row row)
+        plan)
+      (and (some? base) (contains? (get-in plan [:base :result]) base))
+      (let [now (filled plan base)]
+        (assoc plan :shown-base base :shown-row now
+               ;; Equality descends a map on the call stack, so maps too
+               ;; deep to compare count as a new value.
+               :shown (if (try (= now row) (catch :default _ false))
+                        (:shown old)
+                        (of-row shape now))))
       :else plan)))

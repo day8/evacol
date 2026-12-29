@@ -28,7 +28,11 @@
       (if (keyword? x)
         (do
           (when (or (not (#{:find :with :in :where :keys :strs :syms} x)) (contains? parts x))
-            (fail "Unexpected or duplicate query section" x))
+            (fail (if (and (#{:keys :strs :syms} part) (not (contains? parts x)))
+                    (str part " takes a symbol for each :find element, as in :keys name age, and "
+                         x " is not a section of a query")
+                    "Unexpected or duplicate query section")
+                  x))
           [x (assoc parts x [])])
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
     [nil {}] query)))

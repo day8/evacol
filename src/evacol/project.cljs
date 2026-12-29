@@ -27,7 +27,11 @@
           terms)
     (run! (fn [v]
             (when-not (known? v)
-              (throw (ex-info "Unbound variable in :with" {:variable v}))))
+              (throw (ex-info (if (= '. v)
+                                (str "A dot ends :find in the scalar form, so it goes before :with, "
+                                     "as in [:find (sum ?pay) . :with ?e :where …]")
+                                "Unbound variable in :with")
+                              {:variable v}))))
           with-vars)
     (let [aggs (filter seq? terms)
           keys (into [] (comp (filter symbol?) (distinct)) terms)
