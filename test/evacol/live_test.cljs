@@ -925,7 +925,11 @@
         (when (= action :read-again)
           (is (= (fresh grandchild) (watched grandchild))))
         (note! (others grandchild))
-        (doseq [close! [close-watched! close-same! close-other! close-aside!]] (close!))
+        ;; A reaction is closed once, so that anything kept for a closed
+        ;; one is still there to be seen.
+        (is (nil? (doseq [close! (cond-> [close-same! close-other! close-aside!]
+                                   (= action :read-again) (conj close-watched!))]
+                    (close!))))
         (is (= [false false false false]
                (mapv #(boolean (and % (transition/observed? %))) [db between child grandchild])))))
     @report))
