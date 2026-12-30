@@ -187,8 +187,9 @@ no row in the table matches nothing.
 <details markdown="1">
 <summary>How does the lookup work across blocks and gaps?</summary>
 
-A table keeps its blocks in a sorted map, keyed by the first entity ID
-of each block. The lookup takes the last block whose first ID is less
+A table keeps its blocks in a list, in order of the first entity ID
+of each block, with those first IDs in an array beside it. The lookup
+halves that array until it has the last block whose first ID is less
 than or equal to the requested ID. Subtracting the block's first ID
 from the requested ID gives an offset.
 
