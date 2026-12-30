@@ -73,7 +73,7 @@ A derived attribute is read by pull, by a pattern and as a view.
   [view clause](queries.md#view-clauses) reads those rows in a query.
 * A [pull expression](query-pull.md#pull-in-find) in `:find` reads it as
   `d/pull` does. A view with a
-  [pulled column](views.md#pulled-columns) shows the value that the
+  [pulled column](view-pull.md#pulled-columns) shows the value that the
   same transaction gave the attribute.
 
 ```clojure
@@ -146,7 +146,7 @@ defined and whenever a later transaction adds one.
 
 If a row fails at definition, `d/derive` throws. If a row fails later,
 the transaction that produced it is
-[rejected](views.md#views-can-reject-a-transaction). `d/db-with` or
+[rejected](view-transactions.md#views-can-reject-a-transaction). `d/db-with` or
 `d/with` throws and no new database is returned.
 
 For example, monthly pay can't be declared as `:int`, because Bob's
@@ -229,7 +229,7 @@ beside the monthly one.
 
 ## `d/drop-view` removes the attribute and its table { #dropping }
 
-[`d/drop-view`](views.md#drop-view) removes a derived attribute
+[`d/drop-view`](view-composition.md#drop-view) removes a derived attribute
 completely: the view, the schema entry and the EV table. As with any
 view, a view that reads it must be dropped first. The database passed
 in keeps the attribute.

@@ -84,7 +84,7 @@ in place of the set when the query
 | [Negation](query-absence.md#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
 | [Disjunction](query-or.md#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. [`or-join`](query-or.md#or-join) gives each branch variables of its own. |
 | [Call to a rule](query-rules.md#rules) | `(well-paid ?e)` | Stands for the clauses of the rule it names. |
-| [View clause](views.md#composing-views) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. [Its rules](#view-clauses) are below. |
+| [View clause](view-composition.md#composing-views) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. [Its rules](#view-clauses) are below. |
 
 A query contains no code. Its operators are symbols that the engine
 looks up in a fixed table, and the table holds only the operators of
@@ -368,7 +368,7 @@ part of the check made when the query is compiled. It is tested
 when a row reaches the function, so a query that asks for the greatest
 of a column of strings is refused only once it has a row. A view makes
 the same test on each row that a transaction brings it, and
-[rejects the transaction](views.md#views-can-reject-a-transaction)
+[rejects the transaction](view-transactions.md#views-can-reject-a-transaction)
 whose row fails.
 
 ### An exact total is a number or a `BigInt` { #aggregate-totals }
@@ -487,7 +487,7 @@ any form, since its result is a vector. A view keeps its rows as a set
 in every form, so the limit holds for a view in every form, at one row
 as at a thousand. A view with a window keeps the rows of the window
 that way, and
-[meets the limit when a row enters the window](views.md#pulled-columns).
+[meets the limit when a row enters the window](view-reference.md#pulled-column-limits).
 
 ## Values are compared in one fixed order { #order-of-values }
 
@@ -556,8 +556,8 @@ speak of a match or a row.
 | `Expected [entity known-attribute value]` | A pattern names an attribute that the schema does not declare, has a variable as its attribute, or has two positions or four. | [Patterns](query-patterns.md#patterns) |
 | `Expected a fact pattern` | A clause is neither a vector nor a list that the language reads: a number or a map, `(not …)` around two clauses, or `not-join`. | [What the language omits](#limits) |
 | `Unknown view or invalid tuple width` | A view clause names a view that the database does not hold, or gives more or fewer terms than the view has columns. | [View clauses](#view-clauses) |
-| `A view with a pulled column cannot be read by a view clause` | A view clause names a view whose query has a pull expression. | [Pulled columns of a view](views.md#pulled-columns) |
-| `A view with an order, a limit or an offset cannot be read by a view clause` | A view clause names a view whose query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
+| `A view with a pulled column cannot be read by a view clause` | A view clause names a view whose query has a pull expression. | [What a pulled column rules out](view-pull.md#pulled-column-rules) |
+| `A view with an order, a limit or an offset cannot be read by a view clause` | A view clause names a view whose query has `:order-by`, `:limit` or `:offset`. | [A view is one window](view-windows.md#one-window) |
 
 ### Predicates and arithmetic { #messages-predicates }
 
@@ -690,21 +690,22 @@ section.
 
 [`d/derive`](derive.md#derive) refuses a query with any of the three
 sections, and a [view clause](#view-clauses) cannot read a view that
-has one. Both are described under [views](views.md#windows).
+has one. Both are among
+[the conditions that an order sets on a view](view-reference.md#window-conditions).
 
 ### A query given to `d/derive` { #messages-derive }
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
-| `A derived attribute is made of [entity value] rows. Write :find ?entity ?value, with no collection, tuple or scalar form and no :keys, :strs or :syms` | The query is in the collection, the tuple or the scalar form, or names the positions of its rows. | [The forms of a view](views.md#forms) |
+| `A derived attribute is made of [entity value] rows. Write :find ?entity ?value, with no collection, tuple or scalar form and no :keys, :strs or :syms` | The query is in the collection, the tuple or the scalar form, or names the positions of its rows. | [What `d/derive` refuses](view-reference.md#derive-and-closure) |
 | `Derived attributes require [entity value] results` | `:find` has more or fewer than two terms. | [`d/derive`](derive.md#derive) |
 | `A derived attribute cannot hold a pulled map` | A term of `:find` is a pull expression. | [`d/derive`](derive.md#derive) |
-| `A derived attribute cannot have an order, a limit or an offset` | The query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
+| `A derived attribute cannot have an order, a limit or an offset` | The query has `:order-by`, `:limit` or `:offset`. | [The conditions of an order](view-reference.md#window-conditions) |
 
 ## A view clause matches the rows of a view { #view-clauses }
 
 A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
-of a [materialised view](views.md#composing-views) where a pattern
+of a [materialised view](view-composition.md#composing-views) where a pattern
 matches the facts of an attribute. The view must already exist in the
 database being queried, and the clause gives one constant, variable or
 `_` for each column of the view. A view clause can be a branch of an
@@ -718,27 +719,28 @@ clause.
 result: a second call computes the answer again. `d/materialise`, a
 live query and `d/derive` take a query vector as `d/q` does and keep
 its result current. `d/q`, a view and a live query are compared under
-[choosing between `d/q`, a view and a live query](views.md#choosing).
+[choosing between `d/q`, a view and a live query](view-reference.md#choosing).
+
+The column for `d/materialise` says only whether a view takes the
+part. The view reference says
+[what each part may be in a view](view-reference.md#query-parts),
+with its limits and where it is taught.
 
 | Part of a query | `d/materialise` | Live query | `d/derive` |
 | --- | --- | --- | --- |
-| Inputs and rules | Yes, [fixed when the view is made](views.md#a-views-inputs-are-fixed) | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
-| Aggregates | [Yes](maintain-aggregates.md#maintained-aggregates) | [Yes](re-frame2.md#forms) | Yes, as the value of each entity: `:find ?boss (count ?e)` |
-| Negation | [Yes](differential.md#negation) | Yes | Yes |
-| Disjunction | [Yes](differential.md#or) | Yes | Yes |
-| Optional value | [Yes](differential.md#get-else) | Yes | [Yes](derive.md#derive) |
-| The forms of `:find` and the names of a row | [Every form](views.md#forms) | [Every form](re-frame2.md#forms) | [No](views.md#forms). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
-| Pull expression | [Yes](views.md#pulled-columns), with [a limit on the depth of a map](#pulled-map-depth) in every form | [Yes](re-frame2.md#pulled-columns) | [No](derive.md#derive) |
-| `:order-by`, `:limit` and `:offset` | [Yes](views.md#windows) | [Yes](re-frame2.md#sorted-pages) | [No](views.md#windows) |
+| Inputs and rules | Yes, fixed when the view is made | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
+| Aggregates | Yes | [Yes](re-frame2.md#forms) | Yes, as the value of each entity: `:find ?boss (count ?e)` |
+| Negation | Yes | Yes | Yes |
+| Disjunction | Yes | Yes | Yes |
+| Optional value | Yes | Yes | [Yes](derive.md#derive) |
+| The forms of `:find` and the names of a row | Every form | [Every form](re-frame2.md#forms) | [No](view-reference.md#derive-and-closure). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
+| Pull expression | Yes | [Yes](re-frame2.md#pulled-columns) | [No](derive.md#derive) |
+| `:order-by`, `:limit` and `:offset` | Yes | [Yes](re-frame2.md#sorted-pages) | [No](view-reference.md#derive-and-closure) |
 
-A query with rules is the query written out, so a view of it is
-maintained as a view of the clauses is. A view and a live query make
-the value of a form from the rows that `d/q` finds: the same values
-in a collection, and one row of the same result in a tuple or a
-scalar. The order of a collection is not defined, and it can differ
-between a fresh query and a view of the same query on the same
-database. A derived attribute stores one value for each entity, which
-is why its query returns rows of an entity and a value and no map.
+A live query makes the value of a form from the rows that `d/q`
+finds, [as a view does](view-reference.md#form-table). A derived
+attribute stores one value for each entity, which is why its query
+returns rows of an entity and a value and no map.
 
 ## What the language omits { #limits }
 

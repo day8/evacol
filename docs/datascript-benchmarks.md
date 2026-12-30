@@ -425,7 +425,7 @@ rows, and building that set, which hashes every map, is the
 difference between the two rows. The
 [collection form](#forms) returns that vector from the one call.
 
-A [view](views.md#pulled-columns) keeps the maps current. The rows
+A [view](view-pull.md#pulled-columns) keeps the maps current. The rows
 below build the nested maps of the Ivans as a view and then make four
 edits: to an Ivan's own age, to the age of someone who leads an Ivan,
 and to a name so that one person enters the result or leaves it. The
@@ -501,7 +501,7 @@ pass and hashes nothing. The last row is the older way to get that
 vector, a query for the IDs and then one `d/pull-many`. The
 collection took 1.1 ms, the rows 3.4 ms and the two calls 1.75 ms.
 
-A [view shows the form](views.md#forms) that its query asks for. The
+A [view shows the form](view-forms.md#forms) that its query asks for. The
 rows below make one edit and read the result, from a fresh query in
 both libraries and from a view in EvaCol.
 
@@ -563,7 +563,7 @@ DataScript side makes maps of the 20 rows it kept. For the first row,
 it finds the row with one pass over the result and sorts nothing, and
 that row is the closest of the seven, 9.55 ms against 11.2 ms.
 
-A [view with an order](views.md#windows) keeps every row in order and
+A [view with an order](view-windows.md#windows) keeps every row in order and
 shows the window. The rows below edit one fact and read the view. The
 first row is the alternative, the same edit followed by the query run
 again on each library.
@@ -1074,7 +1074,7 @@ At 16,384 employees, building a [materialised view](views.md) of the
 engineers' salary query above took 21.9 ms. One raise followed by a
 read of the view took 0.01582 ms, and one raise followed by a fresh
 query took 0.8188 ms.
-[When a view repays its cost](views.md#when-a-view-pays-off) gives the
+[When a view repays its cost](measurements.md#when-a-view-pays-off) gives the
 general rule.
 
 The code below materialises the `eligible` query on the employee

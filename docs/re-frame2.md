@@ -20,7 +20,7 @@ re-frame2 is optional. Everything in `evacol.core` runs in
 plain ClojureScript, and the library does not depend on re-frame2.
 The namespace `evacol.live` adds live queries through
 three functions, `live/adapter`, `live/query` and `live/status`.
-[Choosing between `d/q`, a view and a live query](views.md#choosing)
+[Choosing between `d/q`, a view and a live query](view-reference.md#choosing)
 compares the three ways to get a result.
 
 ## `live/adapter` ties a view's lifetime to a reaction { #adapter }
@@ -128,7 +128,7 @@ A count of nothing [has no row](query-forms.md#find-forms), so the second
 subscription is `nil`, and a component that shows it writes
 `(or n 0)`.
 
-The value keeps its identity as [a view's does](views.md#forms). Rows
+The value keeps its identity as [a view's does](view-forms.md#form-identity). Rows
 that did not change give the same object, so nothing downstream runs.
 A collection is a new vector when a row changes, and each value in it
 that stayed is the same object. A tuple or a scalar goes on showing
@@ -190,7 +190,7 @@ The query of a live query can hold a
 [pull expression](query-pull.md#pull-in-find) in `:find`. The
 subscription's value is then a set of rows of maps, ready for a view
 function, and the reaction keeps the maps current as a
-[view with a pulled column](views.md#pulled-columns) does. The
+[view with a pulled column](view-pull.md#pulled-columns) does. The
 integration project registers a subscription for a card of everyone
 who earns at least a given amount.
 
@@ -227,7 +227,7 @@ The query of a live query can
 [order its rows and return a window of them](query-order.md#order-and-limit).
 The subscription's value is then a vector in order, and the reaction
 keeps the window current as a
-[view with an order](views.md#windows) does. The vector holds rows, or
+[view with an order](view-windows.md#windows) does. The vector holds rows, or
 what the [form of `:find`](#forms) makes of each row: with `:keys` it
 is a vector of maps, which is what a list component wants. A limit
 and an offset written as `:in` variables make the page an argument of
@@ -357,7 +357,7 @@ the reaction decides who shares the view and how long it lives.
   elsewhere and the database value is the same object, the previous
   result is returned at once.
 * **Stable when unchanged.** When an advance leaves the result as it
-  was, subscribers receive [the same object](views.md#result-identity)
+  was, subscribers receive [the same object](view-transactions.md#result-identity)
   as before, and a watch on the reaction is not notified.
 * **Released with the last subscriber.** When the last subscriber
   unsubscribes, re-frame2 disposes of the reaction and the view is
@@ -629,7 +629,7 @@ Three things follow from doing the work there.
   because rows have no order of their own to fall back on.
 * **The sort runs when the rows change, and not otherwise.** A
   transaction that changes no salary leaves `::by-pay` the
-  [identical set](views.md#result-identity), so `::highest-paid` is
+  [identical set](view-transactions.md#result-identity), so `::highest-paid` is
   not computed again.
 * **The sort takes every row.** Each change to a row sorts all of
   them again, so the cost of an edit grows with the length of the

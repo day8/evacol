@@ -363,7 +363,7 @@ cases below.
 | The same name twice in `:keys` | Accepted. The later position has the key. | Refused |
 | A name that is not a symbol, as in `:keys "name"` | The section is ignored, and plain rows are returned | Refused |
 | An empty tuple, `[:find [] …]` | `[]` | Refused |
-| Several rows under the tuple or the scalar form | One of them | One of them. A [view](views.md#forms) goes on showing the row it shows while that row is in the result. |
+| Several rows under the tuple or the scalar form | One of them | One of them. A [view](view-forms.md#one-row) goes on showing the row it shows while that row is in the result. |
 | A collection, a tuple or a scalar of [pulled maps](#pull-in-find) | DataScript's maps | EvaCol's maps, with the differences listed below |
 
 The first row is read from the source of DataScript's `q`, which

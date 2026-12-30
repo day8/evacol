@@ -190,7 +190,7 @@ reached user 3.
 An added link can leave the closure as it was. A direct link from
 user 1 to user 4 adds a fact to `:follows` and no pair to
 `:reachable`, because user 1 already reached user 4. The view's result
-is then [the same object](views.md#result-identity) as before.
+is then [the same object](view-transactions.md#result-identity) as before.
 
 ```clojure
 (def shortcut (d/with network [[:db/add 1 :follows 4]]))

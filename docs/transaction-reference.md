@@ -203,43 +203,12 @@ In the transaction below, `-1` creates Rae, and her address resolves
 | `:db-before` | The parent database, as it was passed in. | |
 | `:db-after` | The result of the transaction. | The same object as `:db-before` when the transaction has no net change. |
 | `:changes` | For each attribute, a map from `[entity value]` to `1` or `-1`. | Only an attribute with a net change has an entry. A [derived attribute](derive.md#read-only) that changed is included, beside the stored facts that caused the change. |
-| `:view-changes` | For each view, a map from a row to `1` or `-1`. | `1` marks a row that entered the result and `-1` a row that left it. Only a view whose result changed has an entry. |
-| `:work` | For each view, counts of the work done to bring it up to date. | Every view that reads an attribute or a view that changed has an entry, whether or not its result changed. |
+| `:view-changes` | For each view whose result changed, a map from a row to `1` or `-1`. | The view reference gives [the rules of the two keys for views](view-reference.md#report). |
+| `:work` | For each view that the transaction brought up to date, counts of the work done. | [The same section](view-reference.md#report) of the view reference. |
 | `:tempids` | A map from temporary ID to entity ID. | The ID is the one allocated, or the ID of the existing entity that an [upsert value](#upsert-resolution) resolved the temporary ID to. A map without `:db/id` has no entry. |
 
 The values under `:changes` and `:view-changes` are
 [signed changes](differential.md#signed-changes).
-
-The entry of a view under `:work` depends on how the view is defined.
-
-* **A view defined by a query** has `:stage-deltas`, one count for
-  each step of the query, and `:output-count`, the number of rows that
-  entered or left the result. One replaced row counts twice.
-  [How a view is maintained](differential.md#stage-deltas) explains
-  how to read the counts.
-* **A view with a [pulled column](differential.md#pulled-columns)**
-  adds `:entities-pulled`, the number of entities whose map it pulled.
-* **A [transitive closure](recursion.md#how-closure-is-maintained)**
-  has `:roots-visited` and `:roots-recomputed`.
-
-All of these are counts, not times.
-
-For example, [`d/materialise`](views.md#materialise) below registers
-the view `:engineers` on `team`. The transaction that follows moves
-Nora to Engineering.
-
-```clojure
-(def watched
-  (d/materialise team :engineers
-    '[:find ?e ?name
-      :where [?e :dept :engineering]
-             [?e :name ?name]]))
-
-(def report (d/with watched [{:db/id 103 :dept :engineering}]))
-
-(:view-changes report) ;; => {:engineers {[103 "Nora"] 1}}
-(:work report) ;; => {:engineers {:stage-deltas [1 1] :output-count 1}}
-```
 
 ## When the loader takes a batch, and when it hands the batch on { #loader }
 
@@ -261,12 +230,8 @@ ordinary path gives, at the ordinary cost. Four things cause it.
   with an upsert attribute. The loader counts a new entity for each
   name, and an upsert can show two names to be one entity.
 
-A view gives the same result whichever path loaded the facts. Views
-and live queries that exist before the load still cost work. A view
-registered on the empty database receives the changes for the
-attributes it reads, and a [live query](re-frame2.md#live-query)
-already open on it needs the complete set of changes. Loading the data
-before registering views avoids building those changes.
+A view that is registered before the first facts are loaded
+[follows the load, at a cost](view-reference.md#loading).
 
 A lazy input can still occupy memory alongside the loader's staging
 maps. Splitting a load into several transactions can lower the peak,
@@ -282,37 +247,23 @@ first of them uses the loader. The time a load takes has been
 | `:max-id` | The [allocation mark](new-entities.md#allocation-mark): the highest entity ID that the database or one of its ancestors has used. |
 | `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
 | `:facts` | A map whose keys are exactly the attributes in `:schema`. Under each is the set of that attribute's `[entity value]` pairs, which is empty for an attribute with no facts. |
-| `:definitions` | A vector with one entry for each view, in the order the views were registered. An entry is `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. |
+| `:definitions` | A vector with one entry for each view. The view reference says [what an entry holds, in what order the entries stand and what `d/restore` does with them](view-reference.md#snapshots). |
 
 A snapshot leaves out view results, derived facts, reverse indexes,
 blocks and compiled queries. `d/restore` computes each of them again,
 and reads no cached result and no generated code.
 
-A snapshot holds the definition of each
-[view](views.md#materialise) and none of its rows. `d/restore`
-registers the definitions in order, which runs every query in
-`:definitions` again. A large join or a transitive closure can produce
-a large result from a small definition, so a snapshot should come from
-a trusted source and be of bounded size. Two databases have the same
-views when the `:definitions` of their snapshots are equal.
+`d/restore` runs the query of every entry of `:definitions` again,
+so a snapshot should come from a trusted source and be of bounded
+size. The view reference says
+[why a small definition can cost much](view-reference.md#snapshots).
 
-For example, `watched` is the database with the view `:engineers`
-from [the keys of a report](#report-keys).
+For example, the schema given to `d/empty-db` said nothing of an
+index on `:manager`, and the snapshot of `team` shows one.
 
 ```clojure
-(def kept (d/snapshot watched))
-
-(get-in kept [:schema :manager]) ;; => {:type :ref :index? true}
-(:definitions kept)
-;; => [[:materialise :engineers [:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] []]]
-(d/view (d/restore kept) :engineers) ;; => #{[101 "Maya"] [102 "Bob"]}
+(get-in (d/snapshot team) [:schema :manager]) ;; => {:type :ref :index? true}
 ```
-
-The schema given to `d/empty-db` said nothing of an index on
-`:manager`. The definition holds the view's name, its query and its
-inputs, of which this view has none.
-[`d/view`](views.md#reading-a-view) reads the result that `d/restore`
-computed again.
 
 A snapshot with no `:max-id` is accepted. The mark of the restored
 database is then the highest ID among the facts.
@@ -328,10 +279,9 @@ database is then the highest ID among the facts.
 * **Encoding.** The `:type` of an attribute decides how a block
   [encodes the values](blocks.md#v-encoding).
 * **Views.** A database value carries its
-  [materialised views](views.md#materialise), so each branch has
-  results of its own. A transaction is atomic over the views too:
-  when [a view rejects the result](views.md#views-can-reject-a-transaction),
-  the call throws and returns no database.
+  [materialised views](views.md#database-value), and a view can
+  [refuse a transaction](view-transactions.md#views-can-reject-a-transaction).
+  The [view reference](view-reference.md) gives the rules.
 * **Derived attributes.** The schema gains an attribute after the
   database is created in one way only, as a
   [derived attribute](derive.md#derive), whose facts a view computes.
@@ -408,7 +358,7 @@ to `d/pull` or `d/pull-many`, and the Pull reference lists
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
-| `Updating view :senior failed.` followed by the message of the cause | The view `:senior` could not be brought up to date with the facts of the transaction. | [A view can reject a transaction](views.md#views-can-reject-a-transaction) |
+| `Updating view :senior failed.` followed by the message of the cause | The view `:senior` could not be brought up to date with the facts of the transaction. | [A view can reject a transaction](view-transactions.md#views-can-reject-a-transaction) |
 | `Derived attribute produced multiple values`, after `Updating view` and the name of the attribute | The transaction would give a single-valued derived attribute two values for one entity. | [The spec of a derived attribute](derive.md#spec) |
 
 ### Restoring a snapshot { #messages-restore }
@@ -424,4 +374,4 @@ for `:schema`, `Entity IDs must be positive uint32 integers` and
 | --- | --- | --- |
 | `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is present and is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
 | `Invalid snapshot table` | The facts of an attribute are not a set, an element of the set is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
-| `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [What a snapshot saves of a view](view-reference.md#snapshots) |
