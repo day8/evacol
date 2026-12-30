@@ -310,12 +310,13 @@ ClojureScript build.
   test also keeps a record of the stream: for each read the result,
   whether it was the same object and what `live/status` reported, and
   for each event which recent databases had readers and which had a
-  shared arrangement. The record must be the one that the same stream
-  left before a live query's bookkeeping was last rewritten, so a
-  change to a count or to the moment a reader lets go shows even
-  where every result is right. A second test takes five live queries
-  through a thousand transactions, forces a collection and requires
-  that none of the databases they passed through is still reachable.
+  shared arrangement. The record is fixed, so a change to a count or
+  to the moment a reader lets go shows even where every result is
+  still right. Two numbers fix it. One covers what the live query
+  decides. The other covers `:last-work` and the size of each
+  arrangement, which the view's steps decide, so a failure says whose
+  part moved.
+* **Fresh queries and views.** A fresh query and a
   [materialised view](views.md) are evaluated by different code. The
   tests require both to return the same rows for the same query, which
   checks each against the other. The two share the query compiler,
@@ -343,8 +344,11 @@ ClojureScript build.
   with a view in it, a subscription to a live query. For seventeen
   queries they drop the database that the plan was compiled against,
   force a collection and ask a weak reference whether that database is
-  gone. A live query must still hold the database it last read. The
-  test takes its collector from Node while it runs and fails where
+  gone. A live query must still hold the database it last read. A
+  second test takes five live queries through a thousand transactions,
+  one of them closed on the way and one reading every fifth database,
+  and requires that only the last database is still reachable. Both
+  tests take their collector from Node while they run and fail where
   there is none.
 
 These tests run in Node. Their generated histories come from fixed

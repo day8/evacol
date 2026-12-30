@@ -545,7 +545,7 @@ handler must know that they are the same before any of the three.
 re-frame2 gives a reaction the same subscription vector on every
 evaluation. The live query compares the arguments the first time it is
 given a vector again, and from then on knows that vector by identity.
-A handler that [makes a vector of its own](#live-query) for the live
+A handler that [makes a vector of its own](#rules) for the live
 query has the arguments compared on every evaluation.
 
 The figures are for an application with 147 subscriptions to live
