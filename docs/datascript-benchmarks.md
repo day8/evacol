@@ -433,7 +433,7 @@ next pair repeats the first edit on a view of flat maps.
 
 The last row is a view of another shape: each Ivan with the people
 that Ivan leads, read through a
-[reverse reference](pull.md#reverse). The edit changes the age of
+[reverse reference](pull-references.md#reverse). The edit changes the age of
 someone an Ivan leads. The pattern does not name an age, so the view
 is woken, finds that the person had facts before and has them after,
 and pulls nothing.
@@ -671,12 +671,12 @@ Scattered IDs cost it more than consecutive ones at both sizes.
 
 <!-- /results:pulls -->
 
-[Pull many](pull.md#pull-many) describes how EvaCol reads a batch of
+[The pull reference](pull-reference.md#reading) describes how EvaCol reads a batch of
 IDs.
 
 ### Fetching records with the records they refer to { #nested-pulls }
 
-A [nested pull](pull.md#nested) returns each entity together with the
+A [nested pull](pull-references.md#nested) returns each entity together with the
 entities it refers to. The fixture is the 20,000 people of the
 [joins](#joins-between-entities) with their reference stored in both
 directions. Each person follows three others, and each person's one
@@ -704,7 +704,7 @@ before either is timed.
 
 EvaCol had the lower median on every pull of a batch, by 6.5 to 27
 times. `d/pull-many` reads
-[one level of the pattern at a time](pull.md#nested-batches) for the
+[one level of the pattern at a time](pull-many.md#nested-batches) for the
 whole request. For the third row it reads the names and the leaders of
 the 1,024 people, sorts the 341 leaders they share between them and
 reads those names in a second pass. Each leader's map is built once
@@ -723,11 +723,11 @@ long as the nested pull.
 The sixth and seventh rows follow a reference that leads to several
 people. The sixth goes forwards, to the three people each person
 follows. The seventh goes
-[backwards](pull.md#reverse) along `:leader`, to the three people each
+[backwards](pull-references.md#reverse) along `:leader`, to the three people each
 person leads, through the reverse index. Going backwards took about
 a sixth longer than going forwards.
 
-The last two rows are [recursive](pull.md#recursion). The eighth
+The last two rows are [recursive](pull-recursion.md#recursion). The eighth
 returns each of the 1,024 people with their leader, that leader's
 leader and so on up to the first person. That is 6,625 maps of 1,024
 people. EvaCol builds each person's map once, and everyone below a

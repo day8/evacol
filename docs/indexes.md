@@ -90,7 +90,7 @@ its own work. Each fact added to a
 entities have its value.
 [`[:db/retractEntity e]`](values.md#retraction) finds the references
 to `e` by asking which entities have `e` as a value.
-[A pull that reads a reference backwards](pull.md#reverse), such as
+[A pull that reads a reference backwards](pull-references.md#reverse), such as
 `:_manager`, asks the same question. For these attributes `:index?`
 has no effect, and `:index? false` doesn't remove the index.
 

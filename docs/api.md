@@ -151,9 +151,9 @@ positive integer, or when `id` is neither a valid entity ID nor a
 lookup ref on a unique attribute.
 
 Explained in [Pull](pull.md#pull),
-[A map in the pattern follows a reference](pull.md#nested),
-[An underscore reads a reference backwards](pull.md#reverse) and
-[Three dots repeat the pattern along a reference](pull.md#recursion).
+[A map in the pattern follows a reference](pull-references.md#nested),
+[An underscore reads a reference backwards](pull-references.md#reverse) and
+[Three dots repeat the pattern along a reference](pull-recursion.md#recursion).
 
 ### `(d/pull-many db attrs ids)` { #pull-many }
 
@@ -162,7 +162,7 @@ Returns a vector with one `d/pull` result for each ID or lookup ref in
 entity with no facts gives `nil` at its position. Throws as `d/pull` does, and checks
 `attrs` even when `ids` is empty.
 
-Explained in [Pull](pull.md#pull-many).
+Explained in [Pull many entities](pull-many.md#pull-many).
 
 ### `(d/entid db id)` { #entid }
 

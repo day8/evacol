@@ -487,7 +487,7 @@ Chromium. The
 compares both libraries with explicit answers for 12 small cases. It
 also exercises a regression adapted from DataScript issue 373, which
 checks EvaCol's original 4,096 indexed values after changes on two
-independent branches. Twelve [nested pull](pull.md#nested) patterns
+independent branches. Twelve [nested pull](pull-references.md#nested) patterns
 run in both libraries on 40 people: references followed forwards and
 backwards, several levels deep, and recursion along references that
 have no cycle. DataScript's vectors are compared as sets, and its

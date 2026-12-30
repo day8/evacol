@@ -68,7 +68,7 @@ disjoint reverse-index entries.
 
 The pull timings are for `d/pull-many` and include creating the vector
 of maps. The caller has already selected the IDs.
-[Pull many](pull.md#pull-many) describes how a scattered request is read.
+[The pull reference](pull-reference.md#reading) describes how a scattered request is read.
 
 Each run takes the median of five fresh page medians in Chromium, with
 four warmups and 15 samples per page.

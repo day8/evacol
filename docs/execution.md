@@ -198,7 +198,7 @@ engine, which then throws a `RangeError`.
 A [pull expression](query-pull.md#pull-in-find) is not a step. The steps
 and `:find` produce rows that hold an entity ID in its column. The
 distinct IDs of the column are then sorted and pulled in
-[one batch](pull.md#nested-batches), and each row gets its map. An
+[one batch](pull-many.md#nested-batches), and each row gets its map. An
 entity that stands in a hundred rows is pulled once, and a pattern
 three levels deep costs three reads of the tables however many rows
 there are. The pattern is compiled with the query, so a query whose

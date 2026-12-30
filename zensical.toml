@@ -12,7 +12,13 @@ nav = [
   { "Install and run" = "start.md" },
   { "EAV and Datalog" = "eav.md" },
   { "Database values" = "values.md" },
-  { "Pull" = "pull.md" },
+  { "Pull" = [
+    { "Pull one entity" = "pull.md" },
+    { "Follow references" = "pull-references.md" },
+    { "Recursive patterns" = "pull-recursion.md" },
+    { "Pull many entities" = "pull-many.md" },
+    { "Pull reference" = "pull-reference.md" },
+  ] },
   { "Queries" = [
     { "Patterns and results" = "query-patterns.md" },
     { "Inputs" = "query-inputs.md" },
