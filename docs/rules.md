@@ -98,8 +98,9 @@ another one carries its own matches and leaves the other's alone.
 With the matching done, a rules engine on EvaCol is the loop and
 nothing more. [`d/with`](transaction-report.md#transaction-report)
 applies a transaction and returns a report. The report's
-`:view-changes` maps each view that changed to its changed rows, with
-`1` for a row that entered the result and `-1` for a row that left.
+[`:view-changes`](view-transactions.md#view-changes) maps each view
+that changed to its changed rows, with `1` for a row that entered the
+result and `-1` for a row that left.
 The engine keeps a view for each rule, passes the changed rows to the
 rules' actions and applies what the actions return, until they return
 nothing.

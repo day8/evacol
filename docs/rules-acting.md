@@ -16,9 +16,10 @@ a function `:then`, which is its action, and optionally a function
 `:undo`. `install` registers each rule's query as a
 [materialised view](views.md), and each row of the view is a match.
 `fire` works in rounds. A round applies a transaction with `d/with`
-and reads the `:view-changes` of its
-[report](transaction-report.md#transaction-report), which marks each
-row that entered a view with `1` and each row that left with `-1`.
+and reads the [`:view-changes`](view-transactions.md#view-changes) of
+its [report](transaction-report.md#transaction-report), which marks
+each row that entered a view with `1` and each row that left with
+`-1`.
 `actions` calls the rules' functions with those rows, and the
 [operations](transactions.md#transactions) they return are the
 transaction of the next round. When they return none, the database has
