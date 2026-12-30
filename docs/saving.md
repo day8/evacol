@@ -1,0 +1,187 @@
+# Loading a first batch, and saving and restoring a database
+
+The first facts of a database usually arrive together, from a server
+or from storage. `d/db-with` loads such a batch by a shorter path than
+an ordinary [transaction](transactions.md#transactions) takes, and
+gives the same database.
+
+A [snapshot](values.md#save-and-restore) is the plain data that
+`d/snapshot` returns. It holds what cannot be computed again: the
+schema, the facts and the
+[allocation mark](new-entities.md#allocation-mark). `d/restore`
+rebuilds a database from those, and the restored database goes on
+allocating IDs where the saved one stopped.
+
+The examples use the schema of [Database values](values.md#schema)
+and the three employees of the staff table, given as rows with Nora's
+row first.
+
+```clojure
+(require '[evacol.core :as d])
+
+(def schema
+  {:name    {:type :string}
+   :email   {:type :string :unique? true}
+   :dept    {:type :keyword :index? true}
+   :salary  {:type :int}
+   :active  {:type :boolean}
+   :skill   {:type :keyword :many? true}
+   :manager {:type :ref}})
+
+(def rows
+  [[103 "Nora" :sales       105000]
+   [101 "Maya" :engineering 120000]
+   [102 "Bob"  :engineering 95000]])
+```
+
+## `d/db-with` loads the first facts attribute by attribute { #load-an-initial-batch }
+
+An ordinary transaction applies its edits in order and then compares
+the outcome with the parent database. An empty database has nothing to
+compare with. When the database has no facts and the transaction holds
+only entity maps and `[:db/add e a v]` edits, `d/db-with` hands the
+transaction to the **loader**, which checks and gathers the values of
+each attribute and then stores the facts of each attribute once. Such
+a transaction is an **initial batch**.
+
+The rules of a transaction still hold.
+
+* Every value is checked against the schema.
+* On a single-valued attribute a later assertion replaces an earlier
+  one. A many-valued attribute accumulates distinct values.
+* [Uniqueness](transaction-report.md#uniqueness) is checked on the
+  outcome.
+* A map without `:db/id` and a
+  [temporary ID](new-entities.md#temporary-ids) each name a
+  [new entity](new-entities.md#new-entities).
+* The input need not be in entity ID order.
+
+A vector, a list and the lazy result of `map` or `for` all qualify. A
+database that already has facts, or a transaction that contains a
+retraction, takes the ordinary path. So does every call to `d/with`.
+
+The loader gathers each attribute without regard to the order of the
+edits, so it gives up a batch whose result can depend on that order.
+The ordinary path then reads the batch, and the result is the one that
+the rules of a transaction require. The reference lists
+[what makes the loader give up](transaction-reference.md#loader).
+
+For example, `batch` below is a lazy sequence of entity maps followed
+by two `:db/add` edits. `d/db-with` loads it into an empty database,
+and `d/with` applies it to another by the ordinary path.
+
+```clojure
+(def batch
+  (concat
+    (for [[id name dept salary] rows]
+      {:db/id id :name name :dept dept :salary salary})
+    [[:db/add 102 :manager 101]
+     [:db/add 103 :manager 102]]))
+
+(def loaded (d/db-with (d/empty-db schema) batch))
+(def edited (:db-after (d/with (d/empty-db schema) batch)))
+
+(vec (d/datoms loaded :salary))
+;; => [[101 120000] [102 95000] [103 105000]]
+(vec (d/datoms loaded :manager)) ;; => [[102 101] [103 102]]
+(= (d/snapshot loaded) (d/snapshot edited)) ;; => true
+```
+
+The salaries are in entity ID order although the input was not. The
+two paths gave databases with equal snapshots.
+
+## A snapshot holds the schema, the facts and the allocation mark { #snapshot }
+
+Three keys of a snapshot hold the contents of the database.
+
+* `:schema` is the schema.
+* `:facts` is a map from each attribute of the schema to the set of
+  its `[entity value]` pairs. An attribute with no facts has an empty
+  set.
+* `:max-id` is the allocation mark.
+
+The mark is saved because it cannot be computed from the facts: the
+entity with the highest ID may have been retracted. Everything that
+can be computed from the schema, the facts and the mark is left out.
+
+The two other keys are `:format`, which names the layout of the
+snapshot, and `:definitions`, which lists the views of the database
+and is empty when it has none. A view is a query whose result the
+database keeps current. The reference describes
+[every key](transaction-reference.md#snapshot-keys).
+
+The smallest example is a database with one attribute and one fact.
+
+```clojure
+(d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
+                       [{:db/id 102 :salary 95000}]))
+;; => {:format :evacol/v1 :max-id 102 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
+```
+
+The next snapshots are of `loaded` and of `trimmed`, which is `loaded`
+without Nora, the entity with the highest ID.
+
+```clojure
+(def snap (d/snapshot loaded))
+
+(get-in snap [:facts :dept])
+;; => #{[101 :engineering] [102 :engineering] [103 :sales]}
+(get-in snap [:facts :skill]) ;; => #{}
+
+(def trimmed (d/db-with loaded [[:db/retractEntity 103]]))
+
+(get-in (d/snapshot trimmed) [:facts :name]) ;; => #{[101 "Maya"] [102 "Bob"]}
+(:max-id (d/snapshot trimmed)) ;; => 103
+```
+
+Nobody has a skill, and `:skill` has its empty set. The highest ID
+among the facts of `trimmed` is `102`, and its mark is still `103`.
+
+## `d/restore` rebuilds the database from a snapshot { #restore }
+
+`d/restore` checks the snapshot, creates an empty database from
+`:schema` and loads `:facts` as one
+[initial batch](#load-an-initial-batch). Every value is checked
+against the schema as in any transaction, and a fact must name real
+IDs: a negative number is an error here and not a temporary ID. The
+reference lists
+[what `d/restore` refuses](transaction-reference.md#messages-restore).
+
+The restored database continues allocating where the saved one
+stopped. Its mark is `:max-id`, or the highest ID among the facts if
+that is higher.
+
+A snapshot printed with `pr-str` is EDN text, and
+`cljs.reader/read-string` reads it back. A value of an `:any`
+attribute must itself be readable EDN to survive that journey.
+
+```clojure
+(require '[cljs.reader :as reader])
+
+(def text (pr-str snap))
+(def recovered (d/restore (reader/read-string text)))
+
+(= snap (d/snapshot recovered)) ;; => true
+(vec (d/datoms recovered :salary))
+;; => [[101 120000] [102 95000] [103 105000]]
+(= recovered loaded) ;; => false
+
+(def revived (d/restore (d/snapshot trimmed)))
+
+(get-in (d/with revived [{:name "Omar"}]) [:changes :name])
+;; => {[104 "Omar"] 1}
+```
+
+The restored database has the same facts, and its snapshot equals the
+original. The two database values are not `=`, because each has
+storage of its own. In `revived`, a new employee is `104` and not
+`103`, the ID that Nora had.
+
+Whether two databases hold the same facts is a comparison of the
+`:schema` and `:facts` of their snapshots, which reads all of the
+data. The whole snapshots are equal only when the allocation marks are
+equal too, and two databases can reach the same facts with different
+marks.
+
+A snapshot holds the facts of one database. To keep a history, keep
+each database value, or a snapshot of each, that the history needs.

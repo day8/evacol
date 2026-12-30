@@ -11,7 +11,15 @@ nav = [
   { "Home" = "index.md" },
   { "Install and run" = "start.md" },
   { "EAV and Datalog" = "eav.md" },
-  { "Database values" = "values.md" },
+  { "Facts and transactions" = [
+    { "Database values" = "values.md" },
+    { "Transactions" = "transactions.md" },
+    { "Order, atomicity and the report" = "transaction-report.md" },
+    { "New entities" = "new-entities.md" },
+    { "Lookup refs and upsert" = "lookup-refs.md" },
+    { "Load, save and restore" = "saving.md" },
+    { "Schema and edit reference" = "transaction-reference.md" },
+  ] },
   { "Pull" = [
     { "Pull one entity" = "pull.md" },
     { "Follow references" = "pull-references.md" },
