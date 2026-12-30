@@ -31,14 +31,10 @@ are the engineers.
 
 A view's query can be written in any
 [form of `:find`](query-forms.md#find-forms), with or without
-[`:keys`](query-forms.md#return-maps). `d/view` then returns a vector
-of values for the collection form, one row for the tuple form, one
-value for the scalar form, and maps in place of rows under `:keys`.
-
-The value is made from the rows that a fresh query finds. Rows as
-maps are therefore equal to the fresh result, and a collection holds
-the same values, each once and
-[in no defined order](query-forms.md#find-forms).
+[`:keys`](query-forms.md#return-maps). The value is made from the
+rows that a fresh query finds. Rows as maps are therefore equal to
+the fresh result, and a collection holds the same values, each once
+and [in no defined order](query-forms.md#find-forms).
 
 For example, `:payroll` is the total of the engineers' salaries as
 one number, `:names` is their names as a vector, and `:roster` is a

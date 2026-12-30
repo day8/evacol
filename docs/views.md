@@ -15,8 +15,7 @@ reads does some extra work. In return a read costs one lookup. A view
 therefore suits a result that is read after many transactions, and a
 fresh query suits a result that is read once.
 [When a view repays its cost](measurements.md#when-a-view-pays-off)
-works out the break-even for one query, and the view reference says
-[which of the two to choose](view-reference.md#choosing).
+works out the break-even for one query.
 
 The examples use the three employees of the staff table.
 

@@ -323,7 +323,7 @@ compared.
 | `:max-id` | The [allocation mark](new-entities.md#allocation-mark), the highest entity ID the database has used. |
 | `:schema` | The schema, without derived attributes. |
 | `:facts` | A map from attribute to a set of `[entity value]` pairs. |
-| `:definitions` | A vector with one entry per view, in the order the views were registered: `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
+| `:definitions` | A vector with one entry per view, in [the order in which a transaction brings the views up to date](view-reference.md#update-order): `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
 
 The results of views, the facts of derived attributes, the reverse
 indexes and the blocks are left out, because `d/restore` rebuilds

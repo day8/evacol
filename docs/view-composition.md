@@ -74,11 +74,11 @@ a view of two columns.
 
 A view clause is valid in the query of another view. A view whose
 query reads another view **depends on** it. A view can read only the
-views that were registered before it, and a transaction brings the
-views up to date in the order in which they were registered. The
-first view therefore has its final rows for the transaction when the
-dependent view is brought up to date. Its changed rows are the only
-thing the dependent view receives from it, so a transaction that
+views that were registered before it, and a transaction brings a view
+up to date before any view that reads it. The first view therefore
+has its final rows for the transaction when the dependent view is
+brought up to date. Its changed rows are the only thing the dependent
+view receives from it, so a transaction that
 leaves the first view unchanged gives the dependent view
 [nothing to do](differential.md#views-on-views).
 
@@ -143,9 +143,9 @@ For example, `:seniors` can't be dropped from `counted` while
 (d/view counted :headcount) ;; => #{[2]}
 ```
 
-`bare` has no view, so `d/view` throws for either name. The facts
-remain, so a fresh query still finds both engineers, and `counted`
-still has both of its views.
+`bare` has no view, so `d/view` throws. The facts remain, so a fresh
+query still finds both engineers, and `counted` still has both of its
+views.
 
 A view made with `d/materialise` stays in its database, and in every
 database made from that one, until `d/drop-view` removes it.

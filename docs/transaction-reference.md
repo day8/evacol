@@ -203,8 +203,8 @@ In the transaction below, `-1` creates Rae, and her address resolves
 | `:db-before` | The parent database, as it was passed in. | |
 | `:db-after` | The result of the transaction. | The same object as `:db-before` when the transaction has no net change. |
 | `:changes` | For each attribute, a map from `[entity value]` to `1` or `-1`. | Only an attribute with a net change has an entry. A [derived attribute](derive.md#read-only) that changed is included, beside the stored facts that caused the change. |
-| `:view-changes` | For each view whose result changed, the rows that entered and left it. | The view reference gives [the rules of the two keys for views](view-reference.md#report). |
-| `:work` | For each view that the transaction brought up to date, counts of the work done. | As for `:view-changes`. |
+| `:view-changes` | For each view whose result changed, a map from a row to `1` or `-1`. | The view reference gives [the rules of the two keys for views](view-reference.md#report). |
+| `:work` | For each view that the transaction brought up to date, counts of the work done. | [The same section](view-reference.md#report) of the view reference. |
 | `:tempids` | A map from temporary ID to entity ID. | The ID is the one allocated, or the ID of the existing entity that an [upsert value](#upsert-resolution) resolved the temporary ID to. A map without `:db/id` has no entry. |
 
 The values under `:changes` and `:view-changes` are
@@ -253,6 +253,11 @@ A snapshot leaves out view results, derived facts, reverse indexes,
 blocks and compiled queries. `d/restore` computes each of them again,
 and reads no cached result and no generated code.
 
+`d/restore` runs the query of every entry of `:definitions` again,
+so a snapshot should come from a trusted source and be of bounded
+size. The view reference says
+[why a small definition can cost much](view-reference.md#snapshots).
+
 For example, the schema given to `d/empty-db` said nothing of an
 index on `:manager`, and the snapshot of `team` shows one.
 
@@ -276,8 +281,7 @@ database is then the highest ID among the facts.
 * **Views.** A database value carries its
   [materialised views](views.md#database-value), and a view can
   [refuse a transaction](view-transactions.md#views-can-reject-a-transaction).
-  The view reference gives
-  [the rules](view-reference.md#functions).
+  The [view reference](view-reference.md) gives the rules.
 * **Derived attributes.** The schema gains an attribute after the
   database is created in one way only, as a
   [derived attribute](derive.md#derive), whose facts a view computes.
@@ -370,4 +374,4 @@ for `:schema`, `Entity IDs must be positive uint32 integers` and
 | --- | --- | --- |
 | `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is present and is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
 | `Invalid snapshot table` | The facts of an attribute are not a set, an element of the set is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
-| `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [What a snapshot saves of a view](view-reference.md#snapshots) |

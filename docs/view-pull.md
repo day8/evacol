@@ -69,11 +69,20 @@ entry for `:ids`, whose rows hold no name.
 (contains? (:view-changes renamed) :ids)        ;; => false
 ```
 
-## A fact that no pull read changes nothing { #unread-facts }
+The rows themselves enter and leave as in any view. When an engineer
+moves to Sales, their row leaves with its map.
 
-The pattern of `:cards` names `:name` and `:manager`, so a raise for
-Bob leaves the view alone. So does anything that happens to Nora, who
-is in Sales and manages nobody in the view. The result
+```clojure
+(d/view (d/db-with carded [{:db/id 102 :dept :sales}]) :cards)
+;; => #{[{:db/id 101 :name "Maya"}]}
+```
+
+## A fact that neither `:where` nor a pull read changes nothing { #unread-facts }
+
+The `:where` of `:cards` reads `:dept`, and its pattern names `:name`
+and `:manager`. Neither reads `:salary`, so a raise for Bob leaves
+the view alone. So does a new name for Nora, who is in Sales and
+manages nobody in the view. The result
 [keeps its identity](view-transactions.md#result-identity) across
 both.
 
@@ -86,14 +95,6 @@ both.
 The view pulls again only the entities whose maps read a changed
 fact, so the work of a transaction
 [follows the change and not the size of the view](differential.md#pulled-columns).
-
-The rows themselves enter and leave as in any view. When an engineer
-moves to Sales, their row leaves with its map.
-
-```clojure
-(d/view (d/db-with carded [{:db/id 102 :dept :sales}]) :cards)
-;; => #{[{:db/id 101 :name "Maya"}]}
-```
 
 ## A row that is not replaced is the same object { #row-identity }
 

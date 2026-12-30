@@ -27,7 +27,9 @@ Maya, and Nora reports to Bob.
 
 ## A view with an order keeps a window of its rows current { #windows }
 
-The view below holds the two highest salaries.
+The view keeps every row that the query finds
+[in order](differential.md#windows), and not only the rows of the
+window. The view below holds the two highest salaries.
 
 ```clojure
 (def ranked
@@ -41,10 +43,8 @@ The view below holds the two highest salaries.
 ;; => [[120000 "Maya"] [105000 "Nora"]]
 ```
 
-The view keeps every row that the query finds
-[in order](differential.md#windows), and not only the rows of the
-window. Bob's row is not shown, and it is kept, since it is the row
-that moves in when one of the two leaves.
+Bob's row is not shown, and it is kept, since it is the row that
+moves in when one of the two leaves.
 
 ```clojure
 (d/view (d/db-with ranked [[:db/retract 101 :salary]]) :best-paid)
@@ -179,9 +179,9 @@ moves up when the first leaves.
 is one window. Another page of the same list is another view, or a
 fresh query.
 
-**A view with no limit shows every row.** With `:order-by` alone, or
-with a large limit, each transaction that changes the rows builds a
-new vector of all of them, at
+**A view with no limit shows every row from its offset on.** With
+`:order-by` alone, or with a large limit, each transaction that
+changes the rows builds a new vector of all of them, at
 [a cost that grows with their number](differential.md#windows). A
 limit keeps that cost to the size of the window.
 

@@ -1,13 +1,12 @@
 # Views and transactions: an unchanged result, the changed rows and a refused transaction
 
 A transaction on a database with views brings each view up to date
-before it returns. Three things follow for whatever reads a view. A
-transaction that leaves the rows of a view as they were returns the
-very same result object, so one comparison tells a reader that
-nothing changed. The report of a transaction lists the rows that
-entered and left each view. And a transaction that a view cannot be
-brought up to date with is refused, as a transaction with an invalid
-edit is.
+before it returns. A transaction that leaves the rows of a view as
+they were returns the very same result object, so one comparison
+tells a reader that nothing changed. The report of a transaction
+lists the rows that entered and left each view. And a transaction
+that a view cannot be brought up to date with is refused, as a
+transaction with an invalid edit is.
 
 The examples use the three employees of the staff table and the view
 `:seniors`, which holds the engineers who earn at least $100,000.
@@ -80,15 +79,11 @@ redrawn.
 
 ## `:view-changes` lists the rows that entered and left { #view-changes }
 
-`d/with` applies a transaction as `d/db-with` does and returns a
-[report](transaction-report.md#transaction-report) in place of the
-bare database.
-The report's `:view-changes` maps each view that changed to its
-changed rows, with `1` for a row that entered the result and `-1` for
-a row that left. A view whose result kept its identity is absent. The
-report's other key for views, `:work`, holds
-[counts of the work done](view-reference.md#report) to bring each
-view up to date.
+The [report](transaction-report.md#transaction-report) that `d/with`
+returns has two keys for views. `:view-changes` maps each view that
+changed to its changed rows, with `1` for a row that entered the
+result and `-1` for a row that left. A view whose result kept its
+identity is absent.
 
 ```clojure
 (:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))
@@ -97,13 +92,18 @@ view up to date.
 ;; => {}
 ```
 
+The other key, `:work`, holds
+[counts of the work done](view-reference.md#report) to bring each
+view up to date.
+
 **A row with a new value is another row.** A row is its values and
 nothing more, so a change to one of them is reported as two rows: the
 old row left and the new one entered. Identity is not kept across such
 a change, since the set of rows is a different set.
 
-The view `:senior-pay` below is `:seniors` with the salary in each
-row. `with-pay` has both views, and Bob's second raise reaches both.
+The view `:senior-pay` below holds the name and the salary of the
+same engineers. `with-pay` has both views, and Bob's second raise
+reaches both.
 
 ```clojure
 (def with-pay
@@ -166,9 +166,12 @@ number on each side.
 (try (d/db-with graded [{:db/id 103 :level "principal"}])
      (catch :default error [(ex-message error) (:view (ex-data error))]))
 ;; => ["Updating view :senior failed. Expected numeric operands" :senior]
+
+(d/view (d/db-with graded [{:db/id 103 :level 4}]) :senior)
+;; => #{["Maya"] ["Nora"]}
 ```
 
 The same edit succeeds on `levels`, which has no view, and fails on
 `graded`, whose view cannot compare `"principal"` with `3`. `graded`
-is the database it was, and a transaction that the view can follow
-still applies to it.
+is the database it was, and the last line applies to it a transaction
+that the view can follow.

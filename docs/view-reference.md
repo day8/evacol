@@ -1,7 +1,8 @@
 # View reference: what a view takes from a query, what it shows, its limits and every message
 
-A **materialised view** is a named query whose result a database
-keeps current. [`d/materialise`](api.md#materialise) registers one,
+A [materialised view](views.md) is a named query whose result a
+database keeps current. [`d/materialise`](api.md#materialise)
+registers one,
 [`d/view`](api.md#view) reads its result and
 [`d/drop-view`](api.md#drop-view) removes it.
 
@@ -55,8 +56,7 @@ and describes how the view reads its sources and what it keeps.
 every kind of clause, and
 [what the language omits](queries.md#limits) it omits for a view too.
 The table says what is particular to a view. Its last column links to
-the account of how a view keeps that part current, which no lesson on
-views relies on.
+the account of how a view keeps that part current.
 
 | Part of a query | In a view | Taught in | Kept current by |
 | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ views relies on.
 | --- | --- | --- | --- |
 | Relation | A set of rows | `#{}` | The set is new. A row that stayed is the object it was. |
 | Relation with `:keys`, `:strs` or `:syms` | A set of maps | `#{}` | The set is new. The map of a row that stayed is the object it was. |
-| Collection | A vector of the one value of each row | `[]` | The vector is made again from every row. A value that stayed is the object it was. |
+| Collection | A vector of the one value of each row | `[]` | The vector is made again from every row. A value that stayed is the object it was, which matters when the values are pulled maps. |
 | Tuple | One row, as a vector, or as a map with `:keys`, `:strs` or `:syms` | `nil` | The row shown stays while it is in the result. |
 | Scalar | The one value of one row | `nil` | The value shown stays while its row is in the result. |
 
@@ -123,8 +123,6 @@ views relies on.
 | `?e` | An entity begins or ceases to satisfy `:where`. | An attribute of one of its entities changes that `:where` does not read. |
 | `(pull ?e pattern)` | An entity begins or ceases to satisfy `:where`, or a fact that one of the pulls read changes. | A fact changes that neither `:where` nor any pull read. |
 
-A view of entity IDs therefore gives a caller who pulls those IDs
-nothing to tell them when to pull again.
 [Pulled columns](view-pull.md#pulled-columns) shows both views across
 one change of name.
 
@@ -222,9 +220,10 @@ The limit of the view below arrives as an input.
 
 ## The order in which a transaction brings views up to date { #update-order }
 
-* **Views are brought up to date in the order of their
-  registration.** A view reads only views that were registered before
-  it, so each view finds the final rows of the views it reads.
+* **Views without a pulled column are brought up to date in the
+  order of their registration.** A view reads only views that were
+  registered before it, so each view finds the final rows of the
+  views it reads.
 * **A view with a pulled column comes after every other view**,
   whenever it was registered. Its maps can show a
   [derived attribute](derive.md), and they then show the value that
@@ -347,8 +346,7 @@ same views when the `:definitions` of their snapshots are equal.
 [`d/restore`](saving.md#restore) registers each definition in turn,
 which runs every query in `:definitions` again and computes each
 result from the facts. A large join or a transitive closure can
-produce a large result from a small definition, so a snapshot should
-come from a trusted source and be of bounded size.
+produce a large result from a small definition.
 
 ```clojure
 (first (:definitions (d/snapshot paged)))
@@ -382,6 +380,12 @@ the attribute declares, and a transaction whose rows do not is
 
 ## Choosing between `d/q`, a view and a live query { #choosing }
 
+A live query is a view that belongs to a
+[re-frame2](re-frame2.md#live-query) subscription and not to the
+database. A component of the user interface reads the subscription
+while it is on screen, and the view is released
+[when the last reader leaves](re-frame2.md#lifetime).
+
 The three ways of getting a result take the same query. They differ
 in how long the result is kept and in who releases it.
 
@@ -392,16 +396,9 @@ in how long the result is kept and in who releases it.
 | A result for an open screen in a re-frame2 application | `live/query` in a subscription | While at least one subscriber remains. Nothing is written into the database value. |
 
 `d/q` is also the choice when the inputs differ from call to call,
-because a view's inputs are fixed. A live query is a view owned by a
-re-frame2 subscription. It keeps its working state outside the
-database value, so the database carries no views that exist only for
-the screen.
-
-A view made with `d/materialise` stays until something drops it. When
-a result is wanted only while a screen is open, a
-[live query](re-frame2.md#live-query) in re-frame2 ties the view to
-its subscribers and releases it
-[when the last one leaves](re-frame2.md#lifetime).
+because a view's inputs are fixed. A live query keeps its working
+state outside the database value, so the database carries no views
+that exist only for the screen.
 
 Between `d/q` and a view the question is one of cost: a view is paid
 for when it is built and at each transaction, and a fresh query at
