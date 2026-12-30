@@ -275,9 +275,9 @@ the clauses of that definition. A call to a rule of
 [`or-join`](query-or.md#or-join) that lists the variables of the call
 and has a branch for each definition. When every argument of such a
 call is a constant, the `or-join` lists nothing, and the call is
-[a test of the database](#or-join-test): with the rule `senior` of
-that lesson, `(senior 101)` lets every match through when Maya, who is
-entity 101, is senior.
+[a test of the database](#or-join-test): with the two definitions of
+`senior` that the lesson gives, `(senior 101)` lets every match
+through when Maya, who is entity 101, is senior.
 
 **What is kept between calls.** `d/q` keeps the steps it compiled for
 a query and a set of rules, and
