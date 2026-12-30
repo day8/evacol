@@ -112,15 +112,14 @@ The pull pattern is compiled with the query, so a query whose
 [plan is reused](execution.md#plan-reuse) does not read its pattern
 again.
 
-For example, the query below pairs each employee with the name of
-everyone in the same department. Maya and Bob each stand in two rows,
-and each is pulled once.
+For example, the query below pairs Maya with everyone in her
+department. She stands in two rows, and she is pulled once.
 
 ```clojure
 (d/q '[:find ?a (pull ?b [:name])
-       :where [?a :dept ?d] [?b :dept ?d]]
+       :where [?b :name "Maya"] [?b :dept ?d] [?a :dept ?d]]
      staff)
-;; => #{[101 {:name "Maya"}] [101 {:name "Bob"}] [102 {:name "Maya"}] [102 {:name "Bob"}] [103 {:name "Nora"}]}
+;; => #{[101 {:db/id 101 :name "Maya"}] [102 {:db/id 101 :name "Maya"}]}
 ```
 
 ## A window is selected, or cut from a sort { #windows }
@@ -179,7 +178,7 @@ answered as a window of one row.
        :order-by [?pay :desc]
        :limit 1]
      staff)
-;; => [[120000 {:name "Maya"}]]
+;; => [[120000 {:db/id 101 :name "Maya"}]]
 
 (d/q '[:find [?pay ?name]
        :where [?e :name ?name] [?e :salary ?pay]
