@@ -58,9 +58,11 @@
 ;; What d/q keeps of a query it has compiled, as an array: the schema, a
 ;; plan to bind to the inputs of a call, the position of the rules among
 ;; the inputs, the rules, the inputs of the last call and the plan for
-;; them, and the query. Nothing is kept for a call that has a collection
-;; among its inputs. A plan holds no database state. Off named views it
-;; is a function of the form, the inputs and the schema alone.
+;; them, and the query. The inputs of a call are kept only when none of
+;; them is a collection, and the plan to bind is then the plan that was
+;; compiled, and otherwise that plan without the values of its inputs. A
+;; plan holds no database state. Off named views it is a function of the
+;; form, the inputs and the schema alone.
 ;;
 ;; A query object finds what is kept for it in `compiled`, and a query
 ;; that is built anew for each call finds it by value in `recent`, under
@@ -160,11 +162,15 @@
           ;; Keep only a form that was immutable as given, and rules that
           ;; were, which leaves them as the plan's own copy. A source in
           ;; the schema is the same column wherever the schema is.
-          (when (and (:rebind plan) (plain? inputs at)
+          (when (and (:rebind plan)
                      (identical? query (:query plan))
                      (or (nil? at) (identical? rules (nth (:inputs plan) at)))
                      (every? #(contains? schema %) (:deps plan)))
-            (let [entry (array schema plan at rules inputs plan query)
+            ;; A plan for inputs that are no collections holds nothing that
+            ;; a caller could miss, and is kept as it is.
+            (let [plain (plain? inputs at)
+                  entry (array schema (if plain plan (query/unbound plan)) at rules
+                               (when plain inputs) (when plain plan) query)
                   h (if (nil? h) (form-hash query) h)]
               (.set compiled query entry)
               ;; A query takes a place in `recent` when it is compiled, and

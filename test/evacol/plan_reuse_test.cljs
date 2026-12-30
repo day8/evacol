@@ -185,7 +185,16 @@
         (is (= 1 (compiles #(doseq [x [27 "N1" :dev 27 [:n 6] 1.5 true]] (d/q q db x)))))))
     (testing "a query vector that is built anew for each call is kept when it is compiled a second time"
       (is (= 2 (compiles #(dotimes [i 6]
-                            (d/q [:find '?e '?unique-2 :in '$ '?unique-2 :where ['?e :age '?unique-2]] db (+ 20 i)))))))
+                            (d/q [:find '?e '?unique-2 :in '$ '?unique-2 :where ['?e :age '?unique-2]] db (+ 20 i))))))
+      (is (= 2 (compiles #(doseq [xs [[1 2] #{3} '(4 5) (map inc [0 1])]]
+                            (d/q '[:find ?n ?unique-3 :in $ [?unique-3 ...] :where [?unique-3 :name ?n]] db xs))))))
+    (testing "a collection, a relation and a tuple"
+      (let [q '[:find ?n ?unique-3 :in $ [?unique-3 ...] :where [?unique-3 :name ?n] [?unique-3 :role :dev]]]
+        (is (= 1 (compiles #(doseq [xs [[1 2] #{3} '(4 5) (map inc [0 1])]] (d/q q db xs))))))
+      (let [q '[:find ?unique-4 :in $ [[?t ?r]] :where [?unique-4 :team ?t] [?unique-4 :role ?r]]]
+        (is (= 1 (compiles #(doseq [xs [[["T1" :dev]] [["T2" :ops] ["T3" :dev]]]] (d/q q db xs))))))
+      (let [q '[:find ?unique-5 :in $ [?t ?r] :where [?unique-5 :team ?t] [?unique-5 :role ?r]]]
+        (is (= 1 (compiles #(doseq [xs [["T1" :dev] ["T2" :ops]]] (d/q q db xs)))))))
     (testing "the same rules, beside a scalar that changes"
       (let [q '[:find ?unique-6 :in $ % ?t :where [?unique-6 :team ?t] (lead ?unique-6)]]
         (is (= 1 (compiles #(doseq [t ["T1" "T2" "T3"]] (d/q q db rules t)))))))

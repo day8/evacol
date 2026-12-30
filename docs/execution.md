@@ -51,11 +51,14 @@ value it found.
 inputs of each call, so a query is compiled once and not once for
 each call. This works because the steps do not depend on the value of
 an input. They depend on which variables the inputs bind, and `:in`
-says that. The values go in when the steps run, into the binding that
-every match starts from. Each call checks its inputs as the first
-call did, so an input that is refused is refused in the same words
-whichever call brings it. What is kept holds no facts and no result,
-so reusing it never changes a result.
+says that. The values go in when the steps run: a scalar or a tuple
+goes into the binding that every match starts from, and a collection
+or a relation fills its input step. Each call reads and checks its
+inputs as the first call did, so an input that is refused is refused
+in the same words whichever call brings it. What is kept holds no
+facts and no result, so reusing it never changes a result. It holds
+the inputs of the last call only when none of them is a collection,
+so a query keeps no collection of its caller.
 
 `d/q` finds the steps it kept in one of two ways. A query vector that
 the program holds, in a `def` for example, finds them by being the
@@ -103,9 +106,8 @@ A call pays for a compile in these cases.
   to one database and not to a schema.
 * **A pull pattern is an input.** A pattern is read into the steps,
   which then serve that pattern alone.
-* **An input is a collection, a relation or a tuple.** The compiler
-  copies and checks such an input, and a query that is given one is
-  compiled on each call.
+* **A collection input is empty.** No match can start, so the query
+  compiles to nothing that is worth keeping.
 
 A set of [rules](queries.md#rules) is part of the query, since each
 call to a rule was replaced by the clauses of that rule when the query
