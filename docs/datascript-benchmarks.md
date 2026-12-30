@@ -412,9 +412,11 @@ In the first four rows the people are a
 [collection of IDs](queries.md#collection-inputs), 40 in order or
 1,024 scattered, and the pattern is flat or follows the reference to
 the leader. In the next two the query finds the 2,500 people named
-Ivan by scanning the names. A query with a collection input is
-[compiled on every call](execution.md#clause-order), and for 40 people
-that is most of EvaCol's time.
+Ivan by scanning the names. When these figures were recorded, a query
+with a collection input was compiled on every call, and for 40 people
+that was most of EvaCol's time. Such a query is now
+[compiled once](execution.md#clause-order), which these figures do not
+show.
 
 The last row is the same result got the older way: a query for the
 IDs of the Ivans, then one `d/pull-many` over the sorted IDs. It

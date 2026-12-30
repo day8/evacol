@@ -56,25 +56,38 @@ goes into the binding that every match starts from, and a collection
 or a relation fills its input step. Each call reads and checks its
 inputs as the first call did, so an input that is refused is refused
 in the same words whichever call brings it. What is kept holds no
-facts and no result, so reusing it never changes a result. It holds
-the inputs of the last call only when none of them is a collection,
-so a query keeps no collection of its caller.
+facts and no result, so reusing it never changes a result.
+
+What is kept does hold some of what a caller passed. The rules the
+query was compiled with are kept, since the steps were made from
+them. When no other input is a collection of any kind, a relation
+and a tuple included, the inputs of the call that compiled the query
+are kept too, and beside them the inputs of the last call, its rules
+among them, so that a call with the same inputs again has nothing to
+bind. A collection, a relation or a tuple is never kept, so a query
+holds on to no rows of its caller.
 
 `d/q` finds the steps it kept in one of two ways. A query vector that
 the program holds, in a `def` for example, finds them by being the
 same object. A vector that is built anew for each call, as a quoted
 query inside a function is, finds them by its value. `d/q` hashes the
-vector and compares it with the one it kept, item by item and type by
-type, so that a list never passes for a vector. That is one walk of
-the query, a small part of what compiling it costs. `d/q` keeps the
-steps of such a query the second time it compiles it. A query that is
-built once and never seen again, as one with a changing value in its
-text is, therefore leaves no steps behind.
+vector to find a query it kept under that hash, and then compares the
+two, item by item and type by type, so that a list never passes for a
+vector. That is two walks of the query, one for the hash and one for
+the comparison, and the two together are a small part of what
+compiling it costs. `d/q` keeps the steps of such a query the second
+time it compiles it. A query that is built once and never seen again,
+as one with a changing value in its text is, therefore leaves no
+steps behind.
 
 For example, both expressions below ask about three employees. The
-first holds its vector and compiles the query once. The second builds
-an equal vector on each call and compiles the query twice, for the
-first call and for the second, whose steps the third call finds.
+first holds its vector and compiles the query once. The second writes
+its query where it is used, so each call builds the vector anew, and
+it compiles the query twice: for the first call and for the second,
+whose steps the third call finds. Its variables have other names, so
+it is another query than `name-of`. Had it the text of `name-of`,
+which was compiled just before, its first call would be the second
+compile of that text, and the two calls after it would find the steps.
 
 ```clojure
 (def name-of '[:find ?name . :in $ ?e :where [?e :name ?name]])
@@ -82,26 +95,44 @@ first call and for the second, whose steps the third call finds.
 (mapv #(d/q name-of staff %) [101 102 103])
 ;; => ["Maya" "Bob" "Nora"]
 
-(mapv #(d/q '[:find ?name . :in $ ?e :where [?e :name ?name]] staff %) [101 102 103])
+(mapv #(d/q '[:find ?n . :in $ ?who :where [?who :name ?n]] staff %) [101 102 103])
 ;; => ["Maya" "Bob" "Nora"]
 ```
 
-`d/q` remembers 256 queries for finding by value. When one more is
-compiled, the query that was remembered first makes room for it, and
-its steps go with it. A vector that the program holds keeps its steps
-for as long as the program holds the vector, whatever that count.
+`d/q` remembers 256 queries for finding by value. A query that is
+found becomes the newest of them. When one more is compiled, the
+oldest makes room for it, and its steps go with it: that is the query
+that was found longest ago, or one that was compiled once and not
+asked again. A query that a program keeps asking therefore stays for
+as long as fewer than 256 other queries come between two of its
+calls. A vector that the program holds keeps its steps for as long as
+the program holds the vector, whatever that count.
 
 A call pays for a compile in these cases.
 
 * **The schema is another one.** A step takes its access path from
   the schema, so the steps are kept for one schema, and a database
   with another attribute, or one made by another call of
-  `d/empty-db`, compiles the query again.
+  `d/empty-db`, compiles the query again. A query keeps its steps for
+  one schema at a time, so one query that is used with two schemas in
+  turn is compiled at every change from one to the other.
 * **A value in the text of the query changes.** A query built with
   another constant for each call, such as
   `[:find ?name :where [102 :name ?name]]` with the ID put in, is a
-  new query each time. It is compiled each time, and each one takes
-  one of the 256 places. Passing the value as an input avoids both.
+  new query each time. It is compiled each time. Each one also takes
+  one of the 256 places until newer queries have pushed it out, and a
+  program that makes many of them leaves fewer places for the queries
+  it asks again. That is the stronger reason to pass the value as an
+  input, which avoids both.
+* **More queries are found by value than there are places.** A query
+  that is written where it is used loses its steps when 256 other
+  queries have come since its last call, and its next call compiles
+  it. A program with that many queries in use at once keeps them in
+  `def`s, where each keeps its steps whatever the count.
+* **The query had to be copied.** A query that holds a lazy sequence,
+  as one whose clause was built with `map` does, is copied before it
+  is read, and the steps belong to the copy. Nothing is kept for such
+  a query, so every call compiles it.
 * **The query reads a view** made by `d/materialise`, which belongs
   to one database and not to a schema.
 * **A pull pattern is an input.** A pattern is read into the steps,
