@@ -139,6 +139,29 @@ row enters the result, that each pulled position holds
 [an entity ID](views.md#pulled-columns). That reads the row and pulls
 nothing.
 
+For example, the view below shows the two best paid as maps. The stage
+that keeps the order holds three rows, and the stage that pulls holds
+a map for the two entities of the window. Bob is below the window. A
+new name for him advances the view, because the pattern reads `:name`,
+and pulls nothing.
+
+```clojure
+(def top-two
+  (d/materialise db :top-cards
+    '[:find ?pay (pull ?e [:name])
+      :where [?e :salary ?pay]
+      :order-by [?pay :desc]
+      :limit 2]))
+
+(d/view top-two :top-cards)
+;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
+(get-in (d/explain top-two :top-cards) [:order :rows-in-order]) ;; => 3
+(get-in (d/explain top-two :top-cards) [:pulls 0 :entities])    ;; => 2
+
+(get-in (d/with top-two [{:db/id 102 :name "Robert"}]) [:work :top-cards])
+;; => {:stage-deltas [0] :output-count 0 :entities-pulled 0}
+```
+
 A [form of `:find`](views.md#window-forms) is made from the window
 after both stages. The window is a vector already, so the collection
 form takes the one value of each row and the tuple and the scalar form
@@ -151,3 +174,22 @@ entered. No row is hashed or looked up. The stage that pulls keeps
 its rows of maps beside the rows of IDs in the same way, and makes a
 row of maps again when an entity in it changed. A window that did not
 change makes nothing.
+
+For example, the query below asks for a tuple and has no `:limit`.
+`d/explain` reports a limit of 1, the window of one row that the stage
+keeps for the form, with all three rows in order behind it. When
+Maya's row leaves, Nora's moves up.
+
+```clojure
+(def led
+  (d/materialise db :best-paid-person
+    '[:find [?name ?pay]
+      :where [?e :name ?name] [?e :salary ?pay]
+      :order-by [?pay :desc]]))
+
+(d/view led :best-paid-person) ;; => ["Maya" 120000]
+(:order (d/explain led :best-paid-person))
+;; => {:by [[?pay :desc]] :limit 1 :offset 0 :rows-in-order 3}
+(d/view (d/db-with led [[:db/retract 101 :salary]]) :best-paid-person)
+;; => ["Nora" 105000]
+```

@@ -121,10 +121,12 @@ A step that reads another view through a
 rows on its right, as a pattern step receives changed facts.
 
 To **advance** a view is to run its pipeline for one transaction.
-**Views are advanced in the order in which they were registered.** A
-view can read only views that were registered before it, so each view
-is advanced after every view it reads and sees their final rows for
-the transaction.
+**Views are advanced in the order in which they were registered**,
+except that a view with a
+[pulled column](maintain-pull.md#pull-order) is advanced after every
+other view. A view can read only views that were registered before it,
+so each view is advanced after every view it reads and sees their
+final rows for the transaction.
 
 **A view is advanced only if one of its sources changed.** The sources
 are the attributes and views named in its clauses, and `d/explain`
