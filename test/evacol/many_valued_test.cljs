@@ -59,9 +59,14 @@
     :alias (str "a" (r (* 2 span)))
     :tags (keyword (str "t" (r (* 2 span))))
     :kinds (keyword (str "k" (r 24)))
-    ;; The quarters above a whole number have its hash.
-    :scores (/ (r (* 8 span)) 4)
-    ;; So have two whole numbers that are 2^32 apart.
+    ;; A whole number has the hash of the one 2,147,483,647 above it. Half
+    ;; the scores are one of 48 whole numbers, or stand that far above
+    ;; one, once or twice, so that up to three of them share a hash. The
+    ;; other half are quarters.
+    :scores (if (zero? (r 2))
+              (+ (r 48) (* 2147483647 (r 3)))
+              (/ (r (* 8 span)) 4))
+    ;; So `x + 2^32` has the hash of `x + 2`, and both can be drawn.
     :spans (+ (r span) (* 4294967296 (r 3)))
     ;; A vector and a list of the same items are one value in two forms.
     :notes (let [i (r 60) j (r 3)]
@@ -257,6 +262,17 @@
                order))
            (:order model) changes)})
 
+(defn- in-stored-form
+  "The model with each value of :notes in the form in which db holds it.
+   A vector and a list of the same items are one value, and a block keeps
+   one form of it for all its entities. A block that is packed again can
+   so give an entity the form that another entity of the block was given."
+  [model db]
+  (let [forms (reduce (fn [m [e v]] (assoc-in m [e v] v)) {} (d/datoms db :notes))]
+    (update-in model [:order :notes]
+               (fn [by-entity]
+                 (reduce-kv (fn [m e vs] (assoc m e (mapv #(get-in forms [e %] %) vs))) by-entity by-entity)))))
+
 (defn- rows [cells]
   (into [] (mapcat (fn [e] (map #(vector e %) (get cells e)))) (sort (keys cells))))
 
@@ -288,9 +304,10 @@
   "One transaction: an operation, several, the same value twice, more
    operations on one entity than a transaction searches for, a collection,
    a new entity that a crowded one refers to, an entity found by its email
-   or its handle, every value replaced, two values of one hash taken away,
-   a value named in its other form, or a handle that changes hands before
-   a map names an entity by it."
+   or its handle, every value replaced, values of one hash that come or
+   go together, a value named in its other form, a handle that changes
+   hands before a map names an entity by it, or a transaction that is
+   refused after it wrote to a crowded entity."
   [r model span step]
   (let [op #(gen-op r model span)
         hub (pick r [1 2])
@@ -302,16 +319,24 @@
         i (inc (r 40))
         kind (r 32)]
     (cond
-      ;; Two values of one hash go, the one in the later row first, on
-      ;; their own or with a third value of that hash.
+      ;; A crowded entity is written to, and then an entity is named by an
+      ;; email that nobody has: the whole transaction is refused.
+      (zero? (mod step 37))
+      [[:db/add hub a v] [:db/retract hub a x] [:db/add [:email "nobody"] :name "N"]]
+
+      ;; Three whole numbers of one hash come, in any order. Or two values
+      ;; of one hash go, the one in the later row first, on their own or
+      ;; with a third value of that hash.
       (< 28 kind)
       (let [a (pick r [:scores :spans])
             hub (if (= a :scores) 1 2)
-            pairs (filter next (vals (group-by hash (get-in model [:order a hub]))))]
-        (if (empty? pairs)
-          [(op)]
+            pairs (filter next (vals (group-by hash (get-in model [:order a hub]))))
+            x (r 48)
+            turn (r 3)]
+        (if (or (empty? pairs) (zero? (r 3)))
+          (mapv (fn [k] [:db/add hub a (+ x (* 2147483647 (mod (+ k turn) 3)))]) (range 3))
           (let [[p q] (pick r (vec pairs))
-                other (if (= a :scores) (+ 0.125 (js/Math.floor p)) (+ 2147483647 q))]
+                other (+ 2147483647 q)]
             (pick r [[[:db/retract hub a q] [:db/retract hub a p]]
                      [[:db/retract hub a q] [:db/add hub a other] [:db/retract hub a p]]
                      [[:db/add hub a other] [:db/retract hub a q] [:db/retract hub a p] [:db/add hub a q]]]))))
@@ -403,7 +428,9 @@
                (d/materialise :tag-counts '[:find ?e (count ?t) :where [?e :tags ?t]])
                (d/materialise :both '[:find ?e ?v :where [?e :nums ?v] [?e :marks ?v]]))
         errors (volatile! [])
-        counts (volatile! {:refused 0 :accepted 0 :edits 0 :crowded 0 :new 0})
+        counts (volatile! {:refused 0 :accepted 0 :edits 0 :crowded 0 :new 0 :twins 0})
+        ;; Does one entity change in two values of one hash?
+        twins? (fn [delta] (some next (vals (group-by (fn [[[e v] _]] [e (hash v)]) delta))))
         [read-alias! close-alias!] (open '[:find ?e ?a :where [?e :alias ?a]])
         [read-spans! close-spans!] (open '[:find [?v ...] :in $ ?e :where [?e :spans ?v]] 2)]
     ;; The load stored what it was given.
@@ -439,12 +466,13 @@
             (let [after (:db-after report)
                   changes (:changes report)
                   expected (expected-changes model st)
-                  model (commit model st changes)
+                  model (in-stored-form (commit model st changes) after)
                   cells (for [[a m] (:sets st) [e _] m] [a e])]
               (vswap! counts #(-> % (update :accepted inc)
                                   (update :edits + (count (filter (fn [[a e]] (< 8 (count (get-in before [:order a e])))) cells)))
                                   (update :crowded + (count (filter (fn [[a e]] (< block-size (count (get-in model [:order a e])))) cells)))
-                                  (update :new + (count (:tempids report)))))
+                                  (update :new + (count (:tempids report)))
+                                  (update :twins + (count (filter (fn [a] (twins? (get changes a))) [:scores :spans])))))
               (when-not (= expected changes)
                 (note! :changes (vec (remove #(= (get expected %) (get changes %)) (distinct (concat (keys expected) (keys changes)))))))
               ;; The changes of an entity come in the order of the set of
@@ -473,6 +501,11 @@
               ;; those that the transaction changed.
               (when-let [wrong (seq (facts-differ after model (if (zero? (mod step 12)) stored (keys changes))))]
                 (note! :facts (vec wrong)))
+              ;; The bytes that a table says it holds are those of the
+              ;; arrays that its blocks hold, whichever way they were written.
+              (doseq [a stored]
+                (when-not (= (:bytes (d/table-info after a)) (:bytes (d/retained-info [after] a)))
+                  (note! :bytes a (:bytes (d/table-info after a)) (:bytes (d/retained-info [after] a)))))
               ;; d/pull gives the values of an entity as a set, which shows
               ;; up to eight of them in stored order.
               (doseq [[a e] cells]
@@ -539,10 +572,11 @@
   ;; One entity has 20,000 values. On its own, and after other entities in
   ;; a second run, each write below visits a handful of them. A write that
   ;; made the set of the values, or packed their block again, would visit
-  ;; 20,000 or more. Two kinds of write still do, and each is named here
-  ;; with what it visits: a block of keywords, or of values of any type,
-  ;; is packed again when a value comes or goes, and a transaction that
-  ;; both gives the entity a value and takes one away makes the set.
+  ;; 20,000 or more. Two kinds of write do, and each is named here with
+  ;; what it visits: a block of keywords, or of values of any type, is
+  ;; packed again when a value comes or goes, and the second new value of
+  ;; a transaction makes the set there; and a transaction that both gives
+  ;; the entity a value and takes one away makes the set.
   (let [n 20000
         packed #{"add one" "add one in a map" "retract one"}
         columns {:int [{:type :int} #(- % 7) -9 #{}]
@@ -574,11 +608,13 @@
               (is (< done 64) said))))))))
 
 (deftest an-index-says-without-a-search-that-a-value-is-new
-  ;; One transaction gives 300 new values to an entity with 20,000 values
-  ;; of an indexed attribute. The index has none of them, so the rows of
-  ;; the entity are never searched and the set of its values is never made.
+  ;; One transaction gives 300 values to an entity with 20,000 values of
+  ;; an indexed attribute. Another entity has every one of the 300 and
+  ;; this one has none. The index says so of each, so the rows of the
+  ;; entity are never searched and the set of its values is never made.
   (let [n 20000
-        db (d/db-with (d/empty-db {:vs {:type :int :many? true :index? true}}) [{:db/id 50 :vs (vec (range n))}])
+        db (d/db-with (d/empty-db {:vs {:type :int :many? true :index? true}})
+                      [{:db/id 50 :vs (vec (range n))} {:db/id 51 :vs (vec (range n (+ n 300)))}])
         typed (.-prototype js/Int32Array)
         index-of (.-indexOf typed)
         searches (volatile! 0)
@@ -588,32 +624,72 @@
                     (finally (set! (.-indexOf typed) index-of)))]
       (is (zero? @searches))
       (is (< done 64))
-      (is (= (+ n 300) (:rows (d/table-info @after :vs)))))))
+      (is (= (+ n 600) (:rows (d/table-info @after :vs))))
+      (is (= (set (range (+ n 300))) (set (keep (fn [[e v]] (when (= e 50) v)) (d/datoms @after :vs))))))))
+
+(defn- searches-and-readings
+  "How many times f asks storage whether an entity has a value, which
+   without an index is a search of its rows, and how many times it reads
+   all the values of an entity into a set."
+  [f]
+  (let [held storage/held
+        lookup storage/lookup
+        searches (volatile! 0)
+        readings (volatile! 0)]
+    (set! storage/held (fn [t e v] (vswap! searches inc) (held t e v)))
+    (set! storage/lookup (fn [t e] (vswap! readings inc) (lookup t e)))
+    (try (f)
+         (finally (set! storage/held held)
+                  (set! storage/lookup lookup)))
+    [@searches @readings]))
 
 (deftest many-writes-to-one-entity-search-its-values-eight-times
-  ;; One transaction adds 300 values to an entity with 20,000 and takes 20
-  ;; away. The first eight writes each search the values of the entity.
-  ;; Then the transaction reads them once, into the set that it keeps for
-  ;; an entity with few values, and every later write asks the set.
-  (let [n 20000
-        db (d/db-with (d/empty-db {:vs {:type :int :many? true}}) [{:db/id 50 :vs (vec (range n))}])
-        tx (into (mapv (fn [i] [:db/add 50 :vs (+ n i)]) (range 300))
-                 (map (fn [i] [:db/retract 50 :vs (* 7 i)]) (range 20)))
-        held storage/held
-        searches (volatile! 0)]
-    (set! storage/held (fn [t e v] (vswap! searches inc) (held t e v)))
-    (let [after (try (d/db-with db tx) (finally (set! storage/held held)))]
-      (is (= 8 @searches))
-      (is (= (reduce disj (set (range (+ n 300))) (map #(* 7 %) (range 20)))
-             (set (map second (d/datoms after :vs))))))
-    ;; An entity with eight values is read as a set and asked nothing. One
-    ;; with nine is asked once about one new value.
-    (doseq [[held-values asked] [[8 0] [9 1]]]
-      (let [small (d/db-with (d/empty-db {:vs {:type :int :many? true}}) [{:db/id 50 :vs (vec (range held-values))}])]
-        (vreset! searches 0)
-        (set! storage/held (fn [t e v] (vswap! searches inc) (held t e v)))
-        (try (d/db-with small [[:db/add 50 :vs 100]]) (finally (set! storage/held held)))
-        (is (= asked @searches) (str held-values " values"))))))
+  ;; One transaction adds 300 values to an entity with many and takes 20
+  ;; away. Where the entity has a block to itself, of numbers or of
+  ;; distinct strings, a search is one scan of its values, and the first
+  ;; eight writes each search them. Then the transaction reads them into
+  ;; the set that it keeps for an entity with few values, and every later
+  ;; write asks the set. At its end it reads them once more, to tell what
+  ;; the set gained and lost: two readings in all. Anywhere else the
+  ;; first write searches and the second reads: in a block that a second
+  ;; entity shares, before the entity or after it, and behind a
+  ;; dictionary, where a search compares the values one by one. Keywords
+  ;; and values of any type lie behind a dictionary, and so do the
+  ;; strings of a block that has one of them twice. A retraction of a
+  ;; value that the entity lacks is a search too: a transaction made only
+  ;; of 300 of them is counted in the same way.
+  (doseq [[label spec value n [other shared] allowed]
+          [[":int" {:type :int} identity 20000 nil 8]
+           [":int, before another entity in its block" {:type :int} identity 200 [51 9999] 1]
+           [":int, after another entity in its block" {:type :int} identity 200 [49 9999] 1]
+           [":double" {:type :double} #(/ % 4) 20000 nil 8]
+           [":string" {:type :string} #(str "s" %) 20000 nil 8]
+           [":string, in a shared block" {:type :string} #(str "s" %) 200 [51 "other"] 1]
+           [":string, one in its block twice" {:type :string} #(str "s" %) 200 [51 "s7"] 1]
+           [":keyword" {:type :keyword} #(keyword (str "k" %)) 20000 nil 1]
+           [":any" {:type :any} #(vector % "x") 2000 nil 1]]]
+    (let [db (d/db-with (d/empty-db {:vs (assoc spec :many? true)})
+                        (cond-> [{:db/id 50 :vs (mapv value (range n))}]
+                          other (conj {:db/id other :vs [shared]})))
+          of (fn [db] (set (keep (fn [[e v]] (when (= e 50) v)) (d/datoms db :vs))))
+          mixed (into (mapv (fn [i] [:db/add 50 :vs (value (+ n i))]) (range 300))
+                      (map (fn [i] [:db/retract 50 :vs (value (* 7 i))]) (range 20)))
+          absent (mapv (fn [i] [:db/retract 50 :vs (value (+ n i))]) (range 300))
+          after (volatile! nil)]
+      (when other (is (= 1 (:blocks (d/table-info db :vs))) label))
+      (is (= [allowed 2] (searches-and-readings #(vreset! after (d/db-with db mixed)))) label)
+      (is (= (reduce disj (set (map value (range (+ n 300)))) (map #(value (* 7 %)) (range 20))) (of @after)) label)
+      (is (= [allowed 2] (searches-and-readings #(vreset! after (d/db-with db absent)))) label)
+      (is (= (vec (d/datoms db :vs)) (vec (d/datoms @after :vs))) label)))
+  ;; An entity with eight values is asked nothing: its rows are the set,
+  ;; and the end of the transaction reads them once. One with nine is
+  ;; asked once about one new value, and its values are never read.
+  (doseq [[label spec value] [[":int" {:type :int} identity]
+                              [":keyword" {:type :keyword} #(keyword (str "k" %))]]
+          [held-values counted] [[8 [0 1]] [9 [1 0]]]]
+    (let [small (d/db-with (d/empty-db {:vs (assoc spec :many? true)}) [{:db/id 50 :vs (mapv value (range held-values))}])]
+      (is (= counted (searches-and-readings #(d/db-with small [[:db/add 50 :vs (value 100)]])))
+          (str label ", " held-values " values")))))
 
 (deftest a-value-that-went-is-reported-before-the-value-that-came
   ;; The changes of an entity list what went and then what came. A

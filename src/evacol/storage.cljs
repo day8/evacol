@@ -969,15 +969,28 @@
           (when (and (<= i j) (== e (entity-at b j))) j))))))
 
 (defn lookup-few
-  "The values of e as `lookup` gives them, or nil when e has more than
-   eight: its ninth row is asked for, and no value is read."
+  "The values of e as `lookup` gives them, when e has up to eight. When it
+   has more, its ninth row is asked for and no value is read. The answer
+   is then a number: how many times a transaction may search the rows of
+   e for a value before reading them all is the cheaper way. That is
+   eight where e has a block to itself, of numbers or of distinct
+   strings: a search is then one scan of the values of e alone. It is
+   one where the values lie behind a dictionary, since the search
+   compares them one by one, and where e shares its block, since a scan
+   for a value that e lacks runs on through the rows of the entities
+   after it."
   [{:keys [blocks]} e]
-  (if-some [b (floor-block blocks e)]
+  (if-some [^Block b (floor-block blocks e)]
     (let [start (first-row b e)]
       (cond
         (nil? start) #{}
         ;; No row is read past the end of the block.
-        (and (< (+ start 8) (length b)) (== e (entity-at b (+ start 8)))) nil
+        (and (< (+ start 8) (length b)) (== e (entity-at b (+ start 8))))
+        (if (and (zero? start)
+                 (== e (entity-at b (dec (length b))))
+                 (not (and (.-vs b) (.-dictionary b))))
+          8
+          1)
         :else (run-values b start e)))
     #{}))
 
