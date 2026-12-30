@@ -32,8 +32,9 @@ pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
 `::start` event stores the database in app-db at `[::team :current]`,
 and `::pay` replaces it with the result of `d/db-with`.
 
-The code needs re-frame2, so the documentation checker does not run
-it. It runs in
+The code needs re-frame2, so
+[the integration check](testing.md#live-pages) runs it and compares
+each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.

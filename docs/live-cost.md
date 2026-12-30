@@ -20,8 +20,9 @@ and `::pay` replaces it with the result of `d/db-with`. A call names
 the frame it means, here `frame`,
 [because re-frame2 has no default frame](re-frame2.md#adapter).
 
-The code needs re-frame2, so the documentation checker does not run
-it. It runs in
+The code needs re-frame2, so
+[the integration check](testing.md#live-pages) runs it and compares
+each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
@@ -387,10 +388,12 @@ covers what to review before connecting a sink or exporting a trace.
 `evacol.live` is checked against re-frame2's own subscription cache,
 in real frames, on re-frame2's plain-atom adapter, in ClojureScript
 under Node. CI runs the check at
-[one pinned revision of re-frame2](testing.md#pinned-ci-build), and
-the examples of this group were run against the same revision.
+[one pinned revision of re-frame2](testing.md#pinned-ci-build). The
+check also [runs the examples of this group](testing.md#live-pages):
+it compares each value shown with the one returned, and each function
+and registration shown with the one in the project's file.
 [How EvaCol is tested](testing.md#re-frame2-integration) lists what
-the check covers. It does not establish how the adapter of a user
+else the check covers. It does not establish how the adapter of a user
 interface mounts and unmounts components, which an application
 verifies with its own adapter.
 

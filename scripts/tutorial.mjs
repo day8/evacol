@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { checkSource, marker } from './lesson-check.mjs'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
@@ -47,7 +48,7 @@ function lesson(file, name, markdown) {
       imports.add(dep[1])
       continue
     }
-    const result = line.match(/^(.*?)\s*;;\s*=>\s*(.*)$/)
+    const result = line.match(marker)
     forms.push(result ? result[1] : line)
     if (!result) continue
     const expected = result[2].trim()
@@ -67,17 +68,7 @@ function lesson(file, name, markdown) {
 }
 
 await mkdir(dir, { recursive: true })
-await emit('check', `(ns lesson.check)
-
-(defn expect! [at expected evaluate]
-  (let [actual (try (evaluate)
-                    (catch :default error
-                      (throw (ex-info (str at " threw " error) {} error))))]
-    (when-not (= expected actual)
-      (throw (js/Error. (str at " expected " (pr-str expected)
-                             " but got " (pr-str actual)))))
-    (println at "=>" (pr-str actual))))
-`)
+await emit('check', checkSource)
 
 const lessons = []
 let total = 0
