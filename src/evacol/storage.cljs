@@ -1155,7 +1155,7 @@
                  ;; The rows of a single entity are all at offset zero,
                  ;; which the new array holds already.
                  (loop [j (if (zero? span) n 0) dense? (or (pos? span) (== n 1))]
-                   (if (= j n)
+                   (if (== j n)
                      (when-not dense? ids)
                      (let [id (cond (< j i) (entity-at b j)
                                     add? e
