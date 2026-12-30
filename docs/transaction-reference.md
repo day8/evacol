@@ -17,9 +17,9 @@ here.
 | --- | --- | --- |
 | Schema | `{:email {:type :string :unique? true}}` | [The schema](values.md#schema), with the eight types and the five options |
 | Entity map | `{:db/id 102 :salary 99000}` | [Assertion](transactions.md#assertion) |
-| `:db/add` | `[:db/add 102 :skill :rust]` | [Assertion](transactions.md#assertion) and [replace or accumulate](transactions.md#replace-or-accumulate) |
-| `:db/retract` | `[:db/retract 102 :skill :python]`, `[:db/retract 102 :skill]` | [Retraction](transactions.md#retraction) |
-| `:db/retractEntity` | `[:db/retractEntity 102]` | [Retraction](transactions.md#retraction) |
+| Addition | `[:db/add 102 :skill :rust]` | [Assertion](transactions.md#assertion) and [replace or accumulate](transactions.md#replace-or-accumulate) |
+| Retraction | `[:db/retract 102 :skill :python]`, `[:db/retract 102 :skill]` | [Retraction](transactions.md#retraction) |
+| Retraction of an entity | `[:db/retractEntity 102]` | [Retraction](transactions.md#retraction) |
 | Map without `:db/id` | `{:name "Omar"}` | [New entities](new-entities.md#new-entities) and the [allocation mark](new-entities.md#allocation-mark) |
 | Temporary ID | `{:db/id -1 :name "Rae"}` | [Temporary IDs](new-entities.md#temporary-ids) |
 | Lookup ref | `[:email "bob@example.com"]` | [Lookup refs](lookup-refs.md#lookup-refs) |

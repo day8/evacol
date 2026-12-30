@@ -37,10 +37,10 @@ app-db.
 
 Every function that reads takes the database to read as an argument.
 [`d/q`](eav.md#in-clojurescript) runs a query against it.
-`(d/datoms db attr)` returns the facts of one attribute as
-`[entity value]` pairs, in ascending order of entity ID. The attribute
-is the argument, so the pairs leave it out. The examples wrap the
-result of `d/datoms` in `vec`.
+[`(d/datoms db attr)`](api.md#datoms) returns the facts of one
+attribute as `[entity value]` pairs, in ascending order of entity ID.
+The attribute is the argument, so the pairs leave it out. The examples
+wrap the result of `d/datoms` in `vec`.
 
 Three consequences follow from immutability.
 

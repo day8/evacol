@@ -45,8 +45,8 @@ returns the message of the exception that a call throws.
 
 ## A map without `:db/id` creates a new entity { #new-entities }
 
-The database allocates the ID of an entity map that has no `:db/id`
-entry: it chooses the ID and asserts the map's facts about it. A
+For an entity map that has no `:db/id` entry, the database allocates
+the ID: it chooses the ID and asserts the map's facts about it. A
 `:db/id` of `nil` counts as absent. Two maps without `:db/id` are two
 entities, even when the maps are equal.
 
