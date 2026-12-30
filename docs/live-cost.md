@@ -94,7 +94,10 @@ query too. The table says what is particular to a live query.
   handler that runs outside a managed reaction runs a fresh `d/q` on
   every evaluation. In a debug build of a program that has wrapped no
   adapter, each such handler logs one console warning the first time
-  that happens.
+  that happens. Once a program has wrapped an adapter, nothing is
+  logged. `(live/status reaction)` then tells the two apart: after a
+  read that found a database at the path, it is a map for a managed
+  reaction and `nil` for any other.
 
 ## What the handler does with its path, its arguments and a missing database { #handler-rules }
 

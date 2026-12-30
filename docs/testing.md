@@ -609,7 +609,9 @@ to type them into [the REPL of this project](#integration-repl).
   [fanout.cljs](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
   for a registration that the first file does not have. A page may
   leave out comments, `^:private` and the docstring of `ns`. Any other
-  difference fails the check.
+  difference fails the check. A `def` that the file also defines, such
+  as `rules`, is compared in the same way, and is run as well, because
+  a reader types it.
 * **Every other form is run, in the order of the page.** A keyword
   written `::earners` is read as `::team/earners`. Each page is a
   namespace and a frame of its own, with the wrapped plain-atom
@@ -624,6 +626,25 @@ and the two values. A form that differs from the project's stops it
 before anything is compiled, with the page's version and the file's
 where they part. A run with no fault ends with `PASS` and the number
 of examples.
+
+Nothing else checks these pages, so the check refuses what it would
+otherwise pass over without a word. Each of these stops it before
+anything is compiled, with the page and the line:
+
+* **A fence of code that it would not read.** It reads a fence that is
+  written with three backticks at the left margin and tagged exactly
+  `cljs`. A fence that is indented or written with `~~~` is refused,
+  and so is one whose tag holds `clj` or `clojure` and is anything but
+  `cljs`, such as `clojure` or `cljs title="…"`. A fence with another
+  tag, such as `sh`, or with none is not code of the page and is not
+  read.
+* **A value that it would not compare.** A value is written after
+  `;; =>`. A comment in a fence of code that holds `=>` in any other
+  form, such as `; =>`, is refused.
+* **A typed form that registers.** A form that is run is refused when
+  it holds a symbol whose name begins `reg-`, under any alias and at
+  any depth. It would put its handler in place of the project's for
+  the rest of the run.
 
 The check covers the five pages named in the script. Like the
 tutorial, it compares values only: a statement in prose or a timing is

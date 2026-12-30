@@ -9,6 +9,10 @@
 // other form is run in order, in a namespace that has example.team under the
 // alias team, with a keyword written ::name read as ::team/name, and each
 // `;; =>` is compared with the value its form returns.
+//
+// Nothing else checks these pages, so what the script would pass over without
+// a word fails it: a fence of code that it does not read, a value that it
+// does not compare, and a typed form that registers.
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { checkSource, marker } from './lesson-check.mjs'
 
@@ -116,6 +120,20 @@ function aliased(source) {
 
 const literal = text => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
 
+// The comment of a line of code: from the first ; that is not in a string.
+function comment(line) {
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\') i++
+    else if (line[i] === '"') quoted = !quoted
+    else if (line[i] === ';' && !quoted) return line.slice(i)
+  }
+  return ''
+}
+
+// A symbol that registers, under any namespace or alias: reg-sub, rf/reg-event.
+const registers = token => token.kind === 'atom' && /^(?![:"\\])([^/]+\/)?reg-/.test(token.text)
+
 async function projectForms(file) {
   const found = new Map()
   for (const form of topLevel(await readFile(new URL(file, root), 'utf8'), file)) {
@@ -168,6 +186,13 @@ function lesson(file, markdown) {
         if (form.expected !== undefined) throw new Error(`${form.at} shows a value for a form that is the project's and is not run`)
         continue
       }
+      // A form that is run must not register. It would put its handler in
+      // place of the project's, for this page and for the pages after it.
+      const registering = form.tokens.find(registers)
+      if (registering) {
+        faults.push(`${file}:${first + 1 + registering.line} has ${registering.text} in a form that is run.\n  A registration is the project's. A page shows it at the top level of a fence with a head that begins rf/reg-, where it is compared with the project's file and not run.`)
+        continue
+      }
       if (form.expected === undefined) body.push(aliased(form.text))
       else {
         const label = `${form.at} ${form.text.replace(/\s+/g, ' ')}`
@@ -178,9 +203,18 @@ function lesson(file, markdown) {
   }
   let first = 0, code = [], results = []
   for (const [index, line] of lines.entries()) {
+    const at = `${file}:${index + 1}`
+    if (/^(\s+```|\s*~~~)/.test(line)) {
+      faults.push(`${at} is a fence line that is indented or is written with ~~~.\n  Only a fence that is written with \`\`\` at the left margin is read, so the code of this one would not be run.`)
+      continue
+    }
     if (line.startsWith('```')) {
-      if (fence === null) { fence = line.slice(3).trim(); first = index; code = []; results = [] }
-      else if (line.trim() === '```') {
+      if (fence === null) {
+        fence = line.slice(3).trim(); first = index; code = []; results = []
+        if (/clj|clojure/i.test(fence) && fence !== 'cljs') {
+          faults.push(`${at} opens a fence tagged \`${fence}\`.\n  Only a fence tagged exactly \`cljs\` is read, so the code of this one would not be run.`)
+        }
+      } else if (line.trim() === '```') {
         if (fence === 'cljs') close(first, code, results)
         fence = null
       }
@@ -188,6 +222,9 @@ function lesson(file, markdown) {
     }
     if (fence !== 'cljs') continue
     const result = line.match(marker)
+    if (!result && comment(line).includes('=>')) {
+      faults.push(`${at} has a comment that holds => and is not written ;; =>.\n  Only a value written after ;; => is compared, so this one would not be.`)
+    }
     code.push(result ? result[1] : line)
     if (result) results.push({ line: code.length, expected: result[2].trim() })
   }
@@ -206,7 +243,15 @@ const lessons = []
 let total = 0
 for (const file of pages) {
   const name = file.split('/').pop().slice(0, -3)
-  const { checks, body } = lesson(file, await readFile(new URL(file, root), 'utf8'))
+  const markdown = await readFile(new URL(file, root), 'utf8')
+  let checks, body
+  try {
+    ({ checks, body } = lesson(file, markdown))
+  } catch (error) {
+    // What was refused before the page could not be read is still reported.
+    if (faults.length) console.error(faults.join('\n\n') + '\n')
+    throw error
+  }
   await emit(name, `(ns lesson.${name}\n  (:require ${session.join('\n            ')}))\n\n${adapter}\n\n${body.join('\n')}\n`)
   lessons.push(`[lesson.${name}]`)
   total += checks
@@ -214,7 +259,7 @@ for (const file of pages) {
 
 if (faults.length) {
   console.error(faults.join('\n\n'))
-  console.error(`\nFAIL ${faults.length} of the forms that the pages on live queries take from the integration project`)
+  console.error(`\nFAIL the pages on live queries are not as the check requires in ${faults.length} place${faults.length === 1 ? '' : 's'}`)
   process.exit(1)
 }
 
