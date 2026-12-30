@@ -146,7 +146,7 @@ attribute in either of those. Three uses throw.
 | The `e` of `:db/retract` or `:db/retractEntity` | The edit retracts from that entity. | Changes nothing. The attribute and the value of the edit are still checked. |
 | The value of a `:ref` attribute, in a map, in `:db/add` or in `:db/retract` | The reference names that entity. | Throws `A lookup ref names no entity`. |
 | The argument of `d/entid` | Returns the ID. | Returns `nil`. |
-| The entity given to [`d/pull` or `d/pull-many`](pull.md#lookup-refs) | Returns the map of that entity. | Returns `nil`. |
+| The ID given to [`d/pull`](pull.md#lookup-refs), or one of the IDs given to [`d/pull-many`](pull-many.md#pull-many) | Returns the map of that entity. | Returns `nil`. The Pull reference lists [what stands for an entity with no facts](pull-reference.md#entities-without-facts). |
 
 In every position a lookup ref throws when it is not a vector of
 exactly two elements, when its attribute is not in the schema or is
@@ -337,13 +337,14 @@ database is then the highest ID among the facts.
   [derived attribute](derive.md#derive), whose facts a view computes.
   `:db/retractEntity` does not edit derived attributes. Their views
   compute them again from the facts that remain, and an entity for
-  which a view still derives a fact is still returned by `d/pull`.
+  which a view still derives a fact is still
+  [returned by `d/pull`](pull-reference.md#entities-without-facts).
 * **An undeclared attribute** throws in a transaction, in a
-  [pull](pull.md#attribute-vector) and in a
+  [pull](pull-reference.md#messages) and in a
   [query](query-patterns.md#patterns).
 * **An absent value** is left out of the map that
-  [`d/pull` returns](pull.md#result), is asked for in a query with a
-  [negation](query-absence.md#negation), and has
+  [a pull returns](pull-reference.md#pattern-elements), is asked for
+  in a query with a [negation](query-absence.md#negation), and has
   [no row in the storage layout](storage.md#missing-and-repeated-values).
 
 ## Each message, its cause and where it is explained { #messages }
@@ -392,8 +393,9 @@ a snapshot.
 
 ### Lookup refs and upsert values { #messages-lookup }
 
-A lookup ref given to `d/entid`, `d/pull` or `d/pull-many` gets the
-first two.
+A lookup ref given to `d/entid` gets the first two. So does one given
+to `d/pull` or `d/pull-many`, and the Pull reference lists
+[every message of a pull](pull-reference.md#messages).
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
