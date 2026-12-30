@@ -271,9 +271,12 @@ references. The full history retains 81,920 such slots across distinct
 arrays. The team blocks share their dictionaries because these moves
 preserve the set of team strings.
 
-Each kept database also holds the [block list](blocks.md#blocks) that
-its edit made: one pointer for each block of the edited table, whatever
-the edit changed. The typed bytes above do not count it. A table of a
+Each edit also copies the [block list](blocks.md#updating) of the
+table it edits, and each kept database holds the copy that its edit
+made: one pointer for each block of the table, whatever the edit
+changed. An edit that packs a block again, as an edit of a string to
+a value new to its block usually does, copies the first entity ID of
+each block as well. The typed bytes above count neither. A table of a
 few thousand rows has a handful of blocks. A table of two million rows,
 at 512 rows a block, has about 3,900, so a long history of edits to a
 table of that size keeps more memory in block lists than in the blocks

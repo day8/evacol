@@ -359,6 +359,19 @@ transaction did not edit, is shared with the parent database. The
 parent keeps all of its arrays and stays
 [valid](values.md#database-values).
 
+The copy of the block list is the one part of an edit that grows with
+the table. An edit copies one pointer for each block of the table it
+edits, and an edit that packs a block again copies the first entity ID
+of each block as well. At 512 rows a block, that is about 400 pointers
+for a table of 200,000 rows and about 3,900 for a table of two
+million. A tree of blocks would copy a short path at any size, and
+would pay for it with a search down the tree at every lookup. Up to a
+few hundred thousand rows the flat list saves more in the search than
+it pays in the copy. At about a million rows the two are level, and
+beyond that an edit of the table costs more than it would with a
+tree. [Each database that is kept](measurements.md#memory-for-undo)
+holds the list that its edit made.
+
 An edit to one fact copies at most one block of one table. It often
 copies less, because the new block can share a column or a dictionary
 with the block it replaces. A transaction with several changes to one
