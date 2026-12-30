@@ -715,9 +715,11 @@
 
 (defn- extend-row [db {:keys [left-key terms negative?] :as step} binding]
   ;; The candidates can be the rows of a column, which are reduced as the
-  ;; bindings of a step are.
-  (let [matches (eduction (keep #(unify terms binding %)) (candidates db step (left-key binding)))]
-    (if negative? (when (empty? matches) [binding]) matches)))
+  ;; bindings of a step are. A negation stops at the first row that fits.
+  (let [rows (candidates db step (left-key binding))]
+    (if negative?
+      (when-not (reduce (fn [_ row] (when (unify terms binding row) (reduced true))) nil rows) [binding])
+      (eduction (keep #(unify terms binding %)) rows))))
 
 (defn- membership-prefix
   "Compile independent constraints on a common entity into ordered ID scans.

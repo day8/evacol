@@ -303,16 +303,19 @@ ClojureScript build.
   and the storage layer, so this comparison does not test those.
 * **Growth of a fresh query.** The
   [growth tests](https://github.com/day8/evacol/blob/main/test/evacol/growth_test.cljs)
-  run sixteen queries that send the many rows of one step into a step
+  run eighteen queries that send the many rows of one step into a step
   of another kind, over columns in blocks of 512 rows and over columns
   held in one block each. The many rows come from a first clause, from
   a cardinality-many attribute, or from a later clause that reads a
   reverse index. While a query runs they count how often the
   first item is taken off an array of more than 1,024 items, which is
   how a step that held its rows back would hand them on, and the count
-  must be zero. Two of the queries are also timed with 6,000 and with
-  100,000 people, and the larger must take less than a hundred times
-  as long.
+  must be zero. The same count is taken while the rows of `d/datoms`
+  are walked as a sequence, over a column in one block and over one
+  entity with 30,000 values. A second test counts the rows that five
+  negations compare with their bindings. One row that fits settles a
+  binding, so a negation must not read the rows after it. Neither test
+  reads a clock.
 * **What a plan keeps.** The
   [retention tests](https://github.com/day8/evacol/blob/main/test/evacol/retention_test.cljs)
   hold what an application holds: a query vector, a later database

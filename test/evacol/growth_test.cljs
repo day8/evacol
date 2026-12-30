@@ -4,25 +4,29 @@
    takes them off the front one at a time: V8 moves a large array for
    every item taken, so the cost grows with the square of the rows. A
    sequence over an eduction does exactly that with everything one input
-   produces. The first test counts such arrays, which no clock can
-   disturb. The second compares the time of two sizes."
+   produces. The first test counts such arrays, while a query runs and
+   while a caller walks the rows of a column. The second counts the rows
+   that a negation compares. Neither reads a clock."
   (:require [cljs.test :refer-macros [deftest is]]
-            [evacol.core :as d]))
+            [evacol.core :as d]
+            [evacol.query :as query]))
 
 (defn- company
   "n people in 31 groups and two kinds, each with an amount, two tags, a
    title of its own, the title of another person and a reference to the
-   next person. Only the attributes of the schema are stored."
+   next person. Only the attributes of the schema are stored. A view
+   holds the group of each person."
   [n schema]
   (let [attrs (conj (vec (keys schema)) :db/id)]
-    (d/db-with (d/empty-db schema)
-               (mapv (fn [i] (select-keys {:db/id i :group (str "g" (mod i 31)) :amount (mod (* i 7919) 1000)
-                                           :kind (if (odd? i) :odd :even) :label (if (odd? i) :odd :even)
-                                           :tags [(str "t" (mod i 5)) (str "u" (mod i 3))]
-                                           :title (str "T" i) :other (str "T" (inc (mod (* 7 i) n)))
-                                           :next (inc (mod i n))}
-                                          attrs))
-                     (range 1 (inc n))))))
+    (-> (d/db-with (d/empty-db schema)
+                   (mapv (fn [i] (select-keys {:db/id i :group (str "g" (mod i 31)) :amount (mod (* i 7919) 1000)
+                                               :kind (if (odd? i) :odd :even) :label (if (odd? i) :odd :even)
+                                               :tags [(str "t" (mod i 5)) (str "u" (mod i 3))]
+                                               :title (str "T" i) :other (str "T" (inc (mod (* 7 i) n)))
+                                               :next (inc (mod i n))}
+                                              attrs))
+                         (range 1 (inc n))))
+        (d/materialise :grouped '[:find ?e ?g :where [?e :group ?g]]))))
 
 (def ^:private schema
   {:group {:type :string} :amount {:type :int} :kind {:type :keyword}
@@ -50,6 +54,10 @@
    ["an expression" '[:find ?e ?d :where [?e :amount ?a] [(* ?a 2) ?d]]]
    ["a negation" '[:find ?e ?g :where [?e :group ?g] (not [?e :kind :odd])]]
    ["get-else" '[:find ?e ?g ?a :where [?e :group ?g] [(get-else $ ?e :amount 0) ?a]]]
+   ;; The entity of this get-else comes from a join, so no column answers
+   ;; it, and it runs as a step.
+   ["get-else on a joined entity"
+    '[:find ?e ?f ?a :where [?e :next ?f] [?f :group ?g] [(get-else $ ?f :amount 0) ?a]]]
    ["a many-valued attribute" '[:find ?g (count ?t) :where [?e :group ?g] [?e :tags ?t]]]
    ;; Two tags for each person, so this step has twice the rows of the others.
    ["a many-valued attribute before a column" '[:find ?e ?t ?a :where [?e :tags ?t] [?e :amount ?a]]]
@@ -57,6 +65,8 @@
    ;; The third clause is the one with many rows: half the people have the label.
    ["a later clause that reads a reverse index"
     '[:find ?e ?a :in $ ?t :where [?x :title ?t] [?x :label ?k] [?e :label ?k] [?e :amount ?a]] "T1"]
+   ;; A view has no column, so its rows are joined through an arrangement.
+   ["a view joined on a value" '[:find ?e ?f :where [?e :amount 7] [?e :group ?g] [(:view :grouped) ?f ?g]]]
    ["an or of two columns" '[:find ?e ?v :where (or [?e :group ?v] [?e :kind ?v])]]
    ["an or of two values" '[:find ?e :where (or [?e :kind :odd] [?e :amount 7])]]
    ["an or after a column" '[:find ?e ?g :where [?e :group ?g] (or [?e :kind :odd] [?e :amount 7])]]
@@ -73,38 +83,58 @@
   (let [db (company 3000 schema)
         ;; The same people with each column in one block, so that a column
         ;; read as a sequence would wait in one array.
-        wide (company 3000 (update-vals schema #(assoc % :block-size 4096)))]
+        wide (company 3000 (update-vals schema #(assoc % :block-size 4096)))
+        ;; An entity with more values than a block holds gets a block of
+        ;; its own, as long as its values are many.
+        crowd (d/db-with (d/empty-db {:tags {:type :int :many? true}}) [{:db/id 1 :tags (vec (range 30000))}])]
     (doseq [[blocks db] [["blocks of 512 rows" db] ["one block for each column" wide]]
             [label query & inputs] queries]
       (let [rows (volatile! nil)
             n (shifts #(vreset! rows (apply d/q query db inputs)))]
         (is (seq @rows) label)
         (is (zero? n) (str label ", " blocks ": " n " items were taken off the front of an array of more than 1,024"))))
-    ;; The rows of a column, walked as a sequence, wait one block at a time.
-    (let [rows (volatile! 0)
-          n (shifts #(vreset! rows (count (map first (d/datoms db :amount)))))]
-      (is (= 3000 @rows))
-      (is (zero? n) "d/datoms as a sequence"))))
+    ;; A caller may walk the rows of a column as a sequence. However long
+    ;; a block is, they wait a slice of it at a time.
+    (doseq [[label db attr expected] [["blocks of 512 rows" db :amount 3000]
+                                      ["a column in one block" wide :amount 3000]
+                                      ["one entity with 30,000 values" crowd :tags 30000]]]
+      (let [rows (volatile! 0)
+            n (shifts #(vreset! rows (count (map first (d/datoms db attr)))))]
+        (is (= expected @rows) label)
+        (is (zero? n) (str "d/datoms as a sequence, " label ": " n
+                           " items were taken off the front of an array of more than 1,024"))))))
 
-(defn- best
-  "The shortest of n timings of f, in milliseconds."
-  [n f]
-  (apply min (repeatedly n #(let [start (js/performance.now)]
-                             (f)
-                             (- (js/performance.now) start)))))
+(defn- comparisons
+  "How many rows f compares with a binding. The function that compares
+   them is replaced by one that counts, for as long as f runs."
+  [f]
+  (let [unify query/unify
+        n (volatile! 0)]
+    (set! query/unify (fn [terms binding row] (vswap! n inc) (unify terms binding row)))
+    (try (f) (finally (set! query/unify unify)))
+    @n))
 
-(deftest a-fresh-query-grows-with-its-rows
-  ;; Seventeen times the rows take 20 to 30 times as long, a little over
-  ;; their share because the collector has more to do. With an array taken
-  ;; from the front they take several hundred times as long. A bound of a
-  ;; hundred is far from both, on a machine of any speed.
-  (let [columns (select-keys schema [:group :amount :next])
-        small (company 6000 columns)
-        large (company 100000 columns)]
-    (doseq [[label query] (take 2 queries)]
-      (let [run (fn [db] (count (d/q query db)))
-            _ (run small)
-            fast (best 7 #(run small))
-            slow (best 2 #(run large))]
-        (is (< (/ slow fast) 100)
-            (str label ": " (.toFixed fast 1) " ms for 6,000 people and " (.toFixed slow 1) " ms for 100,000"))))))
+(deftest a-negation-stops-at-the-first-row-that-fits
+  ;; 400 people in ten groups. A binding that a negation removes has 40
+  ;; rows that fit, and one of them settles it.
+  (let [people 400
+        db (d/db-with (d/empty-db {:grp {:type :int} :other {:type :int}
+                                   :lab {:type :keyword :index? true} :lab2 {:type :keyword :index? true}
+                                   :vals {:type :int :many? true}})
+                      (mapv (fn [i] (cond-> {:db/id i :grp (mod i 10) :other (+ 5 (mod i 10))
+                                             :lab (keyword (str "k" (mod i 10)))
+                                             :lab2 (keyword (str "k" (+ 5 (mod i 10))))}
+                                      (even? i) (assoc :vals (vec (range 40)))))
+                            (range 1 (inc people))))]
+    (doseq [[label query expected]
+            [["a value that another column has" '[:find ?e :where [?e :grp ?g] (not [_ :other ?g])] 200]
+             ["a value that an indexed column has" '[:find ?e :where [?e :lab ?g] (not [_ :lab2 ?g])] 200]
+             ["a constant that a column has" '[:find ?e :where [?e :grp ?g] (not [_ :other 7])] 0]
+             ["any value of a many-valued attribute" '[:find ?e ?g :where [?e :grp ?g] (not [?e :vals _])] 200]
+             ["missing? on a many-valued attribute" '[:find ?e ?g :where [?e :grp ?g] [(missing? $ ?e :vals)]] 200]]]
+      (let [rows (volatile! nil)
+            n (comparisons #(vreset! rows (d/q query db)))]
+        (is (= expected (count @rows)) label)
+        ;; One comparison for each binding is enough. A negation that read
+        ;; on would compare 33 rows for a binding.
+        (is (<= 1 n (* 2 people)) (str label ": " n " rows were compared for " people " bindings"))))))

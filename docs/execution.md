@@ -99,8 +99,15 @@ step on the [`:arranged`](#access-paths) path collects them because it
 
 For example, a query that groups 200,000 people by last name, counts
 each group and sums its salaries passes 200,000 bindings through two
-steps. In Chromium 147 one call of it took 0.6 s, and the same query
-over 20,000 people took 0.05 s.
+steps. In Chromium 147 one call of it took about 0.6 s, and the same
+query over 20,000 people took less than 0.1 s.
+
+Because a binding passes through every step before the next one is
+made, one call reaches from the first step to the last, and its depth
+follows the number of clauses. In Chromium 147 a query of 1,000
+expression clauses, each on the result of the one before, runs. One of
+2,000 such clauses exceeds the call stack of the JavaScript engine,
+which then throws a `RangeError`.
 
 A [pull expression](queries.md#pull-in-find) is not a step. The steps
 and `:find` produce rows that hold an entity ID in its column. The
