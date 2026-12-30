@@ -63,9 +63,8 @@ names the database, is accepted and means the same.
 
 ## The rows are found first, and their entities are pulled together { #pulled-together }
 
-The variable of a pull expression is found as any other variable is.
-The clauses decide which rows there are, and each row then gets its
-maps. Three things follow.
+The variable of a pull expression is found as any other variable is,
+and the maps are made once the rows are known. Three things follow.
 
 * **Several expressions can stand in one `:find`.** They can pull
   different variables, or the same variable with different patterns.

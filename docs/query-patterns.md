@@ -8,9 +8,9 @@ at once gives one **row** of the result.
 
 [Facts as triples, queries as patterns](eav.md) introduces a pattern,
 a variable and a join in the browser. In ClojureScript the same
-queries are run with `d/q`, and a pattern follows exact rules: what
-each of its three positions can hold, which attributes it can name
-and what comes back.
+queries are run with `d/q`. A position of a pattern holds a constant,
+a variable or a wildcard, its attribute is one that the schema
+declares, and the result is a set of distinct rows.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports

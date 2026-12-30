@@ -23,10 +23,8 @@ variables and no recursive rules.
 [What the language omits](#limits) gives the full list.
 
 Each section and each kind of clause is taught on the page that its
-row in the two tables below links to. This page holds the exact
-rules: what each kind of clause needs bound, the values an argument
-may be, the forms that are refused with their messages, and the
-limits.
+row in the two tables below links to. The exact rules, the forms that
+are refused with their messages and the limits are here.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
