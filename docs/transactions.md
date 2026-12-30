@@ -40,9 +40,9 @@ the message of the exception that a call throws.
 
 ## A transaction is an ordered batch of edits { #transactions }
 
-A transaction is one call to `d/db-with`. Its second argument is a
-sequential collection of edits: a vector, a list or a lazy sequence.
-`d/db-with` returns the new database.
+One call to `d/db-with` applies a transaction. The transaction is the
+second argument, a sequential collection of edits: a vector, a list or
+a lazy sequence. `d/db-with` returns the new database.
 [`d/with`](transaction-report.md#transaction-report) applies the edits
 in the same way and returns a report of what they changed.
 
@@ -56,10 +56,14 @@ An edit has one of five forms.
 | `[:db/retract e a]` | Removes every value that entity `e` has for attribute `a`. |
 | `[:db/retractEntity e]` | Removes every fact about entity `e` and every reference to it. |
 
+The first two forms are **additions** and the last three are
+**retractions**.
+
 In every form `e` is an [entity ID](values.md#entity-ids), `a` must be
 an attribute in the schema and `v` must fit the attribute's type. An
-edit in any other form throws. Two other ways of writing `e` name an
-entity without its ID: a
+edit in any other form throws, and the reference gives
+[what may stand in each position](transaction-reference.md#edit-positions).
+Two other ways of writing `e` name an entity without its ID: a
 [temporary ID](new-entities.md#temporary-ids) names a new entity, and
 a [lookup ref](lookup-refs.md#lookup-refs) names an existing one by a
 unique value.
@@ -120,11 +124,11 @@ attribute's `:many?` option.
 Asserting a fact that the database already holds changes nothing, for
 either kind.
 
-For example, the map below asserts a salary and a skill for Bob, who
-already has one salary and two skills.
+For example, the map below asserts a salary and two skills for Bob,
+who already has one salary and the skills `:sql` and `:python`.
 
 ```clojure
-(def promoted (d/db-with team [{:db/id 102 :salary 99000 :skill [:rust]}]))
+(def promoted (d/db-with team [{:db/id 102 :salary 99000 :skill [:rust :sql]}]))
 
 (vec (d/datoms promoted :salary))
 ;; => [[101 120000] [102 99000] [103 105000]]
@@ -132,8 +136,9 @@ already has one salary and two skills.
 ;; => #{[101 :sql] [102 :sql] [102 :python] [102 :rust]}
 ```
 
-The new salary took the place of the old one, and the new skill joined
-the other two. Replacing the whole set of a many-valued attribute
+The new salary took the place of the old one, and `:rust` joined the
+other two skills. Bob already had `:sql`, and asserting it again
+changed nothing. Replacing the whole set of a many-valued attribute
 takes a [retraction](#retraction) first.
 
 ## Retraction removes a value, an attribute or an entity { #retraction }

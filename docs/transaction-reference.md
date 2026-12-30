@@ -1,4 +1,4 @@
-# Schema and transaction reference: positions of an edit, exact rules and every message
+# Schema and edit reference: what may stand in each position, the exact rules and every message
 
 A schema declares the attributes of a database, and a transaction
 changes its facts with edits of five forms. A transaction can name an
@@ -10,14 +10,15 @@ an empty database goes through a loader, and `d/snapshot` and
 Each of these is taught on the page that its row in the table below
 links to. The exact rules,
 [every message that refuses a schema, a transaction or a snapshot](#messages)
-and what the later parts of the site add to a database value are
-here.
+and
+[what the later parts of the site add to a database value](#beyond-the-facts)
+are here.
 
 | Form | Example | Taught in |
 | --- | --- | --- |
 | Schema | `{:email {:type :string :unique? true}}` | [The schema](values.md#schema), with the eight types and the five options |
 | Entity map | `{:db/id 102 :salary 99000}` | [Assertion](transactions.md#assertion) |
-| Addition | `[:db/add 102 :skill :rust]` | [Assertion](transactions.md#assertion) and [replace or accumulate](transactions.md#replace-or-accumulate) |
+| `:db/add` | `[:db/add 102 :skill :rust]` | [Assertion](transactions.md#assertion) and [replace or accumulate](transactions.md#replace-or-accumulate) |
 | Retraction | `[:db/retract 102 :skill :python]`, `[:db/retract 102 :skill]` | [Retraction](transactions.md#retraction) |
 | Retraction of an entity | `[:db/retractEntity 102]` | [Retraction](transactions.md#retraction) |
 | Map without `:db/id` | `{:name "Omar"}` | [New entities](new-entities.md#new-entities) and the [allocation mark](new-entities.md#allocation-mark) |
@@ -114,7 +115,8 @@ that matches no form, and an edit that is neither a map nor a vector.
 ```
 
 In the last call the brackets of the transaction are missing, so its
-first edit is the keyword `:db/retractEntity`.
+first edit is the keyword `:db/retractEntity`. The messages call an
+edit an operation.
 
 ## Where a temporary ID may stand { #temporary-id-rules }
 
@@ -125,7 +127,7 @@ attribute in either of those. Three uses throw.
 | Use | Message |
 | --- | --- |
 | A temporary ID that is the entity of no fact the transaction adds: one that stands only as a reference, or only as the `:db/id` of a map with no attributes. | `A new entity needs at least one fact` |
-| A temporary ID as the `e` of `:db/retract` or `:db/retractEntity`, or as the value of `[:db/retract e a v]`. A new entity has nothing to retract. | `A temporary ID cannot be retracted` |
+| A temporary ID as the `e` of `:db/retract` or `:db/retractEntity`, or as the value of `[:db/retract e a v]` under a `:ref` attribute. A new entity has nothing to retract. | `A temporary ID cannot be retracted` |
 | A number where the entity goes that is neither an entity ID nor a negative integer: zero, a fraction, or a number above 4,294,967,295. A string and `nil` get the same message, since only a map may leave the ID out. | `Entity IDs must be positive uint32 integers` |
 
 ```clojure
@@ -169,6 +171,12 @@ facts already given under the name go with it. The other entity can be
 a stored one or one that another name created earlier in the
 transaction, because an entity created earlier in the transaction
 counts as an entity.
+
+An upsert value is resolved as a
+[lookup ref](lookup-refs.md#lookup-ref-resolution) is, against the
+transaction so far. Two maps of one transaction that carry the same
+new value are therefore one new entity: the first map creates it and
+the second finds it.
 
 Once a name is resolved, an upsert value under it that any other
 entity holds makes the transaction throw. So does a map whose upsert
@@ -242,13 +250,16 @@ uses the loader. `d/restore` loads the facts of a snapshot through it.
 
 The loader hands a batch on to the ordinary path when the result can
 depend on the order of the edits. The result is then the one the
-ordinary path gives, at the ordinary cost. Three things cause it.
+ordinary path gives, at the ordinary cost. Four things cause it.
 
 * **A lookup ref**, which can name an entity that an earlier edit of
   the batch created.
 * **A unique value given to two entities**, which an upsert can show
   to be one entity.
 * **An upsert value that a later edit replaces.**
+* **A batch that needs an ID above 4,294,967,295**, under a schema
+  with an upsert attribute. The loader counts a new entity for each
+  name, and an upsert can show two names to be one entity.
 
 A view gives the same result whichever path loaded the facts. Views
 and live queries that exist before the load still cost work. A view
@@ -284,6 +295,24 @@ registers the definitions in order, which runs every query in
 a large result from a small definition, so a snapshot should come from
 a trusted source and be of bounded size. Two databases have the same
 views when the `:definitions` of their snapshots are equal.
+
+For example, `watched` is the database with the view `:engineers`
+from [the keys of a report](#report-keys).
+
+```clojure
+(def kept (d/snapshot watched))
+
+(get-in kept [:schema :manager]) ;; => {:type :ref :index? true}
+(:definitions kept)
+;; => [[:materialise :engineers [:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] []]]
+(d/view (d/restore kept) :engineers) ;; => #{[101 "Maya"] [102 "Bob"]}
+```
+
+The schema given to `d/empty-db` said nothing of an index on
+`:manager`. The definition holds the view's name, its query and its
+inputs, of which this view has none.
+[`d/view`](views.md#reading-a-view) reads the result that `d/restore`
+computed again.
 
 A snapshot with no `:max-id` is accepted. The mark of the restored
 database is then the highest ID among the facts.
@@ -322,7 +351,9 @@ database is then the highest ID among the facts.
 A schema, a transaction or a snapshot that is refused throws an error.
 `ex-message` gives the text in the first column, and `ex-data` gives a
 map that identifies the fault: the attribute, the value, the ID, the
-lookup ref or the edit. A call that throws returns no database.
+lookup ref or the edit. For `Schema must be a map` and
+`Expected a sequence of operations` that map is empty. A call that
+throws returns no database.
 
 ### The schema { #messages-schema }
 
@@ -332,7 +363,7 @@ a snapshot.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Schema must be a map` | The schema is not a map. | [The schema](values.md#schema) |
-| `Invalid or duplicate attribute` | An attribute is not a keyword, or is `:db/id`. | [The schema](values.md#schema) |
+| `Invalid or duplicate attribute` | An attribute is not a keyword, or is `:db/id`. `d/derive` gives it for a name the schema already has. | [The schema](values.md#schema) |
 | `Invalid attribute specification` | A specification is not a map, its `:type` is missing or is not one of the eight, it has an option other than the five, or `:many?`, `:unique?`, `:upsert?` or `:index?` is not a boolean. | [The schema](values.md#schema) |
 | `An upsert attribute must be unique` | `:upsert?` is set on an attribute that is not `:unique?`. | [Upsert](lookup-refs.md#upsert) |
 | `Expected a positive block size` | `:block-size` is not a positive integer. | [The schema](values.md#schema) |
@@ -382,8 +413,10 @@ first two.
 
 `d/restore` also gives the [messages of a schema](#messages-schema)
 for `:schema`, `Entity IDs must be positive uint32 integers` and
-`Value does not match the attribute type` for a fact, and the messages
-of `d/materialise`, `d/derive` and `d/closure` for a definition.
+`Value does not match the attribute type` for a fact,
+`Unique value already in use` for facts that give one value of a
+`:unique?` attribute to two entities, and the messages of
+`d/materialise`, `d/derive` and `d/closure` for a definition.
 
 | Message | Cause | Explained in |
 | --- | --- | --- |

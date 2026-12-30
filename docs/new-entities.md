@@ -112,7 +112,9 @@ creates. A transaction that needs an ID above 4,294,967,295 throws.
 
 For example, the first two transactions below retract Pia and then
 add another employee. The third and the fourth are applied to `team`
-separately, and each adds one employee.
+separately, and each adds one employee. The last adds an employee to a
+database in which Nora's manager is `200`, an ID with no facts of its
+own.
 
 ```clojure
 (def refilled
@@ -125,10 +127,15 @@ separately, and each adds one employee.
 
 (get-in (d/with team [{:name "Omar"}]) [:changes :name]) ;; => {[104 "Omar"] 1}
 (get-in (d/with team [{:name "Uma"}]) [:changes :name])  ;; => {[104 "Uma"] 1}
+
+(get-in (d/with (d/db-with team [[:db/add 103 :manager 200]]) [{:name "Vic"}])
+        [:changes :name])
+;; => {[201 "Vic"] 1}
 ```
 
 Quinn is `106`, and `105` stays unused. Omar and Uma are both `104`,
-each in a database of their own.
+each in a database of their own. The reference to `200` raised the
+mark, so Vic is `201`.
 
 ## A negative ID is a temporary ID { #temporary-ids }
 
@@ -161,29 +168,31 @@ transaction adds. One that appears only as a reference throws, and the
 reference lists
 [the other uses that throw](transaction-reference.md#temporary-id-rules).
 
-For example, the first transaction below creates two employees. Rae
-reports to Sam, who is also made Nora's manager. In the second
-transaction, `-1` is a manager with no facts of its own.
+For example, the first transaction below creates two employees, Rae
+as `-1` and Sam as `-2`. Its first edit makes Sam Nora's manager, and
+Rae reports to him too. In the second transaction, `-1` is a manager
+with no facts of its own.
 
 ```clojure
 (def hiring
-  (d/with team [{:db/id -1 :name "Rae" :dept :sales :manager -2}
+  (d/with team [[:db/add 103 :manager -2]
+                {:db/id -1 :name "Rae" :dept :sales :manager -2}
                 {:db/id -2 :name "Sam" :dept :sales}
-                [:db/add 103 :manager -2]
                 [:db/add -1 :skill :sql]]))
 
 (vec (d/datoms (:db-after hiring) :manager))
-;; => [[102 101] [103 105] [104 105]]
-(get-in hiring [:changes :skill]) ;; => {[104 :sql] 1}
+;; => [[102 101] [103 104] [105 104]]
+(get-in hiring [:changes :skill]) ;; => {[105 :sql] 1}
 
 (error-message #(d/with team [[:db/add 103 :manager -1]]))
 ;; => "A new entity needs at least one fact"
 ```
 
-Rae's map mentions `-1` and then `-2`, so Rae is `104` and Sam is
-`105`. The reference to Sam was written before Sam's own map, and both
-references hold `105`. The last edit of the first transaction adds a
-skill to Rae by the same temporary ID.
+The first edit mentions `-2` before any edit mentions `-1`, so Sam is
+`104` and Rae is `105`, although Rae's map comes before Sam's. Both
+references to Sam were written before his own map, and both hold
+`104`. The last edit of the first transaction adds a skill to Rae by
+the same temporary ID.
 
 ## `:tempids` reports the ID behind each temporary ID { #tempids }
 
@@ -198,7 +207,7 @@ adds Omar with a map that has no `:db/id` and Pia under a temporary
 ID.
 
 ```clojure
-(:tempids hiring) ;; => {-1 104 -2 105}
+(:tempids hiring) ;; => {-1 105 -2 104}
 
 (:tempids (d/with team [{:name "Omar"}
                         {:db/id -1 :name "Pia"}]))

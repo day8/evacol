@@ -1,4 +1,4 @@
-# Loading a first batch, and saving and restoring a database
+# Loading an initial batch, and saving and restoring a database
 
 The first facts of a database usually arrive together, from a server
 or from storage. `d/db-with` loads such a batch by a shorter path than
@@ -44,17 +44,8 @@ transaction to the **loader**, which checks and gathers the values of
 each attribute and then stores the facts of each attribute once. Such
 a transaction is an **initial batch**.
 
-The rules of a transaction still hold.
-
-* Every value is checked against the schema.
-* On a single-valued attribute a later assertion replaces an earlier
-  one. A many-valued attribute accumulates distinct values.
-* [Uniqueness](transaction-report.md#uniqueness) is checked on the
-  outcome.
-* A map without `:db/id` and a
-  [temporary ID](new-entities.md#temporary-ids) each name a
-  [new entity](new-entities.md#new-entities).
-* The input need not be in entity ID order.
+The rules of a transaction still hold, and the input need not be in
+entity ID order.
 
 A vector, a list and the lazy result of `map` or `for` all qualify. A
 database that already has facts, or a transaction that contains a

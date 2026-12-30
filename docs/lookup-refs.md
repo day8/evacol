@@ -66,7 +66,7 @@ ref names, or `nil` when no entity holds the value.
 
 For example, the transaction below names all three employees by email.
 It gives Bob a salary, makes Maya the manager of Nora and takes one of
-Bob's skills away.
+Bob's skills away. The last call uses `:name`, which is not unique.
 
 ```clojure
 (def renamed
@@ -79,10 +79,15 @@ Bob's skills away.
 
 (d/entid team [:email "bob@example.com"]) ;; => 102
 (d/entid team [:email "zed@example.com"]) ;; => nil
+
+(error-message #(d/db-with team [[:db/add [:name "Bob"] :salary 1]]))
+;; => "A lookup ref needs a unique attribute"
 ```
 
 Every change is recorded under an entity ID. The three addresses were
 resolved to `102`, `103` and `101` when the edits were applied.
+`:name` is refused although only one employee is called Bob, because
+the schema does not declare it `:unique?`.
 
 ## A lookup ref is resolved against the transaction so far { #lookup-ref-resolution }
 
@@ -102,20 +107,23 @@ the entity of a retraction changes nothing, as the retraction of an ID
 with no facts changes nothing. The reference gives
 [the outcome in every position](transaction-reference.md#lookup-ref-outcomes).
 
-Nobody in `team` has the address `zed@example.com`. The first call
-below adds a fact to that missing entity and the second retracts it.
-The third uses `:name`, which is not unique. In the fourth, Nora is
-given Bob's address before the lookup ref asks whose it is.
+The first transaction below creates Rae and names her by her address
+in its second edit. Nobody in `team` has the address
+`zed@example.com`: the second call adds a fact to that missing entity
+and the third retracts it. In the fourth, Nora is given Bob's address
+before the lookup ref asks whose it is.
 
 ```clojure
+(get-in (d/with team [{:name "Rae" :email "rae@example.com"}
+                      [:db/add [:email "rae@example.com"] :dept :sales]])
+        [:changes :dept])
+;; => {[104 :sales] 1}
+
 (error-message #(d/db-with team [[:db/add [:email "zed@example.com"] :salary 1]]))
 ;; => "A lookup ref names no entity"
 
 (identical? team (d/db-with team [[:db/retractEntity [:email "zed@example.com"]]]))
 ;; => true
-
-(error-message #(d/db-with team [[:db/add [:name "Bob"] :salary 1]]))
-;; => "A lookup ref needs a unique attribute"
 
 (error-message #(d/db-with team [[:db/add 103 :email "bob@example.com"]
                                  [:db/add [:email "bob@example.com"] :salary 1]
@@ -123,8 +131,10 @@ given Bob's address before the lookup ref asks whose it is.
 ;; => "Unique value already in use"
 ```
 
-Without its second edit the last transaction succeeds, because Bob has
-another address by the time uniqueness is checked.
+Rae's address was found although `team` does not hold it, because the
+first edit of the same transaction gave it to her. Without its second
+edit the last transaction succeeds, because Bob has another address by
+the time uniqueness is checked.
 
 ## An upsert attribute lets a map name an existing entity { #upsert }
 
@@ -138,8 +148,9 @@ entity if there is one and inserts it if there is not.
 An **upsert attribute** is one declared with `:unique? true` and
 `:upsert? true`. An entity map with no `:db/id`, or with a
 [temporary ID](new-entities.md#temporary-ids), ordinarily describes a
-new entity. When the map carries a value of an upsert attribute and an
-entity already holds that value, the map is about that entity instead.
+new entity. When the map carries a value of an upsert attribute, an
+**upsert value**, and an entity already holds that value, the map is
+about that entity instead.
 Its facts are asserted about the entity by the
 [usual rules](transactions.md#replace-or-accumulate), and no ID is
 allocated. When no entity holds the value, the map creates one as
@@ -154,12 +165,6 @@ with the ID of that entity written wherever the temporary ID stands.
 The [`:tempids`](new-entities.md#tempids) of the report map the
 temporary ID to the ID of that entity. This is how a program learns
 which entity a record turned out to be.
-
-An upsert value is resolved as a
-[lookup ref](#lookup-ref-resolution) is, against the transaction so
-far. Two maps of one transaction that carry the same new value are
-therefore one new entity: the first map creates it and the second
-finds it.
 
 For example, `directory` below has the schema of `team` with `:email`
 made an upsert attribute. The transaction that follows

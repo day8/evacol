@@ -1,9 +1,9 @@
 # Database values: immutability, the schema, entity IDs and snapshots
 
 An EvaCol **database** is an immutable value. No function changes one
-in place. A **transaction** takes a database and a batch of edits and
-returns a new database, and the database it was given stays valid and
-unchanged.
+in place. A **transaction** is a batch of edits. Applying one to a
+database returns a new database, and the database it was applied to
+stays valid and unchanged.
 
 A **schema**, fixed when the database is created, declares which
 attributes exist and what each may hold. Every fact is about an
@@ -30,7 +30,12 @@ The examples use the three employees of the staff table from
 
 `d/empty-db` returns a database that has a schema and no facts.
 `d/db-with` takes a database and a transaction and returns another
-database. The library keeps no current database of its own and has
+database. A transaction is a vector of edits. This page uses two
+kinds, which [Transactions](transactions.md#assertion) explains: a
+map, which gives the entity under `:db/id` a value for each of its
+other keys, and `[:db/add e a v]`, which adds one fact.
+
+The library keeps no current database of its own and has
 [no connection object](datascript.md#no-connection). The program holds
 the values it wants, for example in a var, an atom or re-frame2's
 app-db.
@@ -39,8 +44,9 @@ Every function that reads takes the database to read as an argument.
 [`d/q`](eav.md#in-clojurescript) runs a query against it.
 [`(d/datoms db attr)`](api.md#datoms) returns the facts of one
 attribute as `[entity value]` pairs, in ascending order of entity ID.
-The attribute is the argument, so the pairs leave it out. The examples
-wrap the result of `d/datoms` in `vec`.
+The attribute is the argument, so the pairs leave it out. The result
+can be reduced or turned into a sequence, and the examples wrap it in
+`vec`.
 
 Three consequences follow from immutability.
 
@@ -72,10 +78,8 @@ One gives Bob a raise and the other moves him to Sales. The query
 (def raised (d/db-with db [{:db/id 102 :salary 105000}]))
 (def moved  (d/db-with db [{:db/id 102 :dept :sales}]))
 
-(vec (d/datoms raised :salary))
-;; => [[101 120000] [102 105000] [103 105000]]
-(vec (d/datoms moved :dept))
-;; => [[101 :engineering] [102 :sales] [103 :sales]]
+(vec (d/datoms raised :salary)) ;; => [[101 120000] [102 105000] [103 105000]]
+(vec (d/datoms moved :dept))    ;; => [[101 :engineering] [102 :sales] [103 :sales]]
 
 (def bob '[:find ?dept ?pay :where [102 :dept ?dept] [102 :salary ?pay]])
 
@@ -182,9 +186,9 @@ names an existing entity by a value that only that entity holds, with
 a [lookup ref](lookup-refs.md#lookup-refs) or an
 [upsert value](lookup-refs.md#upsert).
 
-An entity is not declared or created. It exists while at least one
-fact has its ID in the entity position, and it stops existing when the
-last such fact is removed.
+An entity is not declared, and nothing but a fact creates one. It
+exists while at least one fact has its ID in the entity position, and
+it stops existing when the last such fact is removed.
 
 A `:ref` value is an entity ID with the same range. EvaCol does not
 require the entity it names to have any facts.
@@ -222,13 +226,13 @@ a database built from it.
 (def saved (d/snapshot staff))
 (def restored (d/restore saved))
 
-(map? saved) ;; => true
-(vec (d/datoms restored :salary))
-;; => [[101 120000] [102 95000] [103 105000]]
+(get-in saved [:facts :salary]) ;; => #{[101 120000] [102 95000] [103 105000]}
+(vec (d/datoms restored :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 (= saved (d/snapshot restored)) ;; => true
 ```
 
-The snapshot is a map. The database built from it holds the same
+The snapshot holds the salaries as a set of `[entity value]` pairs,
+which is plain data. The database built from it holds the same
 salaries, and a snapshot of that database equals the first.
 [Load, save and restore](saving.md#snapshot) describes what a snapshot
 holds and how `d/restore` rebuilds a database from it.

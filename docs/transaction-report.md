@@ -49,8 +49,9 @@ returns the message of the exception that a call throws.
 
 The edits of a transaction are applied in the order written, and each
 one sees the effect of those before it. The transaction then compares
-the outcome with the parent database and keeps the net change. The new
-database is the parent with that change applied.
+the outcome with the parent database, the one the transaction was
+applied to, and keeps the net change. The new database is the parent
+with that change applied.
 
 Three rules follow.
 
@@ -120,9 +121,10 @@ Because the check looks only at the outcome, a transaction can pass
 through a state that breaks the rule. Two entities can swap their
 values in one transaction.
 
-A unique attribute does not redirect an edit. Asserting a unique value
-that another entity holds is a conflict. The one exception is an
-[upsert attribute](lookup-refs.md#upsert).
+A unique attribute does not change which entity an edit is about.
+Asserting a unique value that another entity holds is a conflict. The
+one exception is an [upsert attribute](lookup-refs.md#upsert), under
+which a map with no `:db/id` is about the entity that holds the value.
 
 For example, the first transaction below gives Nora the address that
 Bob holds, and the second swaps the two addresses.
@@ -144,9 +146,8 @@ The second edit resolves the clash before the check runs.
 
 ## `d/with` returns a report of what a transaction changed { #transaction-report }
 
-`d/with` applies a transaction as `d/db-with` does and returns a
-report. `d/db-with` returns the database that the report holds under
-`:db-after`. Four keys of the report describe the transaction.
+The report is a map. `d/db-with` returns the database that it holds
+under `:db-after`. Four of its keys describe the transaction.
 
 | Key | Content |
 | --- | --- |
@@ -156,8 +157,8 @@ report. `d/db-with` returns the database that the report holds under
 | `:tempids` | A map from each [temporary ID](new-entities.md#temporary-ids), a name that a transaction gives to a new entity, to the entity ID behind it. It is empty when the transaction has none. |
 
 An attribute with no net change has no entry in `:changes`, and a
-single value that was replaced appears as one removal and one
-addition.
+single value that was replaced appears as one fact removed and one
+fact added.
 
 The report has two more keys, `:view-changes` and `:work`. They
 describe the views of the database, which are queries whose results
@@ -184,6 +185,7 @@ salary and changes it back.
 ;; => [[101 :engineering] [102 :engineering] [103 :engineering]]
 (identical? team (:db-before report)) ;; => true
 (:tempids report) ;; => {}
+(select-keys report [:view-changes :work]) ;; => {:view-changes {} :work {}}
 
 (def undone
   (d/with team [{:db/id 102 :salary 1}
@@ -193,6 +195,7 @@ salary and changes it back.
 (identical? team (:db-after undone)) ;; => true
 ```
 
-Nora's department was replaced, so `:dept` has a removal and an
-addition. Bob's `:sql` skill did not change and has no entry. The
+Nora's department was replaced, so `:dept` has a fact removed and a
+fact added. Bob's `:sql` skill did not change and has no entry. `team`
+has no views, so the two keys that describe views are empty. The
 second report has no changes, and its two databases are one object.
