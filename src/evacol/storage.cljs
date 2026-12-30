@@ -583,7 +583,8 @@
 
 (defn- int-selector [table op k]
   ;; Resolve the comparison once. It then serves every block of the column.
-  (when (and op (= :int (:type table)) (number? k))
+  ;; Without SIMD a scan compares the numbers itself, into its own array.
+  (when (and op (= :int (:type table)) (number? k) (simd/enabled?))
     (simd/selector op k)))
 
 (defn- matching-offsets [^Block b op k pred select-ints]
@@ -596,18 +597,33 @@
         out)
       :else (cmp/select vs op k))))
 
-(defn- refined
-  "Those of the offsets, a private array, whose values pass a second
-   comparison as well."
-  [offsets b pred k]
-  (let [n (alength offsets)]
-    (loop [i 0 kept 0]
-      (if (== i n)
-        (if (array? offsets) (.slice offsets 0 kept) (.subarray offsets 0 kept))
-        (let [r (aget offsets i)]
-          (if (pred (value-at b r) k)
-            (do (aset offsets kept r) (recur (inc i) (inc kept)))
-            (recur (inc i) kept)))))))
+(defn- offsets!
+  "Leave the ascending offsets of the rows of one block that pass in slot 0
+   of `found`, an array of two slots that one scan keeps, and return how
+   many there are. Numbers that the scan compares itself go into the array
+   in slot 1, made for the first block and kept for the rest: an array for
+   each block costs more to make than its numbers cost to compare. A second
+   comparison, as in a range, keeps the rows that pass both."
+  [found ^Block b op k pred select-ints pred2 k2]
+  (let [vs (.-vs b)
+        n (if (or select-ints (.-dictionary b))
+            (alength (aset found 0 (matching-offsets b op k pred select-ints)))
+            (let [kept (aget found 1)
+                  offsets (if (and kept (<= (alength vs) (alength kept)))
+                            kept
+                            (aset found 1 (js/Uint32Array. (alength vs))))]
+              (aset found 0 offsets)
+              (cmp/select-into vs op k offsets)))]
+    (if pred2
+      (let [offsets (aget found 0)]
+        (loop [i 0 kept 0]
+          (if (== i n)
+            kept
+            (let [r (aget offsets i)]
+              (if (pred2 (value-at b r) k2)
+                (do (aset offsets kept r) (recur (inc i) (inc kept)))
+                (recur (inc i) kept))))))
+      n)))
 
 (defn reduce-matches
   "Pass one [E V] at a time as separate arguments. Only the current
@@ -619,13 +635,12 @@
      (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
      (let [pred (cmp/predicates op)
            pred2 (cmp/predicates op2)
-           select-ints (int-selector table op k)]
+           select-ints (int-selector table op k)
+           found (array nil nil)]
        (reduce-blocks
         (fn [acc b]
-          (let [offsets (when op
-                          (cond-> (matching-offsets b op k pred select-ints)
-                            pred2 (refined b pred2 k2)))
-                n (if offsets (alength offsets) (length b))]
+          (let [n (if op (offsets! found b op k pred select-ints pred2 k2) (length b))
+                offsets (when op (aget found 0))]
             (loop [i 0 out acc]
               (if (== i n) out
                   (let [r (if offsets (aget offsets i) i)]
@@ -790,19 +805,21 @@
     (when (pos? (alength offsets))
       (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))))
 
-(defn- emit-positions! [out used ^Block b offsets]
-  (let [n (if offsets (alength offsets) (length b))]
-    (if (.-es b)
-      (loop [i 0 j used]
-        (if (== i n) j
-            (recur (inc i) (emit! out j b (if offsets (aget offsets i) i)))))
-      ;; Consecutive IDs cannot repeat. Translate a whole run without
-      ;; consulting the previous result or looking up an ID for each row.
-      (let [base (.-base b)]
-        (if offsets
-          (dotimes [i n] (aset out (+ used i) (+ base (aget offsets i))))
-          (dotimes [i n] (aset out (+ used i) (+ base i))))
-        (+ used n)))))
+(defn- emit-positions!
+  "Append the IDs of n rows of a block: those at the first n offsets, or
+   with no offsets its first n rows."
+  [out used ^Block b offsets n]
+  (if (.-es b)
+    (loop [i 0 j used]
+      (if (== i n) j
+          (recur (inc i) (emit! out j b (if offsets (aget offsets i) i)))))
+    ;; Consecutive IDs cannot repeat. Translate a whole run without
+    ;; consulting the previous result or looking up an ID for each row.
+    (let [base (.-base b)]
+      (if offsets
+        (dotimes [i n] (aset out (+ used i) (+ base (aget offsets i))))
+        (dotimes [i n] (aset out (+ used i) (+ base i))))
+      (+ used n))))
 
 (defn- scan-ids [table op k op2 k2]
   (let [out (js/Uint32Array. (:rows table))
@@ -811,13 +828,14 @@
         select-ints (int-selector table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
+        found (array nil nil)
         append
         (fn [used ^Block b]
-          (if (and op (nil? pred2) (.-dictionary b))
-            (emit-dict! out used true b op pred k scratch)
-            (emit-positions! out used b (when op
-                                          (cond-> (matching-offsets b op k pred select-ints)
-                                            pred2 (refined b pred2 k2))))))]
+          (cond
+            (nil? op) (emit-positions! out used b nil (length b))
+            (and (nil? pred2) (.-dictionary b)) (emit-dict! out used true b op pred k scratch)
+            :else (let [n (offsets! found b op k pred select-ints pred2 k2)]
+                    (emit-positions! out used b (aget found 0) n))))]
     (.subarray out 0 (reduce-blocks append 0 (:blocks table)))))
 
 (defn select-ids

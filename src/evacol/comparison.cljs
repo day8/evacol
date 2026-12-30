@@ -23,18 +23,24 @@
 ;; Pass them only Int32Array, Float64Array and Uint32Array values. A read that
 ;; has seen more than four kinds of array stops being compiled as a plain load.
 
-(defn select
-  "Ascending offsets of the numbers that pass, as a Uint32Array."
-  [vs op k]
-  (let [n (alength vs)
-        offsets (js/Uint32Array. n)]
+(defn select-into
+  "Write the ascending offsets of the numbers that pass into offsets, a
+   Uint32Array at least as long as vs, and return how many there are."
+  [vs op k offsets]
+  (let [n (alength vs)]
     (each-comparison op hit?
       (loop [i 0 used 0]
         (cond
-          (== i n) (.subarray offsets 0 used)
+          (== i n) used
           (hit? (aget vs i) k) (do (aset offsets used i)
                                    (recur (inc i) (inc used)))
           :else (recur (inc i) used))))))
+
+(defn select
+  "Ascending offsets of the numbers that pass, as a Uint32Array."
+  [vs op k]
+  (let [offsets (js/Uint32Array. (alength vs))]
+    (.subarray offsets 0 (select-into vs op k offsets))))
 
 (defn tally
   "How many numbers pass?"

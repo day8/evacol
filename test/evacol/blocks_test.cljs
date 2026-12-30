@@ -10,6 +10,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [evacol.comparison :as cmp]
             [evacol.core :as d]
+            [evacol.simd :as simd]
             [evacol.storage :as s]))
 
 (defn- rng [seed]
@@ -303,30 +304,35 @@
                         (str label " beside " other))))))))))))
 
 (deftest every-reader-agrees-with-the-facts-after-each-transaction
-  (doseq [[seed block-size people steps] [[5 8 70 40] [17 512 700 12] [23 4096 2600 4] [41 512 30 30]]]
-    (let [r (rng seed)
-          schema (update-vals attrs #(assoc (first %) :block-size block-size))
-          first-id 1001
-          start (reduce #(entity r %1 %2) {:tx [] :model {} :touched #{}}
-                        (range first-id (+ first-id people)))
-          loaded (d/db-with (d/empty-db schema) (:tx start))]
-      (agrees (str "seed " seed " loaded") r schema loaded (:model start) true)
-      (loop [step 0 db loaded model (:model start) chain [[loaded (:model start)]]]
-        (if (< step steps)
-          (let [top (reduce max first-id (mapcat keys (vals model)))
-                {:keys [tx] next-model :model} (transaction r model top)
-                next-db (d/db-with db tx)]
-            (agrees (str "seed " seed " step " step) r schema next-db next-model true)
-            (asks (str "seed " seed " step " step) next-db (zero? (mod step 3)))
-            ;; A table that no part of the transaction names is the table it was.
-            (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
-              (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
-                  (str "seed " seed " step " step " " a)))
-            (recur (inc step) next-db next-model (conj chain [next-db next-model])))
-          ;; Every earlier database still answers as it did when it was made.
-          (doseq [[i [db model]] (map-indexed vector chain)]
-            ;; An earlier value is asked one comparison at a time.
-            (agrees (str "seed " seed " value " i " read at the end") r schema db model (when (zero? (mod i 6)) :once))))))))
+  ;; The last two run with the SIMD kernels, where the engine has them.
+  (doseq [[seed block-size people steps kernels?] [[5 8 70 40] [17 512 700 12] [23 4096 2600 4] [41 512 30 30]
+                                                   [43 8 60 16 true] [47 512 600 5 true]]]
+    (try
+      (when kernels? (simd/enable!))
+      (let [r (rng seed)
+            schema (update-vals attrs #(assoc (first %) :block-size block-size))
+            first-id 1001
+            start (reduce #(entity r %1 %2) {:tx [] :model {} :touched #{}}
+                          (range first-id (+ first-id people)))
+            loaded (d/db-with (d/empty-db schema) (:tx start))]
+        (agrees (str "seed " seed " loaded") r schema loaded (:model start) true)
+        (loop [step 0 db loaded model (:model start) chain [[loaded (:model start)]]]
+          (if (< step steps)
+            (let [top (reduce max first-id (mapcat keys (vals model)))
+                  {:keys [tx] next-model :model} (transaction r model top)
+                  next-db (d/db-with db tx)]
+              (agrees (str "seed " seed " step " step) r schema next-db next-model true)
+              (asks (str "seed " seed " step " step) next-db (zero? (mod step 3)))
+              ;; A table that no part of the transaction names is the table it was.
+              (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
+                (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
+                    (str "seed " seed " step " step " " a)))
+              (recur (inc step) next-db next-model (conj chain [next-db next-model])))
+            ;; Every earlier database still answers as it did when it was made.
+            (doseq [[i [db model]] (map-indexed vector chain)]
+              ;; An earlier value is asked one comparison at a time.
+              (agrees (str "seed " seed " value " i " read at the end") r schema db model (when (zero? (mod i 6)) :once))))))
+      (finally (simd/disable!)))))
 
 (defn- table [spec rows]
   (s/load-table (s/empty-table spec) (to-array rows)))
