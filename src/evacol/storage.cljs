@@ -464,14 +464,57 @@
           (if (== i n) m
               (recur (inc i) (add-count! m (aget values i) 1))))))))
 
+(defn- native-counts
+  "What count-block! makes of every block, added up in a js/Map. Only for
+   values that a Map tells apart as = does: strings, booleans and the whole
+   numbers of an :int or a :ref column. A keyword is a new object each time
+   it is read, and a Map keeps 0 where a column holds -0. The values enter
+   the result in the order in which they were first met, as they enter the
+   transient, so the result is the same map."
+  [blocks]
+  (let [seen (js/Map.)
+        out (volatile! (transient {}))]
+    (reduce-blocks
+     (fn [_ ^Block b]
+       (let [dict (.-dictionary b)
+             vs (.-vs b)
+             n (length b)]
+         (if (and dict vs)
+           (let [bins (js/Uint32Array. (alength dict))]
+             (dotimes [i n]
+               (let [code (aget vs i)]
+                 (aset bins code (inc (aget bins code)))))
+             (dotimes [i (alength bins)]
+               (let [c (aget bins i)]
+                 (when (pos? c)
+                   (let [v (aget dict i)]
+                     (.set seen v (+ c (or (.get seen v) 0))))))))
+           (let [values (or vs dict)]
+             (dotimes [i n]
+               (let [v (aget values i)]
+                 (.set seen v (inc (or (.get seen v) 0)))))))
+         nil))
+     nil blocks)
+    (.forEach seen (fn [n v] (vswap! out assoc! v n)))
+    (persistent! @out)))
+
+(defn- coded-alone?
+  "Is the table one block, and that block coded? Its bins then hold every
+   total, and a Map between them and the result would be one more pass."
+  [token]
+  (let [blocks (blocks-of token)]
+    (and (== 1 (alength blocks))
+         (let [^Block b (aget blocks 0)]
+           (some? (and (.-dictionary b) (.-vs b)))))))
+
 (defn value-counts
   "How many distinct entities have each value? A reverse index already
    holds those cardinalities. Without one the E column need never be read."
-  [{:keys [index blocks]}]
-  (persistent!
-   (if index
-     (reduce-kv (fn [m v entry] (assoc! m v (entry-count entry))) (transient {}) index)
-     (reduce-blocks count-block! (transient {}) blocks))))
+  [{:keys [index blocks] :as table}]
+  (cond
+    index (persistent! (reduce-kv (fn [m v entry] (assoc! m v (entry-count entry))) (transient {}) index))
+    (and (#{:string :int :ref :boolean} (:type table)) (not (coded-alone? blocks))) (native-counts blocks)
+    :else (persistent! (reduce-blocks count-block! (transient {}) blocks))))
 
 (defn- count-selected-block! [m ^Block b ids start]
   ;; Hold a matching ID until every value for that entity has contributed.
