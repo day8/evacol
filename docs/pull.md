@@ -481,7 +481,7 @@ example below, `:name` is declared and `:email` is not.
 `d/pull-many` keeps the caller's order.
 [`d/q` returns a set of rows](eav.md#in-clojurescript), which has no
 order unless the query
-[asks for one](queries.md#order-and-limit). Where the caller chooses
+[asks for one](query-order.md#order-and-limit). Where the caller chooses
 the order in which entities are displayed, it does so by sorting the
 IDs taken from those rows. When only part of a long list
 is on screen, it is cheapest to cut the sorted IDs down to that window
@@ -549,7 +549,7 @@ keeps the entities of the current path in a list of its own, so a
 chain thousands of entities long doesn't exhaust the call stack.
 
 That holds for the map that `d/pull` and `d/pull-many` return. A
-[pull expression in a query](queries.md#pull-in-find) puts the map in
+[pull expression in a query](query-pull.md#pull-in-find) puts the map in
 a row of a set, and a set hashes and compares its rows on the call
 stack. There a map nested some thousands of levels deep is refused
 with a message that names the pattern, and a depth in the pattern
@@ -564,7 +564,7 @@ level again for every ID.
 
 A query and a pull are usually used together: the query finds the
 entities and the pull reads them. A
-[pull expression in `:find`](queries.md#pull-in-find) does both in
+[pull expression in `:find`](query-pull.md#pull-in-find) does both in
 one call. `(pull ?e pattern)` takes the place of the variable, and
 each row holds the map of the entity where it would have held the ID.
 The pattern is any pattern on this page.
@@ -583,7 +583,7 @@ maps differ from those of `d/pull` in one respect. `d/pull` returns
 the entity is a map of its ID alone, as it is where a
 [nested pattern](#nested) meets a reference to such an entity.
 
-Written in the [collection form](queries.md#find-forms), the query
+Written in the [collection form](query-forms.md#find-forms), the query
 returns the maps as a vector with no rows around them. That is the
 value that `d/pull-many` returns for the IDs of the query, from one
 call.
@@ -596,7 +596,7 @@ call.
 Two cases still call for `d/pull-many`.
 
 * **A window in an order that the caller sorts.** A query with
-  [`:order-by` and `:limit`](queries.md#order-terms) returns the first
+  [`:order-by` and `:limit`](query-order.md#order-terms) returns the first
   twenty of a list and pulls those twenty alone. For an order that a
   query cannot give, such as one that ignores case, query for the IDs
   and the sort key, sort, cut, and

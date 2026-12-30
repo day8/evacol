@@ -2,7 +2,7 @@
 
 **Transitive closure** is the one recursive query that EvaCol
 maintains. A query can follow a [reference](eav.md#references) a fixed
-number of links, with one pattern for each link. Its [rules cannot be recursive](queries.md#recursive-rules), so it
+number of links, with one pattern for each link. Its [rules cannot be recursive](query-rules.md#recursive-rules), so it
 can't follow one to an unknown depth. `d/closure` covers that case for a single reference
 attribute. It derives a second attribute that holds, for each entity,
 every entity reachable through one or more of those references.
@@ -28,7 +28,7 @@ The operation does that one thing, within these limits.
 * It records that `b` is reachable from `a`, once. It doesn't list the
   paths, count them or find the shortest.
 * It doesn't add recursive rules to the query language. A
-  [rule](queries.md#rules) still can't call itself.
+  [rule](query-rules.md#rules) still can't call itself.
 * It stores every reachable pair. Its memory and its work grow with
   the number of pairs, which can be far larger than the number of
   links. [What a closure costs](#cost) gives the measure.

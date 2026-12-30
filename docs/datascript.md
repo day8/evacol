@@ -31,7 +31,7 @@ language.
 | `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. `:unique?` stands for `:db.unique/value`, and `:unique?` with `:upsert?` for `:db.unique/identity`. A transaction, a pull or a query that names an undeclared attribute throws. |
 | `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](values.md#new-entities) and a negative integer is a [temporary ID](values.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). A [lookup ref](values.md#lookup-refs) names an entity by a unique value and an [upsert attribute](values.md#upsert) lets a map name an existing entity, as in DataScript, and again [the edges differ](#lookup-refs). There are no string tempids, nested entity maps, transaction functions or `:db/current-tx`. |
 | `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. Its `:tempids` holds the negative temporary IDs and no `:db/current-tx`. |
-| `(d/q query db & inputs)` | The result is a set of rows, each a vector, or those rows in the [form that `:find` asks for](queries.md#find-forms). Rows are always a set, where DataScript returns [a sequence or a vector](#find-forms) for some queries. Only [part of the query language](#queries) is accepted. |
+| `(d/q query db & inputs)` | The result is a set of rows, each a vector, or those rows in the [form that `:find` asks for](query-forms.md#find-forms). Rows are always a set, where DataScript returns [a sequence or a vector](#find-forms) for some queries. Only [part of the query language](#queries) is accepted. |
 | `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull.md#nested), [references read backwards](pull.md#reverse) and [recursion](pull.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID unless a map follows it, a many-valued attribute as a set and a missing entity as `nil`. The ID may be a [lookup ref](pull.md#lookup-refs). |
 | `(d/pull-many db attrs ids)` | [`d/pull-many`](pull.md#pull-many) applies the same pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
 | `(d/datoms db attr)` | A different operation. [`d/datoms`](storage.md#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
@@ -263,8 +263,8 @@ clause has bound the variable, the two libraries agree.
 
 ### Inputs and disjunction differ only in what is accepted { #inputs-and-or }
 
-[Collection, tuple and relation inputs](queries.md#collection-inputs),
-[`or`](queries.md#or) and [`or-join`](queries.md#or-join) give the
+[Collection, tuple and relation inputs](query-inputs.md#collection-inputs),
+[`or`](query-or.md#or) and [`or-join`](query-or.md#or-join) give the
 same rows in both libraries. An empty collection gives no rows and a
 repeated element counts once. A tuple may hold items to spare. The
 branches of an `or` must bind the same variables, a group `(and …)`
@@ -310,8 +310,8 @@ query, since a local variable ends inside its `or-join`.
 
 ### `get-else` and `missing?` differ at the edges { #optional-values }
 
-[`get-else`](queries.md#get-else) and
-[`missing?`](queries.md#missing) give the same rows in both libraries
+[`get-else`](query-absence.md#get-else) and
+[`missing?`](query-absence.md#missing) give the same rows in both libraries
 for a declared, single-valued attribute: the value where the entity
 has one and the default where it has none. In both, `nil` is refused
 as the default, the entity must be bound before the clause, and an
@@ -347,9 +347,9 @@ DataScript 1.8.1 answers `#{[1 "a"]}` to the same query.
 
 ### The forms of a result differ at the edges { #find-forms }
 
-The [collection, tuple and scalar forms](queries.md#find-forms) of
+The [collection, tuple and scalar forms](query-forms.md#find-forms) of
 `:find` are written as DataScript writes them, and so are
-[`:keys`, `:strs` and `:syms`](queries.md#return-maps). Each term can
+[`:keys`, `:strs` and `:syms`](query-forms.md#return-maps). Each term can
 be a variable, an aggregate or a pull expression in both libraries.
 Both return `[]` for a collection with no match and `nil` for a
 tuple or a scalar, the count of nothing included. The two part in the
@@ -390,7 +390,7 @@ once for each engineer, and the second with
 
 ### Rules port unless they recurse { #rules }
 
-[Rules](queries.md#rules) are written as DataScript writes them: a
+[Rules](query-rules.md#rules) are written as DataScript writes them: a
 vector of definitions passed as the input `%`, each a head and the
 clauses of its body, with several definitions of one name meaning any
 of them. A call takes variables, constants and `_`, with or without
@@ -404,13 +404,13 @@ The results agree except in the cases below.
 | Case | DataScript 1.8.1 | EvaCol |
 | --- | --- | --- |
 | A rule that calls itself, directly or through other rules | Evaluated | Refused when a query calls it, with the path in the message. [`d/closure`](recursion.md#closure) maintains the pairs that a reference attribute reaches. A recursive rule that the query never calls is no obstacle. |
-| A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](queries.md#negation). A variable of the rule's own, or one given `_`, is written `_` in the pattern, and a rule that holds such a variable twice is refused. |
+| A call inside `(not …)` | Any rule | A rule of one definition whose body is one pattern, since [`not` holds one pattern](query-absence.md#negation). A variable of the rule's own, or one given `_`, is written `_` in the pattern, and a rule that holds such a variable twice is refused. |
 | A call inside `(not …)` whose arguments are all constants, `(not (mentor 2 1))` | Refused | Answered |
 | A constant as the argument of a variable that a `(not …)` in the body uses | Refused | Answered |
 | A rule that calls a rule that calls a third, as `great` does over `grand` over `mentor` | Refused: “Insufficient bindings” | Answered |
 | `_` as an argument | The blank is written into the body, so each place where the variable stood matches on its own | The variable stays one variable, which the rest of the query cannot read |
 | The head that lists first what must arrive bound, `[(rule [?a] ?b) …]` | Parsed, and not read as Datomic reads it. One variable in the vector is given no value: a pattern that uses it matches any value, and a predicate that uses it fails for want of a binding. With two, as in `[(r [?team ?pay] ?e) [?e :team ?team] [?e :pay ?pay]]`, the call `(r "Legal" 95 ?e)` returns nothing. | The variables in the vector are the first arguments, as in Datomic, so that call returns whoever is in Legal on a pay of 95. Nothing checks that they arrive bound, since each clause already says what it needs. An empty vector is refused. |
-| A constant as the argument of a variable that an `or-join` in the body lists | Refused, since the constant is written into the vector of the `or-join` | The constant takes the variable's place and leaves the vector, which may then [list nothing](queries.md#or-join) |
+| A constant as the argument of a variable that an `or-join` in the body lists | Refused, since the constant is written into the vector of the `or-join` | The constant takes the variable's place and leaves the vector, which may then [list nothing](query-or.md#or-join) |
 | A call with more or fewer arguments than the head has variables | Answered. An extra argument is ignored, and a missing one leaves its variable open. | Refused |
 | A head variable that the body never uses | Accepted, and left unbound | Refused |
 | Rules given as a string of EDN | Read | Refused. Rules are data. |
@@ -442,7 +442,7 @@ who has a manager while anyone at all is in Sales.
 
 ### A pull in `:find` returns EvaCol's maps { #pull-in-find }
 
-A [pull expression in `:find`](queries.md#pull-in-find) is accepted in
+A [pull expression in `:find`](query-pull.md#pull-in-find) is accepted in
 the forms DataScript accepts: `(pull ?e pattern)`, `(pull $ ?e pattern)`,
 a pattern given through `:in`, several expressions, one variable
 pulled twice, and a pull beside an aggregate or `:with`. The rows are
@@ -491,10 +491,10 @@ define what its side accepts.
 DataScript's `q` returns a set, and its query language has no section
 that orders the rows or returns some of them. A DataScript program
 sorts and cuts the result in the caller. EvaCol adds
-[`:order-by`, `:limit` and `:offset`](queries.md#order-and-limit),
+[`:order-by`, `:limit` and `:offset`](query-order.md#order-and-limit),
 with which a query returns a vector of rows in order, and a view keeps
 such a window current. The three go with
-[every form of `:find`](queries.md#ordered-forms): maps in order
+[every form of `:find`](query-order.md#ordered-forms): maps in order
 under `:keys`, a collection in order, and the first row for the tuple
 and the scalar form, which in DataScript return one row of several
 without saying which.

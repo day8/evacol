@@ -16,8 +16,17 @@ nav = [
   ] },
   { "Pull" = "pull.md" },
   { "Queries" = [
-    { "Datalog queries" = "queries.md" },
+    { "Patterns and results" = "query-patterns.md" },
+    { "Inputs" = "query-inputs.md" },
+    { "Predicates and arithmetic" = "query-predicates.md" },
     { "Aggregates" = "aggregates.md" },
+    { "Absent values" = "query-absence.md" },
+    { "Or" = "query-or.md" },
+    { "Rules" = "query-rules.md" },
+    { "Forms of a result" = "query-forms.md" },
+    { "Pull in a query" = "query-pull.md" },
+    { "Order and limit" = "query-order.md" },
+    { "Grammar and limits" = "queries.md" },
   ] },
   { "Views" = [
     { "Materialised views" = "views.md" },

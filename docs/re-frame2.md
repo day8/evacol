@@ -71,10 +71,10 @@ subscription's value is the query's result: a set of rows, the
 
 A **subscription vector** is a subscription's ID followed by any
 arguments, such as `[::earners 100000]`. The arguments become the
-query's [inputs](queries.md#inputs). They are matched in order to the
+query's [inputs](query-inputs.md#inputs). They are matched in order to the
 bindings that follow `$` in `:in`, and there must be exactly as many
 arguments as bindings. The argument for a
-[collection binding](queries.md#collection-inputs) is a collection, as
+[collection binding](query-inputs.md#collection-inputs) is a collection, as
 in `[::people-on ["team-0" "team-1"]]`. A list or a lazy sequence with
 the same elements is the same argument, and a subscription that
 builds its collection afresh keeps its view. A query with no `:in`
@@ -103,7 +103,7 @@ separate live query with its own result. The option
 ### A live query gives the form that `:find` asks for { #forms }
 
 The query can be written in any
-[form of `:find`](queries.md#find-forms). The subscription's value
+[form of `:find`](query-forms.md#find-forms). The subscription's value
 then has the form that `d/q` returns for it: a vector of values for
 the collection form, one row for the tuple form, one value for the
 scalar form, and maps where the query has `:keys`, `:strs` or
@@ -124,7 +124,7 @@ number and has no row to take apart.
 @(rf/subscribe [::earner-count 1000000]) ;; => nil
 ```
 
-A count of nothing [has no row](queries.md#find-forms), so the second
+A count of nothing [has no row](query-forms.md#find-forms), so the second
 subscription is `nil`, and a component that shows it writes
 `(or n 0)`.
 
@@ -144,7 +144,7 @@ the first row of that order.
 
 ### Rules reach a live query as an argument { #rules }
 
-A query that calls [rules](queries.md#rules) takes them as the input
+A query that calls [rules](query-rules.md#rules) takes them as the input
 `%`, and the inputs of a live query are the arguments of its
 subscription vector. A component should not have to carry the rules
 in every `subscribe`, so the registered handler adds them. The
@@ -187,7 +187,7 @@ object on every evaluation, and its arguments are
 ### A live query can return maps { #pulled-columns }
 
 The query of a live query can hold a
-[pull expression](queries.md#pull-in-find) in `:find`. The
+[pull expression](query-pull.md#pull-in-find) in `:find`. The
 subscription's value is then a set of rows of maps, ready for a view
 function, and the reaction keeps the maps current as a
 [view with a pulled column](views.md#pulled-columns) does. The
@@ -224,7 +224,7 @@ live query, as with any other argument.
 ### A live query can return a sorted page { #sorted-pages }
 
 The query of a live query can
-[order its rows and return a window of them](queries.md#order-and-limit).
+[order its rows and return a window of them](query-order.md#order-and-limit).
 The subscription's value is then a vector in order, and the reaction
 keeps the window current as a
 [view with an order](views.md#windows) does. The vector holds rows, or
@@ -588,7 +588,7 @@ subscription reads, both report 2 again.
 
 ## An order that a query cannot give is sorted in a subscription { #ordering }
 
-[`:order-by`](queries.md#order-terms) orders rows by values of
+[`:order-by`](query-order.md#order-terms) orders rows by values of
 `:find`, compared in [one fixed order](queries.md#order-of-values).
 That covers a list by salary, or by a name as it is stored. It does
 not cover an order by a computed key, an order of names that ignores
@@ -668,8 +668,8 @@ the component gives it the IDs of the page.
 ;; => [{:db/id 102 :name "Eli" :salary 120000} {:db/id 101 :name "Maya" :salary 99000}]
 ```
 
-The IDs are a [collection input](queries.md#collection-inputs), and
-the [collection form](queries.md#find-forms) returns the maps as a
+The IDs are a [collection input](query-inputs.md#collection-inputs), and
+the [collection form](query-forms.md#find-forms) returns the maps as a
 vector. That vector has no order, so the last lines put the maps in
 the order of the page. The pattern `[?e :name _]` gives the query its
 `:where`, and passes each ID that still has a name.

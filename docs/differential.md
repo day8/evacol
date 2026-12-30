@@ -24,7 +24,7 @@ keeps its steps and their working state in the database value. Two
 things add to the picture later on this page: [an `or`](#or) is one
 step that holds a pipeline for each branch, and
 [a collection input](#inputs) is a step of its own. A call to a
-[rule](queries.md#rules) adds nothing. It is replaced by the clauses
+[rule](query-rules.md#rules) adds nothing. It is replaced by the clauses
 of the rule before any step is made, so the steps are those of the
 query written out.
 
@@ -462,7 +462,7 @@ rows that entered or left it, as
 
 ## Negation compares existence before and after { #negation }
 
-A [negated pattern](queries.md#negation), `(not […])`, keeps a binding
+A [negated pattern](query-absence.md#negation), `(not […])`, keeps a binding
 when no fact matches the pattern. **Its step compares whether a match
 exists before the transaction with whether one exists after it.** The
 step can't use the join rule, because the answer depends on whether
@@ -515,7 +515,7 @@ his row enters the view.
 
 ## An `or` adds the changes of its branches { #or }
 
-A [disjunction](queries.md#or) compiles to one step that holds a
+A [disjunction](query-or.md#or) compiles to one step that holds a
 pipeline of its own for each branch. A changed binding that reaches
 the step is sent down every branch. A changed fact goes to the pattern
 steps inside the branches that read its attribute, and each of those
@@ -563,7 +563,7 @@ The first lowers the support count of `[101]` from 2 to 1, and the
 second lowers it from 1 to 0. `:stage-deltas` has one number for the
 whole `or`, whatever happens inside its branches.
 
-An [`or-join`](queries.md#or-join) works the same way, with one more
+An [`or-join`](query-or.md#or-join) works the same way, with one more
 task. A variable that is local to a branch is dropped where the branch
 ends. The bindings that differed only in that variable become one
 binding whose weight is the sum of theirs, as when
@@ -571,7 +571,7 @@ binding whose weight is the sum of theirs, as when
 
 ## `get-else` is two branches that cannot both hold { #get-else }
 
-An [optional value](queries.md#get-else) compiles to the step that an
+An [optional value](query-absence.md#get-else) compiles to the step that an
 `or` compiles to, with two branches. The first is the pattern
 `[?e :attr ?v]`. The second is the negation `(not [?e :attr _])`
 followed by an expression that binds the default. An entity either has
@@ -607,12 +607,12 @@ left and one that entered.
 (get-in promoted [:view-changes :bosses]) ;; => {["Nora" 0] -1 ["Nora" 101] 1}
 ```
 
-[`missing?`](queries.md#missing) is the negated pattern alone, and is
+[`missing?`](query-absence.md#missing) is the negated pattern alone, and is
 maintained as [any negation](#negation) is.
 
 ## A collection input is a source that never changes { #inputs }
 
-A [collection or relation input](queries.md#collection-inputs) is
+A [collection or relation input](query-inputs.md#collection-inputs) is
 fixed when the view is registered, so it is compiled into the pipeline
 as a step of its own: a join whose right input is the rows of the
 collection. A changed binding that reaches the step is joined with
@@ -677,7 +677,7 @@ way, and its changed rows are also written to its EV table.
 ## A pulled column is a last stage that keeps a map for each entity { #pulled-columns }
 
 A view whose `:find` holds a
-[pull expression](queries.md#pull-in-find) runs the pipeline above
+[pull expression](query-pull.md#pull-in-find) runs the pipeline above
 unchanged. The clauses and the projection produce rows in which the
 pulled column holds an entity ID. One more stage follows the
 projection. It turns each row of IDs into the row of maps that the
@@ -795,7 +795,7 @@ unless another row still shows it.
 ## An order is a stage that keeps every row in order and shows a window { #windows }
 
 A view whose query has
-[`:order-by`, `:limit` or `:offset`](queries.md#order-and-limit) runs
+[`:order-by`, `:limit` or `:offset`](query-order.md#order-and-limit) runs
 the pipeline above unchanged. The clauses and the projection produce
 the rows of the query as signed changes, as for any view. One more
 stage follows the projection. It keeps the rows in order, and the

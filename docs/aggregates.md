@@ -62,7 +62,7 @@ rows and nothing else.
 
 This is the rule that makes every query result a set, applied before
 the aggregates run and not after. A query without aggregates
-[returns each distinct row once](queries.md#results), so it returns
+[returns each distinct row once](query-patterns.md#results), so it returns
 fewer rows when `:find` leaves out a variable. A query with aggregates
 counts and adds fewer rows when the basis leaves one out. The variable
 most often left out is the entity.
@@ -109,6 +109,18 @@ the sum beside it is wrong.
        :where [?e :dept ?dept] [?e :salary ?pay]]
      db)
 ;; => #{[:engineering 215000 107500] [:sales 105000 105000]}
+```
+
+The values of an input are not rows of the basis. A
+[collection input](query-inputs.md#collection-inputs) is read as a
+set, so one that repeats an element is the same input as one that
+names it once, for every aggregate as for the rows. The query below
+is given Engineering twice and counts its two employees once each.
+
+```clojure
+(d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
+     db [:engineering :sales :engineering])
+;; => #{[:engineering 2] [:sales 2]}
 ```
 
 ## `:with` adds a variable to the basis without returning it { #with }
@@ -292,7 +304,7 @@ The [transaction report](values.md#transaction-report) shows the row
 `[1]` leaving the view and nothing taking its place. `tracked` is the
 earlier database, and its view still holds `#{[1]}`. A caller that
 wants a number reads the empty set as zero. In the
-[scalar form](queries.md#find-forms), `(count ?e) .` gives the number
+[scalar form](query-forms.md#find-forms), `(count ?e) .` gives the number
 alone, and `nil` in place of the empty set.
 
 ## What a materialised aggregate retains { #maintained-aggregates }
@@ -483,5 +495,5 @@ currency, store integer units such as cents and keep the returned
 total within the safe integer range.
 
 The exact total belongs to `sum` and `avg`. An
-[arithmetic expression](queries.md#arithmetic) in `:where` is ordinary
+[arithmetic expression](query-predicates.md#arithmetic) in `:where` is ordinary
 JavaScript arithmetic.

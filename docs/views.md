@@ -27,7 +27,7 @@ update that result. The database passed in is unchanged.
   accepts the same clauses and has the same
   [limits](queries.md#limits).
 * **`inputs`** are the values for the query's
-  [`:in` variables](queries.md#inputs), in order.
+  [`:in` variables](query-inputs.md#inputs), in order.
 
 The query below lists the engineers who earn at least $100,000. `d/q`
 answers it once. `d/materialise` registers it as the view `:seniors`.
@@ -78,12 +78,12 @@ of a reference attribute.
 The inputs given to `d/materialise` belong to the view's definition.
 The view is kept current for those values and no others. A different
 value needs a second view under another name, or a fresh query. A
-[collection input](queries.md#collection-inputs) is fixed in the same
+[collection input](query-inputs.md#collection-inputs) is fixed in the same
 way: the view follows exactly the elements it was registered with. A
 collection given as a sequence is copied into a vector when the view
 is registered, and the view and its snapshot keep the copy.
 
-A set of [rules](queries.md#rules) is an input as well. Each call to
+A set of [rules](query-rules.md#rules) is an input as well. Each call to
 a rule is replaced by the clauses of the rule when the view is
 registered, so the view is maintained exactly as a view of the query
 written out would be, and it does the same work for a transaction.
@@ -226,7 +226,7 @@ view's name added under `:view`.
 
 For example, `:level` below is an `:any` attribute, so it accepts
 both a number and a string. The view's
-[predicate](queries.md#predicates) `[(>= ?level 3)]` needs a number
+[predicate](query-predicates.md#predicates) `[(>= ?level 3)]` needs a number
 on each side.
 
 ```clojure
@@ -310,13 +310,13 @@ and update.
 ## A view shows the form its query asks for { #forms }
 
 A view's query can be written in any
-[form of `:find`](queries.md#find-forms), with or without
-[`:keys`](queries.md#return-maps). `d/view` then returns a value in
+[form of `:find`](query-forms.md#find-forms), with or without
+[`:keys`](query-forms.md#return-maps). `d/view` then returns a value in
 the form that `d/q` returns for that query: a vector of values, one
 row, one value, or maps in place of rows. The value is made from the
 rows that a fresh query finds. Rows as maps are therefore equal to
 the fresh result, a collection holds the same values in
-[an order of its own](queries.md#find-forms), and a tuple or a scalar
+[an order of its own](query-forms.md#find-forms), and a tuple or a scalar
 shows one row of the same result. A query
 [with an order](#window-forms) settles both, and its view shows what
 `d/q` returns. **The view still keeps rows.** A
@@ -413,7 +413,7 @@ several rows to choose from can show another of them.
 ## A pulled column follows every fact its pull read { #pulled-columns }
 
 The `:find` of a view can hold a
-[pull expression](queries.md#pull-in-find). The view then stores rows
+[pull expression](query-pull.md#pull-in-find). The view then stores rows
 of maps, and it keeps the maps current as it keeps the rows current.
 **A transaction that changes a fact which a pull read replaces the
 rows that show the map, and no others.** The fact can belong to the
@@ -506,7 +506,7 @@ A pulled column sets three limits on a view.
   recursive pattern that would nest a map some thousands of levels
   deep is refused by `d/materialise`, and a transaction that would
   nest one that deep is rejected in the same way. The limit is that of
-  a [fresh query](queries.md#pull-in-find), and it holds for a view of
+  a [fresh query](queries.md#pulled-map-depth), and it holds for a view of
   any size and in any [form](#forms): a fresh query meets it only in a
   result of more than eight rows.
 * **Under an order and a limit, a map is examined when its row enters
@@ -529,7 +529,7 @@ describes what the view keeps and what a transaction costs.
 ## A view with an order keeps a window of its rows current { #windows }
 
 A query can [put its rows in an order and return a window of
-them](queries.md#order-and-limit) with `:order-by`, `:limit` and
+them](query-order.md#order-and-limit) with `:order-by`, `:limit` and
 `:offset`. A view accepts the same sections. Its result is then a
 vector of rows in order, and **each transaction moves rows into and
 out of the window without sorting the result again.**
@@ -618,7 +618,7 @@ were.
 ### A form of `:find` shows the window { #window-forms }
 
 A view with an order accepts every
-[form of `:find`](queries.md#ordered-forms), and the form is made from
+[form of `:find`](query-order.md#ordered-forms), and the form is made from
 the window. With `:keys` the result is a vector of maps in order. The
 collection form gives a vector of values in order. The tuple and the
 scalar form give the first row and the first value. An order leaves no

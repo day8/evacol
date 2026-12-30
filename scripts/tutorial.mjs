@@ -3,7 +3,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
 const pages = ['eav', 'values', 'pull',
-  'queries', 'aggregates',
+  'query-patterns', 'query-inputs', 'query-predicates', 'aggregates',
+  'query-absence', 'query-or', 'query-rules', 'query-forms', 'query-pull',
+  'query-order', 'queries',
   'storage', 'blocks', 'ea', 'indexes', 'execution', 'simd', 'views',
   'differential', 'derive', 'recursion', 'rules', 'datascript',
 ].map(name => `docs/${name}.md`)
