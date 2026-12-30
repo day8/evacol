@@ -247,6 +247,14 @@
           label)
       ;; Counts by value, of the whole column and of chosen entities.
       (is (= (frequencies (map second rows)) (s/value-counts t)) label)
+      ;; A column of numbers meets its values in the order of its rows, and
+      ;; the map of counts is filled in that order with each value as it is
+      ;; stored, so that -0 is not given back as 0.
+      (when (#{:int :long :double :ref} kind)
+        (let [plain (persistent! (reduce (fn [m [_ v]] (assoc! m v (inc (get m v 0)))) (transient {}) rows))
+              counts (s/value-counts t)]
+          (is (= (vec plain) (vec counts)) label)
+          (is (every? true? (map #(js/Object.is %1 %2) (keys plain) (keys counts))) label)))
       (let [chosen (vec (sort (filter #(< % 4294967295) sample)))]
         (is (= (frequencies (mapcat #(get by-e %) chosen))
                (s/selected-counts t (js/Uint32Array.from (to-array chosen))))
@@ -305,6 +313,12 @@
                     (is (= (count (filter #(= (first passing) %) passing)) n)
                         (str label " beside " other))))))))))))
 
+(def ^:private counts-order
+  "For each seed below, a hash of the counts by value of the three columns
+   with a dictionary and no reverse index, after every transaction, each as
+   a vector in the order of the map."
+  {5 215050505 17 -931537657 23 443035418 41 -236279970 43 1970101467 47 775711117})
+
 (deftest every-reader-agrees-with-the-facts-after-each-transaction
   ;; The last two run with the SIMD kernels, where the engine has them.
   (doseq [[seed block-size people steps kernels?] [[5 8 70 40] [17 512 700 12] [23 4096 2600 4] [41 512 30 30]
@@ -318,18 +332,24 @@
                           (range first-id (+ first-id people)))
             loaded (d/db-with (d/empty-db schema) (:tx start))]
         (agrees (str "seed " seed " loaded") r schema loaded (:model start) true)
-        (loop [step 0 db loaded model (:model start) chain [[loaded (:model start)]]]
+        (loop [step 0 db loaded model (:model start) chain [[loaded (:model start)]] order 0]
           (if (< step steps)
             (let [top (reduce max first-id (mapcat keys (vals model)))
                   {:keys [tx] next-model :model} (transaction r model top)
-                  next-db (d/db-with db tx)]
+                  next-db (d/db-with db tx)
+                  ;; A column with a dictionary meets its values block by block in
+                  ;; the order of each dictionary, which no reader shows. The order
+                  ;; of its counts is held to a number recorded from this test.
+                  order (hash [order (mapv #(vec (s/value-counts (get-in next-db [:tables %]))) [:s :u :b])])]
+              (when (= (inc step) steps)
+                (is (= (counts-order seed) order) (str "seed " seed " the order of the counts of :s, :u and :b")))
               (agrees (str "seed " seed " step " step) r schema next-db next-model true)
               (asks (str "seed " seed " step " step) next-db (zero? (mod step 3)))
               ;; A table that no part of the transaction names is the table it was.
               (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
                 (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
                     (str "seed " seed " step " step " " a)))
-              (recur (inc step) next-db next-model (conj chain [next-db next-model])))
+              (recur (inc step) next-db next-model (conj chain [next-db next-model]) order))
             ;; Every earlier database still answers as it did when it was made.
             (doseq [[i [db model]] (map-indexed vector chain)]
               ;; An earlier value is asked one comparison at a time.
@@ -357,6 +377,55 @@
         (is (= (frequencies (map #(tag (first %)) within))
                (into {} (d/q '[:find ?t (count ?e) :where [?e :n ?v] [(>= ?v 10)] [(< ?v 30)] [?e :tag ?t]] db)))
             (str "kernels " kernels?)))
+      (finally (simd/disable!)))))
+
+(deftest of-two-zeros-an-aggregate-keeps-the-later
+  ;; 0 and -0 compare equal, and the least and the greatest of equal values
+  ;; is the later one, within a block and from one block to the next.
+  (let [nz (js/parseFloat "-0")]
+    (doseq [kind [:long :double]
+            [values low high] [[[0 nz 3] nz 3] [[nz 0 3] 0 3] [[-3 0 nz] -3 nz] [[-3 nz 0] -3 0]
+                               [[5 5 5 0 nz] nz 5] [[5 5 5 nz 0] 0 5] [[-5 -5 -5 0 nz] -5 nz] [[-5 -5 -5 nz 0] -5 0]]]
+      (let [label (str kind " " (mapv #(if (js/Object.is % nz) "-0" %) values))
+            db (d/db-with (d/empty-db {:v {:type kind :block-size 4}})
+                          (map-indexed (fn [i v] {:db/id (inc i) :v v}) values))
+            [[least greatest]] (seq (d/q '[:find (min ?v) (max ?v) :where [_ :v ?v]] db))]
+        (is (js/Object.is low least) label)
+        (is (js/Object.is high greatest) label)))))
+
+;; Held here, so that every call below finds the plan of the call before it.
+(def ^:private count-between '[:find (count ?e) :in $ ?lo ?hi :where [?e :n ?v] [(>= ?v ?lo)] [(< ?v ?hi)]])
+(def ^:private rows-between '[:find ?e ?v :in $ ?lo ?hi :where [?e :n ?v] [(>= ?v ?lo)] [(< ?v ?hi)]])
+(def ^:private ids-below '[:find ?e :in $ ?hi :where [?e :w ?v] [(> ?v 2)] [(<= ?v ?hi)]])
+
+(deftest a-range-with-bounds-from-inputs-answers-for-the-bounds-of-each-call
+  ;; A query keeps its plan from one call to the next, and the bounds of a
+  ;; range are values of that call. Each query is asked with several pairs
+  ;; of bounds in turn, held in a var and written in the call.
+  (doseq [kernels? [false true]]
+    (try
+      (when kernels? (simd/enable!))
+      (let [db (d/db-with (d/empty-db {:n {:type :int :block-size 16} :w {:type :double :block-size 16}})
+                          (mapv (fn [i] {:db/id (+ 100 i) :n (mod (* 7 i) 50) :w (/ (mod (* 11 i) 40) 4)})
+                                (range 90)))
+            one (fn [n] (if (pos? n) #{[n]} #{}))]
+        (doseq [[lo hi] [[10 30] [0 5] [20 45] [30 10] [10 30] [49 50] [7 7] [-5 100]]]
+          (let [label (str "kernels " kernels? ", " lo " to " hi)
+                hits (filterv (fn [[_ v]] (and (>= v lo) (< v hi))) (d/datoms db :n))
+                light (into #{} (keep (fn [[e v]] (when (and (> v 2) (<= v (/ hi 5))) [e]))) (d/datoms db :w))]
+            (is (= (one (count hits))
+                   (d/q count-between db lo hi)
+                   (d/q '[:find (count ?e) :in $ ?lo ?hi :where [?e :n ?v] [(>= ?v ?lo)] [(< ?v ?hi)]] db lo hi))
+                label)
+            (is (= (set hits)
+                   (d/q rows-between db lo hi)
+                   (d/q '[:find ?e ?v :in $ ?lo ?hi :where [?e :n ?v] [(>= ?v ?lo)] [(< ?v ?hi)]] db lo hi))
+                label)
+            ;; One bound is written in the query and the other is an input.
+            (is (= light
+                   (d/q ids-below db (/ hi 5))
+                   (d/q '[:find ?e :in $ ?hi :where [?e :w ?v] [(> ?v 2)] [(<= ?v ?hi)]] db (/ hi 5)))
+                label))))
       (finally (simd/disable!)))))
 
 (defn- table [spec rows]
