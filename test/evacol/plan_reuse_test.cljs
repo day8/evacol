@@ -148,7 +148,8 @@
         (is (= :ok (first (compiled-for query (first dbs) good))) (str "The case runs: " (pr-str query))))
       (let [inline (copied query)]
         (dotimes [call 24]
-          (let [db (nth dbs (if (< call 6) 0 (draw 3)))
+          (let [which (if (< call 6) 0 (draw 3))
+                db (nth dbs which)
                 args (cond
                        (and good (zero? (mod call 5))) good
                        ;; One argument too many, or one too few.
@@ -158,7 +159,8 @@
                 expected (compiled-for query db args)
                 held (outcome #(apply d/q inline db args))
                 anew (outcome #(apply d/q (copied query) db args))
-                label (str (pr-str query) " given " (pr-str args) " at call " call)]
+                label (str (pr-str query) " given " (pr-str args) " at call " call
+                           " on database " which " of " (count dbs))]
             (if (= :ok (first expected))
               (let [result (second expected)]
                 (when (if (coll? result) (seq result) (some? result)) (vswap! found inc)))
@@ -332,6 +334,102 @@
         (dotimes [_ 2] (d/q (kept most) db))
         (is (= 0 (compiles #(d/q (kept 0) db))))
         (is (= 1 (compiles #(d/q (kept 1) db))))))))
+
+(deftest a-set-a-map-and-a-uuid-in-the-text-of-a-query-are-compared-as-what-they-are
+  ;; A column of type :any holds a set, a map or a UUID, so a query can
+  ;; name one in a pattern or in an expression, and a pull pattern holds
+  ;; a map. Each query below is built anew for each call, value and all.
+  (let [db (d/db-with (d/empty-db {:held {:type :any} :name {:type :string} :boss {:type :ref}})
+                      [{:db/id 1 :held #{:a :b} :name "one"}
+                       {:db/id 2 :held #{:a :c} :name "two" :boss 1}
+                       {:db/id 3 :held (uuid "0e3a4f5c-0000-4000-8000-000000000001") :name "three" :boss 1}
+                       {:db/id 4 :held (uuid "0e3a4f5c-0000-4000-8000-000000000002") :name "four" :boss 2}
+                       {:db/id 5 :held {:k 1} :name "five" :boss 2}
+                       {:db/id 6 :held {:k 2} :name "six" :boss 3}])
+        a-set (fn [k] (if (zero? k) #{:a :b} #{:a :c}))
+        a-uuid (fn [k] (uuid (str "0e3a4f5c-0000-4000-8000-00000000000" (inc k))))
+        kinds [["a set in a pattern" (fn [k] [:find '?e :where ['?e :held (a-set k)]])]
+               ["a set in an expression" (fn [k] [:find '?e :where ['?e :held '?x] [(list '= '?x (a-set k))]])]
+               ["a UUID in a pattern" (fn [k] [:find '?e :where ['?e :held (a-uuid k)]])]
+               ["a UUID in an expression" (fn [k] [:find '?e :where ['?e :held '?x] [(list '= '?x (a-uuid k))]])]
+               ["a map in a pattern" (fn [k] [:find '?e :where ['?e :held {:k (inc k)}]])]
+               ["a map in a pull pattern"
+                (fn [k] [:find (list 'pull '?e [:name {:boss (if (zero? k) [:name] [:db/id])}]) :where ['?e :name "six"]])]]]
+    (doseq [[label make] kinds]
+      (testing label
+        (let [one (compiled-for (make 0) db nil)
+              other (compiled-for (make 1) db nil)]
+          (is (= :ok (first one) (first other)))
+          (is (seq (second one)))
+          (is (not= (second one) (second other)))
+          ;; Compiled twice, as any inline query is, and found from then on.
+          (is (= 2 (compiles #(dotimes [_ 5] (is (= one (outcome (fn [] (d/q (make 0) db)))))))))
+          ;; The query that differs only in that value has a plan of its own.
+          (is (= 2 (compiles #(dotimes [_ 5] (is (= other (outcome (fn [] (d/q (make 1) db)))))))))
+          (is (= 0 (compiles #(dotimes [_ 2]
+                                (is (= one (outcome (fn [] (d/q (make 0) db)))))
+                                (is (= other (outcome (fn [] (d/q (make 1) db))))))))))))
+    (testing "a sorted map is not looked into, and its query gets the compiler's answer"
+      ;; A number that hashes as the keyword does gives the two queries one
+      ;; place, and a sorted map cannot compare a keyword with its number.
+      ;; The data holds no map of two entries and no set of three items, so
+      ;; nothing but the comparison of the two queries looks into them.
+      (let [good (fn [] [:find '?e :where ['?e :held {:y 1 :z 2}]])
+            bad (fn [] [:find '?e :where ['?e :held (sorted-map (hash :y) 1 (hash :z) 2)]])
+            expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
+        (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
+        (is (= :ok (first expected)))
+        (dotimes [_ 3] (d/q (good) db))
+        (is (= 0 (compiles #(d/q (good) db))))
+        (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
+    (testing "a sorted set is not looked into either"
+      (let [good (fn [] [:find '?e :where ['?e :held #{:x :y :z}]])
+            bad (fn [] [:find '?e :where ['?e :held (sorted-set (hash :x) (hash :y) (hash :z))]])
+            expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
+        (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
+        (is (= :ok (first expected)))
+        (dotimes [_ 3] (d/q (good) db))
+        (is (= 0 (compiles #(d/q (good) db))))
+        (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
+    (testing "a sorted map in a pull pattern gets what the compiler says of it"
+      (let [good (fn [] [:find (list 'pull '?e [:name {:boss [:name]}]) :where ['?e :name "six"]])
+            bad (fn [] [:find (list 'pull '?e [:name (sorted-map (hash :boss) [:name])]) :where ['?e :name "six"]])
+            expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
+        (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
+        (is (= :refused (first expected)))
+        (dotimes [_ 3] (d/q (good) db))
+        (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
+    (testing "a date is no immutable value, so a query that holds one is refused each time"
+      (let [q (fn [] [:find '?e :where ['?e :held (js/Date. 0)]])]
+        (dotimes [_ 3]
+          (is (= [:refused "Queries and inputs must use immutable finite values"]
+                 (pop (outcome #(d/q (q) db))))))))))
+
+(deftest rules-that-differ-in-a-number-or-a-string-are-other-rules
+  ;; No hash stands between two sets of rules, so the comparison alone
+  ;; tells them apart.
+  (let [db (first dbs)
+        q '[:find ?e :in $ % :where (old ?e)]]
+    (doseq [[one found other found-other]
+            [['[[(old ?e) [?e :age 30]]] #{[10]} '[[(old ?e) [?e :age 40]]] #{[20]}]
+             ['[[(old ?e) [?e :email "p3@x.com"]]] #{[3]} '[[(old ?e) [?e :email "p4@x.com"]]] #{[4]}]]]
+      (is (= 4 (compiles #(dotimes [_ 2]
+                            (is (= found (d/q q db (copied one))))
+                            (is (= found-other (d/q q db (copied other)))))))))))
+
+(deftest a-query-that-had-to-be-copied-is-compiled-on-each-call
+  ;; A query that holds a lazy sequence is not immutable as it is given.
+  ;; The compiler reads a copy, and nothing is kept for the object, which
+  ;; could be read differently the next time.
+  (let [db (first dbs)
+        q [:find '?e :in '$ '?min :where ['?e :age '?a] [(map identity '(> ?a ?min))]]
+        mins [40 45 48]
+        expected (mapv #(compiled-for q db [%]) mins)]
+    (is (every? #(= :ok (first %)) expected))
+    (is (seq (second (expected 2))))
+    (is (not= (second (expected 0)) (second (expected 2))))
+    (is (= 3 (compiles #(dotimes [i 3]
+                          (is (= (expected i) (outcome (fn [] (d/q q db (mins i))))))))))))
 
 (deftest queries-that-are-seen-once-do-not-push-out-the-queries-in-use
   ;; Thirty queries are written inline and used in turn, and each call is

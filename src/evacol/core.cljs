@@ -102,7 +102,9 @@
    a vector, a list for a list, a symbol for a symbol. `=` will not do. A
    list equals a vector with the same items, and the query that holds
    one where the other belongs is refused. a is a form that was kept, so
-   it is immutable, and b is read only as far as a goes."
+   it is immutable, and b is read only as far as a goes. A sorted map or
+   set in b is the same as nothing, since it throws when it is asked
+   for a key that it cannot compare with its own."
   [a b]
   (cond
     (js/Object.is a b) true
@@ -116,13 +118,13 @@
                             (loop [xs a ys b]
                               (or (nil? xs)
                                   (and (same-form? (first xs) (first ys)) (recur (next xs) (next ys))))))
-    (map? a) (and (map? b) (not (record? b)) (== (count a) (count b))
+    (map? a) (and (map? b) (not (record? b)) (not (sorted? b)) (== (count a) (count b))
                   (reduce-kv (fn [_ k v]
                                (let [found (find b k)]
                                  (or (and found (same-form? k (key found)) (same-form? v (val found)))
                                      (reduced false))))
                              true a))
-    (set? a) (and (set? b) (== (count a) (count b))
+    (set? a) (and (set? b) (not (sorted? b)) (== (count a) (count b))
                   (reduce (fn [_ x]
                             (let [y (get b x b)]
                               (or (and (not (identical? y b)) (same-form? x y)) (reduced false))))
