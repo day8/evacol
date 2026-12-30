@@ -111,7 +111,7 @@ untouched.
 (identical? (card carded 101) (card moved-up 101)) ;; => true
 ```
 
-## A map ends a row: what a pulled column rules out { #pulled-column-rules }
+## What a pulled column rules out { #pulled-column-rules }
 
 Two rules come with a pulled column.
 
