@@ -146,29 +146,38 @@ ClojureScript build.
   hold more values than a block, in blocks of 16, 512 and 4,096 rows.
   After each transaction the report, `d/datoms`, `d/pull`, two views,
   two derived attributes and two live queries must agree with the
-  model, and databases kept along the way must still show what they
-  showed. The values of an entity
-  [have no order](transactions.md#assertion) that a caller may
-  rely on. The engine stores them in one all the same, and the model
-  predicts it, together with the order in which a report lists an
-  entity's changes, so a write that moved a value would fail. A second
-  test counts work and reads no clock. A transaction that adds one
-  value or three to an entity with 20,000 values, or retracts one, may
-  visit fewer than 64 of them, where making the set of the values or
-  packing their block again visits 20,000 or more. The test names the
-  writes that still do: one to a block of keywords or of values of
+  model, each table must count the bytes that its arrays hold, and
+  databases kept along the way must still show what they showed. The
+  values of an entity [have no order](transactions.md#assertion) that
+  a caller may rely on. The engine stores them in one all the same,
+  and the model predicts it from the order in which the report lists
+  the new values. That order it predicts too, for up to eight changes
+  of an attribute that are not references given as temporary IDs, so
+  a write that moved a value would fail. Some values share a hash,
+  and the stream writes them together, so that the order among them
+  is predicted too. A second test reads no clock. It counts the values
+  that a transaction puts into a set and the rows that it packs again.
+  For a transaction that adds one value or three to an entity with
+  20,000 values, or retracts one, that count must stay under 64, where
+  making the set or packing the block counts 20,000 or more. The test
+  names the writes that do: one to a block of keywords or of values of
   type `:any`, and a transaction that both adds a value and retracts
-  another. A third test counts searches: a transaction of 320 writes
-  to one entity searches its values eight times and then reads them
-  once, and one that adds 300 values to an indexed attribute searches
-  them not at all. An entity with eight values is read as a set and
-  searched not at all, and one with nine is searched once. A
-  transaction that gives an entity a value and takes another away must
-  report the one that went first. A value that two entities of one
-  block share must be found among the rows of the entity that is
-  written. A table of one entity with many values that was hashed and
-  then written to must have a hash of its own, whichever way the write
-  took through storage.
+  another. The search of the entity's rows is not in this count. Two
+  more tests count it. A transaction of 320 writes to one entity
+  [searches its values](blocks.md#many-values) eight times where the
+  entity has a block of numbers or of distinct strings to itself, and
+  once where the values lie behind a dictionary or the entity shares
+  its block, and then reads them into a set. So does a transaction
+  made only of retractions of values that the entity lacks. A
+  transaction that adds 300 values to an indexed attribute searches
+  not at all, though another entity has every one of them. An entity
+  with eight values is read as a set and searched not at all, and one
+  with nine is searched once. A transaction that gives an entity a
+  value and takes another away must report the one that went first. A
+  value that two entities of one block share must be found among the
+  rows of the entity that is written. A table of one entity with many
+  values that was hashed and then written to must have a hash of its
+  own, whichever way the write took through storage.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise

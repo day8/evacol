@@ -7,8 +7,11 @@ answered by a scan of the attribute's values.
 
 A reverse index belongs to one attribute, and for most attributes it
 is optional. It never changes the result of a query, only the work
-that produces the result. In return it takes memory and adds work to
-every transaction that edits the attribute.
+that produces the result. It also spares a transaction the search of
+an entity's values when it adds to an entity that has
+[many values](blocks.md#many-values) of the attribute. In return it
+takes memory and adds work to every transaction that edits the
+attribute.
 
 ## The same facts, keyed by value { #reverse-index }
 
