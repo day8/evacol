@@ -10,7 +10,19 @@
 ;; to drop a token also releases its payload for collection.
 (defonce ^:private buffers (js/WeakMap.))
 
-(deftype ^:private Block [base es vs dictionary])
+;; A block gets its number when it is made, and the hash of a block list is
+;; made of those numbers. So a hash reads the blocks and writes nothing on
+;; them, and every block has the same fields from the start. The numbers
+;; count up by one and no two blocks of a session share one below 2^53.
+;; Equality never reads them: two lists are equal only when they hold the
+;; very same blocks. The hash keeps 32 bits of each number, so numbers that
+;; are 2^32 apart only let two unequal lists share a hash.
+(deftype ^:private Block [base es vs dictionary id])
+
+(def ^:private made (array 0))
+
+(defn- numbered [base es vs dictionary]
+  (Block. base es vs dictionary (aset made 0 (inc (aget made 0)))))
 
 ;; Neither array is written once its token exists. A write makes a new
 ;; directory: it copies the array of blocks, and the first IDs when one moves.
@@ -35,7 +47,7 @@
     (let [^Directory d (directory this)]
       (or (.-code d)
           (set! (.-code d)
-                (areduce (.-blocks d) i h 1 (bit-or (+ (imul 31 h) (hash (aget (.-blocks d) i))) 0)))))))
+                (areduce (.-blocks d) i h 1 (bit-or (+ (imul 31 h) (.-id ^Block (aget (.-blocks d) i))) 0)))))))
 
 (defn- seal [bases blocks]
   (let [token (Blocks.)]
@@ -185,7 +197,7 @@
              (code-buffer (inc span) n))
         [vs dict] (value-column kind rows start n)]
     (when es (dotimes [i n] (aset es i (- (nth (aget rows (+ start i)) 0) base))))
-    (Block. base es vs dict)))
+    (numbered base es vs dict)))
 
 (defn- end-of-block
   "Split overflow roughly in half. Keep all values for an E together, even
@@ -1005,13 +1017,13 @@
         vs (.-vs b)
         dict (.-dictionary b)]
     (if-not dict
-      (Block. (.-base b) es (changed-copy vs i v) nil)
+      (numbered (.-base b) es (changed-copy vs i v) nil)
       (let [code (code-for dict v)
             old (if vs (aget vs i) i)
             sole? (or (nil? vs) (and (= i (.indexOf vs old)) (= -1 (.indexOf vs old (inc i)))))]
         (cond
-          (and sole? (= code -1)) (Block. (.-base b) es vs (changed-copy dict old v))
-          (and (not sole?) (>= code 0)) (Block. (.-base b) es (changed-copy vs i code) dict))))))
+          (and sole? (= code -1)) (numbered (.-base b) es vs (changed-copy dict old v))
+          (and (not sole?) (>= code 0)) (numbered (.-base b) es (changed-copy vs i code) dict))))))
 
 (defn- replacement-site [^Block b delta e]
   ;; An existing entity with a single row, effectively retracted here.
@@ -1039,7 +1051,7 @@
         ;; Every old code must remain in use. Direct strings must stay
         ;; distinct. These are the same check on the number of values.
         (when (or (nil? dict) (= (alength dict) (.-size (js/Set. out))))
-          (if vs (Block. (.-base b) es out dict) (Block. (.-base b) es nil out)))))))
+          (if vs (numbered (.-base b) es out dict) (numbered (.-base b) es nil out)))))))
 
 (defn- replacement [b additions removed delta]
   (when (= removed (alength additions))
@@ -1108,7 +1120,7 @@
                            offset (- id base)]
                        (aset ids j offset)
                        (recur (inc j) (and dense? (== j offset))))))))]
-      (Block. base es vs dict))))
+      (numbered base es vs dict))))
 
 (defn- resize-one [t delta]
   ;; A net change to one fact cannot move another entity between blocks.
@@ -1196,8 +1208,8 @@
                              (aset es j offset)
                              (recur (inc j) (and dense? (== j offset))))))
                 ^Block next-block (if vs
-                                    (Block. base (when-not dense? es) values dict)
-                                    (Block. base (when-not dense? es) nil values))]
+                                    (numbered base (when-not dense? es) values dict)
+                                    (numbered base (when-not dense? es) nil values))]
             (-> t
                 (update :blocks swap-block at next-block)
                 (update :rows plus (- removed))

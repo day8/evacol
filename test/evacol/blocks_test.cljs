@@ -379,6 +379,42 @@
             (str "kernels " kernels?)))
       (finally (simd/disable!)))))
 
+(deftest a-count-for-each-value-beside-two-comparisons-comes-in-the-order-it-has-beside-one
+  ;; A result of up to eight rows keeps the order in which it was filled, and
+  ;; the tuple form and the first map of :keys show its first row. Beside
+  ;; one comparison the counts come from the column, block by block. Beside
+  ;; two they come the same way, so where both select the same entities
+  ;; they give the same rows in the same order.
+  (doseq [kernels? [false true] block-size [8 512]]
+    (try
+      (when kernels? (simd/enable!))
+      (let [note (str "kernels " kernels? ", block size " block-size)
+            db (d/db-with (d/empty-db {:v {:type :int :block-size block-size} :w {:type :keyword :block-size block-size}})
+                          (mapv (fn [i] {:db/id (+ 10 i) :v (mod (* 7 i) 50) :w (nth [:c :a :b :a :c :b :b] (mod i 7))})
+                                (range 60)))
+            one '[:find ?w (count ?e) :in $ ?lo :where [?e :v ?x] [(>= ?x ?lo)] [?e :w ?w]]
+            two '[:find ?w (count ?e) :in $ ?lo ?hi :where [?e :v ?x] [(>= ?x ?lo)] [(< ?x ?hi)] [?e :w ?w]]
+            row '[:find [?w (count ?e)] :in $ ?lo ?hi :where [?e :v ?x] [(>= ?x ?lo)] [(< ?x ?hi)] [?e :w ?w]]
+            named '[:find ?w (count ?e) :keys w n :in $ ?lo ?hi :where [?e :v ?x] [(>= ?x ?lo)] [(< ?x ?hi)] [?e :w ?w]]]
+        ;; No value reaches 50, so the upper bound turns nothing away.
+        (is (= [[:c 16] [:a 10] [:b 21]] (vec (d/q one db 10)) (vec (d/q two db 10 50))) note)
+        (is (= [[:c 8] [:a 9] [:b 7]] (vec (d/q two db 10 30))) note)
+        (is (= [:c 8] (d/q row db 10 30)) note)
+        (is (= {:w :c :n 8} (first (d/q named db 10 30))) note))
+      ;; A column of doubles beside one of strings, the bounds in the query.
+      (let [note (str "doubles, kernels " kernels? ", block size " block-size)
+            db (d/db-with (d/empty-db {:x {:type :double :block-size block-size} :g {:type :string :block-size block-size}})
+                          (mapv (fn [i] {:db/id i :x (* 0.5 (mod (* 13 i) 40)) :g (str "g" (mod (* 3 i) 5))})
+                                (range 1 46)))
+            one '[:find ?g (count ?e) :where [?e :x ?x] [(> ?x 2.5)] [?e :g ?g]]
+            two '[:find ?g (count ?e) :where [?e :x ?x] [(> ?x 2.5)] [(<= ?x 100.0)] [?e :g ?g]]
+            part '[:find ?g (count ?e) :where [?e :x ?x] [(> ?x 2.5)] [(<= ?x 12.0)] [?e :g ?g]]
+            row '[:find [?g (count ?e)] :where [?e :x ?x] [(> ?x 2.5)] [(<= ?x 12.0)] [?e :g ?g]]]
+        (is (= 5 (count (d/q one db)) (count (d/q part db))) note)
+        (is (= (vec (d/q one db)) (vec (d/q two db))) note)
+        (is (= (first (vec (d/q part db))) (d/q row db)) note))
+      (finally (simd/disable!)))))
+
 (deftest of-two-zeros-an-aggregate-keeps-the-later
   ;; 0 and -0 compare equal, and the least and the greatest of equal values
   ;; is the later one, within a block and from one block to the next.
@@ -508,6 +544,51 @@
     (is (not= db restored))
     (is (not= (get-in db [:tables :n]) (get-in restored [:tables :n])))
     (is (= [[2 2]] (filterv #(= 2 (first %)) (d/datoms db :n))))))
+
+(deftest a-table-that-was-hashed-and-then-changed-has-a-hash-of-its-own
+  ;; A block list keeps its hash once it has been asked for. Each list made
+  ;; from it works out its own, and taking a hash writes nothing on a block.
+  (let [schema {:n {:type :int :block-size 4} :s {:type :string :block-size 4}}
+        db (d/db-with (d/empty-db schema)
+                      (into [{:db/id 90 :s "far"}] (map (fn [i] {:db/id i :n (* 3 i)})) (range 1 9)))
+        of #(get-in % [:tables :n])
+        blocks-of @#'s/blocks-of
+        own (fn [db] (mapv #(vec (js/Object.getOwnPropertyNames %)) (blocks-of (:blocks (of db)))))
+        before (own db)
+        hashes [(hash db) (hash (of db)) (hash (:blocks (of db)))]
+        ;; The same blocks reached another way: entity 90 gets a block of its
+        ;; own in :n, past a last block that is full, and loses it again.
+        again #(d/db-with (d/db-with % [[:db/add 90 :n 1]]) [[:db/retract 90 :n 1]])]
+    (is (= 2 (count before) (:blocks (s/table-info (of db)))))
+    (is (= before (own db)) "a hash writes nothing on a block")
+    (is (= hashes [(hash db) (hash (of db)) (hash (:blocks (of db)))]))
+    (is (not (identical? (:blocks (of db)) (:blocks (of (again db))))))
+    (is (= (of db) (of (again db))))
+    (is (= (hash (of db)) (hash (of (again db)))))
+    (doseq [[what tx blocks] [["an edit in place" [[:db/add 3 :n 10]] 2]
+                              ["an append that adds a block" (mapv #(vector :db/add % :n 7) (range 50 54)) 3]
+                              ["a retraction that removes a block" (mapv #(vector :db/retract % :n) (range 5 9)) 1]
+                              ;; In the first block, so that the last stays full.
+                              ["a retraction within a block" [[:db/retract 2 :n]] 2]]]
+      (let [after (d/db-with db tx)
+            same (again after)]
+        (is (= blocks (:blocks (s/table-info (of after)))) what)
+        ;; Other facts: another table, another database, and another hash.
+        (is (not= (of db) (of after)) what)
+        (is (not= (hash (:blocks (of db))) (hash (:blocks (of after)))) what)
+        (is (not= (hash (of db)) (hash (of after))) what)
+        (is (not= (hash db) (hash after)) what)
+        ;; The same blocks: equal, and so the same hash.
+        (is (= (of after) (of same)) what)
+        (is (= (hash (:blocks (of after))) (hash (:blocks (of same)))) what)
+        (is (= (hash (of after)) (hash (of same))) what)))
+    ;; An edit and its opposite leave the facts as they were, in a block made anew.
+    (let [undone (d/db-with (d/db-with db [[:db/add 3 :n 10]]) [[:db/add 3 :n 9]])]
+      (is (= (vec (d/datoms db :n)) (vec (d/datoms undone :n))))
+      (is (not= (of db) (of undone)))
+      (is (not= (hash (of db)) (hash (of undone))))
+      (is (= (of undone) (of (again undone))))
+      (is (= (hash (of undone)) (hash (of (again undone))))))))
 
 (defn- buffers-within
   "How many typed arrays and array buffers can be reached from x by reading
