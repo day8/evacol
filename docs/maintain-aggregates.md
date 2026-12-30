@@ -9,7 +9,7 @@ other members of the group are not read.
 
 The changes arrive as they do for any view.
 [Signed changes](differential.md#signed-changes) pass through the
-steps, and the [support counts](differential.md#support-counts) of the
+steps, and the [support counts](maintain-cancellation.md#support-counts) of the
 projection say which rows entered and which left. For a query with
 aggregates those rows are the distinct rows over the
 [basis](aggregates.md#basis), and each one edits the state of its
@@ -40,7 +40,7 @@ what lets a group move from its old value to its new one.
 
 | The view keeps | Used for |
 | --- | --- |
-| A [support count](differential.md#support-counts) for each basis row: the number of bindings that produce it | Deciding when a row joins its group and when it leaves |
+| A [support count](maintain-cancellation.md#support-counts) for each basis row: the number of bindings that produce it | Deciding when a row joins its group and when it leaves |
 | For each group, the number of rows | `count`, and the divisor of `avg` |
 | For each group, a running total for each variable under `sum` or `avg` | `sum` and `avg`. No copy of the values is kept. |
 | For each group, a frequency index for each variable under `min`, `max` or `count-distinct`: each value with the number of rows that hold it | `min`, `max` and `count-distinct`. The index is ordered only when `min` or `max` uses it, and aggregates on the same variable share one index. |
@@ -172,7 +172,7 @@ Within one value, the pairs, the entities and the distinct entities
 are therefore equal in number. Building such a view
 [has been measured](measurements.md#counting-by-value).
 
-[`d/explain`](differential.md#explain) reports the form under
+[`d/explain`](explain.md#explain-keys) reports the form under
 `:value-counts`, and [`:stage-deltas`](differential.md#stage-deltas)
 then has a single entry, the number of values whose count changed. In
 the transaction below Maya drops SQL and Nora gains it.

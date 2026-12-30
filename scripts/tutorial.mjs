@@ -12,8 +12,10 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
   'storage', 'blocks', 'ea', 'indexes', 'execution', 'simd',
   'views', 'view-transactions', 'view-composition', 'view-forms', 'view-pull',
   'view-windows', 'view-reference',
-  'differential', 'maintain-aggregates', 'derive', 'recursion', 'rules',
-  'rules-acting',
+  'differential', 'maintain-cancellation', 'maintain-joins',
+  'maintain-clauses', 'maintain-sources', 'maintain-aggregates',
+  'maintain-closure', 'maintain-pull', 'maintain-windows', 'explain',
+  'derive', 'recursion', 'rules', 'rules-acting',
   'datascript',
 ].map(name => `docs/${name}.md`)
 // A namespace with a hyphen in its name is read from a file with an underscore.
