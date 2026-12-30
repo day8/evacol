@@ -10,13 +10,25 @@ extra_css = ["stylesheets/evacol.css"]
 nav = [
   { "Home" = "index.md" },
   { "Install and run" = "start.md" },
-  { "EAV and Datalog" = [
+  { "Facts and transactions" = [
     { "Introduction" = "eav.md" },
     { "Database values" = "values.md" },
-    { "Pull" = "pull.md" },
+  ] },
+  { "Pull" = "pull.md" },
+  { "Queries" = [
     { "Datalog queries" = "queries.md" },
     { "Aggregates" = "aggregates.md" },
   ] },
+  { "Views" = [
+    { "Materialised views" = "views.md" },
+    { "Browser playground" = "playground.md" },
+  ] },
+  { "Built on views" = [
+    { "Derived attributes" = "derive.md" },
+    { "Transitive closure" = "recursion.md" },
+    { "A rules engine" = "rules.md" },
+  ] },
+  { "Live queries in re-frame2" = "re-frame2.md" },
   { "Storage" = [
     { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
@@ -30,17 +42,9 @@ nav = [
     { "How a query runs" = "execution.md" },
     { "WebAssembly SIMD" = "simd.md" },
   ] },
-  { "Views" = [
-    { "Materialised views" = "views.md" },
-    { "How a view is maintained" = "differential.md" },
-    { "Derived attributes" = "derive.md" },
-    { "Transitive closure" = "recursion.md" },
-    { "A rules engine" = "rules.md" },
-    { "Browser playground" = "playground.md" },
+  { "How views are maintained" = [
+    { "Signed changes through the steps" = "differential.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
-  ] },
-  { "re-frame2 (optional)" = [
-    { "Live queries" = "re-frame2.md" },
   ] },
   { "Performance" = [
     { "DataScript benchmarks" = "datascript-benchmarks.md" },

@@ -2,10 +2,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
-const pages = ['eav', 'values', 'pull', 'queries', 'aggregates', 'storage',
-  'blocks', 'ea', 'indexes', 'execution', 'simd', 'views', 'differential',
-  'derive', 'recursion', 'rules', 'datascript'].map(name => `docs/${name}.md`)
-const emit = (name, source) => writeFile(new URL(name + '.cljs', dir), source)
+const pages = ['eav', 'values', 'pull',
+  'queries', 'aggregates',
+  'storage', 'blocks', 'ea', 'indexes', 'execution', 'simd', 'views',
+  'differential', 'derive', 'recursion', 'rules', 'datascript',
+].map(name => `docs/${name}.md`)
+// A namespace with a hyphen in its name is read from a file with an underscore.
+const emit = (name, source) =>
+  writeFile(new URL(name.replaceAll('-', '_') + '.cljs', dir), source)
 
 // Each page is one REPL session. Let the ClojureScript reader handle whole
 // groups of forms. The last form before a result marker supplies its value.
