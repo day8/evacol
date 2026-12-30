@@ -327,6 +327,6 @@ gives the arithmetic, and the
 load time, memory and edit time for three kinds of attribute.
 
 A query whose result is read again after every transaction is a
-different case. A [materialised view](views.md#when-a-view-pays-off)
+different case. A [materialised view](measurements.md#when-a-view-pays-off)
 keeps that result current, so the fresh query that an index would
 speed up runs far less often.

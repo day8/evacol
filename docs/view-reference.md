@@ -251,7 +251,7 @@ registered first and listed last.
 | Key of the report | Holds for a view | The view has an entry |
 | --- | --- | --- |
 | `:view-changes` | A map from each row that entered the result to `1` and from each row that left it to `-1`. A row whose value changed is two rows. | When its result changed. |
-| `:work` | Counts of the work done to bring the view up to date, which [`:stage-deltas`](differential.md#stage-deltas) explains. | When the transaction changed an attribute or a view that it reads, whether or not its result changed. |
+| `:work` | Counts of the work done to bring the view up to date. | When the transaction changed an attribute or a view that it reads, whether or not its result changed. |
 
 The rows under `:view-changes` are rows
 [whatever form the view shows](#form-table), and for a view with an
@@ -261,21 +261,94 @@ order they are the rows that entered and left
 the report. [A rules engine](rules.md) is built on it: a row that
 entered a view is a rule's cue to act.
 
+The entry of a view under `:work` depends on how the view is defined.
+All of its numbers are counts, not times.
+
+* **A view defined by a query** has `:stage-deltas`, one count for
+  each [step](differential.md#steps) of the query, and
+  `:output-count`, the number of rows that entered or left the
+  result. One replaced row counts twice.
+  [How a view is maintained](differential.md#stage-deltas) explains
+  how to read the counts.
+* **A view with a pulled column** adds
+  [`:entities-pulled`](differential.md#pulled-columns), the number of
+  entities whose map it pulled.
+* **A [transitive closure](recursion.md#how-closure-is-maintained)**
+  has `:roots-visited` and `:roots-recomputed`.
+
+The view `:engineers` below reads `:dept` and `:name`. The first
+transaction moves Nora to Engineering and changes the result. The
+second gives her a new name while she is in Sales: the view is
+brought up to date and its result stays as it was. The third changes
+a salary, which the view does not read.
+
+```clojure
+(def watched
+  (d/materialise staff :engineers
+    '[:find ?e ?name
+      :where [?e :dept :engineering]
+             [?e :name ?name]]))
+
+(def report (d/with watched [{:db/id 103 :dept :engineering}]))
+
+(:view-changes report) ;; => {:engineers {[103 "Nora"] 1}}
+(:work report) ;; => {:engineers {:stage-deltas [1 1] :output-count 1}}
+
+(select-keys (d/with watched [{:db/id 103 :name "Nora B."}]) [:view-changes :work])
+;; => {:view-changes {} :work {:engineers {:stage-deltas [0 0] :output-count 0}}}
+(select-keys (d/with watched [{:db/id 103 :salary 110000}]) [:view-changes :work])
+;; => {:view-changes {} :work {}}
+```
+
 A transaction that a view cannot be brought up to date with returns
-no report. It throws, and the error carries the name of the view
-under `:view`, beside the data of the error that the view met.
+no report and no database. It throws, and the error carries the name
+of the view under `:view`, beside the data of the error that the view
+met.
+
+## A view registered before the first facts follows the load { #loading }
+
+`d/db-with` gives the first facts of an empty database to
+[a loader](transaction-reference.md#loader). A view gives the same
+result whichever path loaded the facts. A view that exists before the
+load still costs work during it: it receives the changes for the
+attributes it reads, and a [live query](re-frame2.md#live-query) that
+is already open on the database needs the complete set of changes.
+Loading the data before registering views avoids building those
+changes.
+
+```clojure
+(def early
+  (-> (d/empty-db {:name {:type :string} :dept {:type :keyword}})
+      (d/materialise :engineers
+        '[:find ?name :where [?e :dept :engineering] [?e :name ?name]])
+      (d/db-with [{:db/id 101 :name "Maya" :dept :engineering}
+                  {:db/id 103 :name "Nora" :dept :sales}])))
+
+(d/view early :engineers) ;; => #{["Maya"]}
+```
 
 ## A snapshot saves the definition of a view and none of its rows { #snapshots }
 
-[`d/snapshot`](values.md#save-and-restore) puts one entry for each
-view in `:definitions`, in the order in which
-[a transaction brings the views up to date](#update-order). The entry
-of a view made with `d/materialise` is
-`[:materialise name query inputs]`. It holds the query as it was
-given and the inputs as the view keeps them: a collection as the
-vector it was copied into, and a set of rules whole. `d/restore`
-registers each definition in turn, which computes each result again
-from the facts.
+[`d/snapshot`](saving.md#snapshot) puts one entry for each view in
+`:definitions`, in the order in which
+[a transaction brings the views up to date](#update-order).
+
+| The view was made with | Its entry |
+| --- | --- |
+| `d/materialise` | `[:materialise name query inputs]` |
+| `d/derive` | `[:derive name spec query inputs]` |
+| `d/closure` | `[:closure name attribute]` |
+
+An entry holds the query as it was given and the inputs as the view
+keeps them: a collection as the vector it was copied into, and a set
+of rules whole. No row of a result is saved. Two databases have the
+same views when the `:definitions` of their snapshots are equal.
+
+[`d/restore`](saving.md#restore) registers each definition in turn,
+which runs every query in `:definitions` again and computes each
+result from the facts. A large join or a transitive closure can
+produce a large result from a small definition, so a snapshot should
+come from a trusted source and be of bounded size.
 
 ```clojure
 (first (:definitions (d/snapshot paged)))

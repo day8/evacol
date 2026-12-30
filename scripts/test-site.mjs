@@ -138,6 +138,7 @@ try {
   const errors = []
   const ids = new Map()
   const links = []
+  let collapsedCode = 0
   const checkIcon = () => page.evaluate(async () => {
     const image = new Image()
     image.src = document.querySelector('link[rel~="icon"]').href
@@ -171,14 +172,15 @@ try {
     for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
     if (name === 'eav.md') await checkLesson(page)
     if (name === 'about-indexes.md') await checkIndexOrders(page)
-    if (name === 'views.md') assert.ok(await page.locator('details pre').count())
+    collapsedCode += await page.locator('details pre').count()
   }
+  assert.ok(collapsedCode, 'no page holds a collapsed block with code')
   // These pages used to have their own URLs.
   for (const [oldPath, newPath] of [
     ['tour/', 'storage/'],
     ['tour/#why-keep-facts-in-several-orders', 'about-indexes/#why-keep-facts-in-several-orders'],
     ['tour/#what-does-vectorisation-buy-us', 'simd/#what-does-vectorisation-buy-us'],
-    ['performance/', 'views/#when-a-view-pays-off'],
+    ['performance/', 'measurements/#when-a-view-pays-off'],
   ]) {
     const target = new URL(newPath, base)
     await page.goto(new URL(oldPath, base).href)

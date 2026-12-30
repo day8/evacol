@@ -293,7 +293,7 @@ took 0.020 ms, and the same edit followed by a fresh query took
 0.842 ms. These figures come from the Node benchmark, and the
 [Chromium run of the same comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
 reports different numbers.
-[When a view repays its cost](views.md#when-a-view-pays-off) gives the
+[When a view repays its cost](#when-a-view-pays-off) gives the
 rule for choosing between a view and a fresh query.
 
 | Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
@@ -321,6 +321,58 @@ edit can change thousands of result rows in a join. A graph can have
 [quadratically many reachable pairs](recursion.md#cost). A screen that
 is reopened pays to rebuild its view. A realistic test uses the
 application's own distribution of edits and reads.
+
+### When a view repays its cost { #when-a-view-pays-off }
+
+**A view repays its cost when the same result is read after many
+transactions.** Building the view is paid once. It does more than one
+run of the query does, because it also builds the state that later
+updates use. From then on each transaction pays to update the view
+where it would otherwise pay to run the query again. The view comes
+out ahead when those savings add up to more than the cost of building
+it. For a result that is read once, `d/q` is cheaper.
+
+The figures below come from one
+[Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
+of [EvaCol 0ba9084](https://github.com/day8/evacol/tree/0ba908445ed9d5484cd04d90feb4544b125e21ca)
+and DataScript 1.8.1 on 16,384 employees. Both databases indexed
+department and left salary unindexed. The query returned only the IDs
+of the engineers earning at least $100,000. Each sample changed one
+salary, starting from the same database. The timings exclude screen
+rendering.
+
+| Work on those employees | Median time |
+| --- | ---: |
+| Find eligible IDs once with DataScript | 5.7 ms |
+| Find eligible IDs once with EvaCol | 1.06 ms |
+| Build an EvaCol view once | 29.3 ms |
+| Give one raise and run the EvaCol query again | 1.09 ms |
+| Give one raise and read the updated EvaCol view | 0.025 ms |
+
+In this run the saving on each raise repaid the cost of building the
+view after an estimated 28 edits and reads: 29.3 ms, divided by the
+1.065 ms that each read of the view saved.
+[The comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
+works the figure out again for its current recording.
+
+These figures describe one query, one size of database and one kind
+of edit. DataScript was faster at individual inserts and removals.
+A more complex join can do much more work than a column scan does, and
+edits that affect many rows deserve a measurement of their own.
+Queries and view updates run synchronously, so a long one can block a
+browser's main thread. Three further things move the break-even point.
+
+* **The size of the result.** Building thousands of result rows can
+  cost more than the scan that finds them, so a total and a full list
+  cost different amounts. The measurement should use the result the
+  screen displays.
+* **A reverse index.** A [reverse index](indexes.md#when-to-add) can
+  replace the scan in the fresh query with a lookup. Its cost is the
+  time to build the index and to keep it current.
+* **Several readers.** Subscriptions can
+  [share part of their work](#sharing-live-indexes),
+  and each feature adds to the
+  [size of the browser bundle](#browser-bundle-size).
 
 ## Integer scans { #integer-scans }
 

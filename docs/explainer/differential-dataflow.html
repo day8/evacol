@@ -963,7 +963,7 @@ const frames = [
 
   {ch: 6, title: 'What it costs, and what is borrowed',
     body: `<p>A materialised view isn't free. It costs more to build than one query, each join keeps an index, and every write advances the views that depend on it before it returns. For a question you ask once, use <code>d/q</code>.</p>
-      <p>It pays when a result stays on screen through many edits. <a href="${docs}views/#when-a-view-pays-off">When a view repays its cost</a> works out where the break-even falls for one workload.</p>
+      <p>It pays when a result stays on screen through many edits. <a href="${docs}measurements/#when-a-view-pays-off">When a view repays its cost</a> works out where the break-even falls for one workload.</p>
       <p>The ideas come from differential dataflow, kept small. Everything here happens inside one synchronous transaction in one browser tab.</p>
       <p>Read more in <a href="${docs}views/">Materialised views</a> and <a href="${docs}differential/">How a view is maintained</a>, or go back to <a href="columnar-eav.html">how the facts are stored</a>.</p>`,
     scene: () => {

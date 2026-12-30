@@ -163,8 +163,8 @@ fact added.
 The report has two more keys, `:view-changes` and `:work`. They
 describe the views of the database, which are queries whose results
 the database keeps current, and both are empty maps when the database
-has none. The reference
-[describes both](transaction-reference.md#report-keys).
+has none. The view reference
+[describes both](view-reference.md#report).
 
 A report refers to both databases, so keeping a report keeps both
 alive.

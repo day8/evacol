@@ -85,7 +85,10 @@ redrawn.
 bare database.
 The report's `:view-changes` maps each view that changed to its
 changed rows, with `1` for a row that entered the result and `-1` for
-a row that left. A view whose result kept its identity is absent.
+a row that left. A view whose result kept its identity is absent. The
+report's other key for views, `:work`, holds
+[counts of the work done](view-reference.md#report) to bring each
+view up to date.
 
 ```clojure
 (:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))

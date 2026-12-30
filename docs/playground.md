@@ -69,7 +69,7 @@ that produced it.
 | **Reset** | Button | Returns to the original database and discards the history. |
 
 **Same result object** and **Verify result** test different things.
-The first compares two results by [identity](views.md#result-identity).
+The first compares two results by [identity](view-transactions.md#result-identity).
 The second compares the view with a fresh query by value, which holds
 after every edit.
 

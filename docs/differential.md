@@ -172,7 +172,7 @@ With `?pay` dropped, the output of step 3 is `?e = 102` with `-1` and
 
 Step 4 receives nothing and looks up no name. `:view-changes` is
 empty, and the view's result is
-[the same object](views.md#result-identity) as before.
+[the same object](view-transactions.md#result-identity) as before.
 
 ![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](differential-dataflow.svg)
 
@@ -642,7 +642,7 @@ starting binding.
 ## Views that read other views { #views-on-views }
 
 A step that reads another view through a
-[view clause](views.md#composing-views) receives that view's changed
+[view clause](view-composition.md#composing-views) receives that view's changed
 rows on its right, as a pattern step receives changed facts.
 
 To **advance** a view is to run its pipeline for one transaction.
@@ -843,10 +843,10 @@ window alone. An edit to an entity below the window pulls nothing, and
 the view reports [`:entities-pulled`](#pulled-columns) as `0` for it.
 The one thing it does for a row outside the window is to test, as the
 row enters the result, that each pulled position holds
-[an entity ID](views.md#pulled-columns). That reads the row and pulls
+[an entity ID](view-reference.md#pulled-column-limits). That reads the row and pulls
 nothing.
 
-A [form of `:find`](views.md#window-forms) is made from the window
+A [form of `:find`](view-windows.md#window-forms) is made from the window
 after both stages. The window is a vector already, so the collection
 form takes the one value of each row and the tuple and the scalar form
 take the first row, for which the stage keeps a window of one. Under
@@ -989,7 +989,7 @@ throws `Unknown view`.
 | --- | --- |
 | `:dependencies` | The set of attributes and views the view reads. |
 | `:rows` | The number of rows in the result. |
-| `:form` | For a view whose query asks for a [form other than rows](views.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
+| `:form` | For a view whose query asks for a [form other than rows](view-forms.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
 | `:names` | For a view with `:keys`, `:strs` or `:syms`, the key of each position. |
 | `:steps` | A vector with one map for each step, for a view made with `d/materialise` or `d/derive`. |
 | `:value-counts` | For a view in the value-count form, a map of its `:attribute` and its number of `:groups`. |

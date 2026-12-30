@@ -43,7 +43,13 @@ nav = [
   ] },
   { "Views" = [
     { "Materialised views" = "views.md" },
+    { "Views and transactions" = "view-transactions.md" },
+    { "Composing and dropping" = "view-composition.md" },
+    { "Forms of a view" = "view-forms.md" },
+    { "Pulled columns" = "view-pull.md" },
+    { "Windows" = "view-windows.md" },
     { "Browser playground" = "playground.md" },
+    { "View reference" = "view-reference.md" },
   ] },
   { "Built on views" = [
     { "Derived attributes" = "derive.md" },

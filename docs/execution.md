@@ -1009,7 +1009,7 @@ window. The tuple and the scalar form need its first row alone, so
 they ask for a window of one row.
 
 A fresh query does this work each time it runs. A
-[view with an order](views.md#windows) keeps the rows in order between
+[view with an order](view-windows.md#windows) keeps the rows in order between
 transactions, so a transaction costs a search for each row it changes
 however deep the window is.
 
@@ -1048,7 +1048,7 @@ A join through a value that has no reverse index, as in the
 `colleagues` query, costs each fresh query a pass over the whole
 column, as [the section on arrangements](#arrangements) describes. A
 [reverse index](indexes.md#when-to-add) on the joined attribute avoids
-that, and so does a [view](views.md#when-a-view-pays-off).
+that, and so does a [view](measurements.md#when-a-view-pays-off).
 
 Run step by step, a query can also produce many intermediate bindings
 before it returns a small result, because each step extends every

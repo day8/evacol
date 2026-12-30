@@ -94,7 +94,7 @@ straight into blocks.
 An entity ID is an integer from 1 to 4,294,967,295. Edits apply in
 order and the transaction is atomic: if any edit is invalid, or a
 unique value would be held twice, or
-[a view rejects the result](views.md#views-can-reject-a-transaction),
+[a view rejects the result](view-transactions.md#views-can-reject-a-transaction),
 the call throws and no database is produced.
 
 Explained in [Transactions](transactions.md#transactions).
@@ -237,7 +237,7 @@ is as for `d/q`, [rules](query-rules.md#rules) included. The query may
 read a view registered earlier with a clause of the form
 `[(:view :other) ?x …]`.
 
-A [pull expression](views.md#pulled-columns) in `:find` makes a view
+A [pull expression](view-pull.md#pulled-columns) in `:find` makes a view
 whose rows hold maps. The maps are kept current with every fact that
 their pulls read, and such a view cannot be read by a view clause.
 
@@ -246,8 +246,8 @@ Explained in [Materialised views](views.md#materialise).
 ### `(d/view db name)` { #view }
 
 Returns the current result of the view `name`: a set of rows, the
-[form that its query asks for](views.md#forms), or a vector in order
-for a view [with an order](views.md#windows). When a transaction
+[form that its query asks for](view-forms.md#forms), or a vector in order
+for a view [with an order](view-windows.md#windows). When a transaction
 leaves the result unchanged, the new database returns the identical
 object. Throws for a name that is not a view.
 
@@ -289,7 +289,7 @@ a closure it also removes the attribute. Throws when `name` is not a
 view. Throws when another view reads it, and names the dependents in
 the error data. Remove those first.
 
-Explained in [Materialised views](views.md#drop-view).
+Explained in [Composing and dropping](view-composition.md#drop-view).
 
 ### `(d/explain db name)` { #explain }
 
@@ -300,7 +300,7 @@ view.
 | --- | --- |
 | `:dependencies` | The set of attributes and views it reads. |
 | `:rows` | The number of rows in its result. |
-| `:form` | Present when the query asks for a [form other than rows](views.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
+| `:form` | Present when the query asks for a [form other than rows](view-forms.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
 | `:names` | Present with `:keys`, `:strs` or `:syms`. The key of each position. |
 | `:steps` | For a view defined by a query, one map per step: where it reads from (`:source`), its access path (`:access`) and the number of join keys it retains (`:left-keys`), among others. |
 | `:value-counts` | Present when the view is kept as [a count per value](maintain-aggregates.md#value-counts). Holds the `:attribute` and the number of `:groups`. |
