@@ -822,4 +822,128 @@
       (is (= (d/q by-teams db ["A" "B"]) (read! db)))
       (is (nil? (live/status read!)))
       (is (not (transition/observed? db)))
+      (is (not (team-index db))))
+    ;; A sequence that closes the reaction and then throws. The error leaves
+    ;; the reaction closed, so a later read of it is answered and keeps
+    ;; nothing that nobody would let go.
+    (let [db (example)
+          close (volatile! nil)
+          given (volatile! [:teams (lazy-seq (@close) (throw (js/Error. "No teams")))])
+          [read! close!] (reaction #(teams-handler % @given))]
+      (vreset! close close!)
+      (is (thrown-with-msg? js/Error #"No teams" (read! db)))
+      (vreset! given [:teams ["A" "B"]])
+      (is (= (d/q by-teams db ["A" "B"]) (read! db)))
+      (is (not (transition/observed? db)))
       (is (not (team-index db))))))
+
+;; A map type of a caller's own. A query takes one as an argument and a
+;; database as a value, since it is a map and not a record. Reading it runs
+;; what is armed, once.
+(def ^:private armed (volatile! nil))
+
+(defn- fire! []
+  (when-some [f @armed]
+    (vreset! armed nil)
+    (f)))
+
+(deftype Watched [m]
+  IMap
+  (-dissoc [_ k] (Watched. (dissoc m k)))
+  ICounted
+  (-count [_] (fire!) (count m))
+  ILookup
+  (-lookup [_ k] (fire!) (get m k))
+  (-lookup [_ k not-found] (fire!) (get m k not-found))
+  IAssociative
+  (-contains-key? [_ k] (fire!) (contains? m k))
+  (-assoc [_ k v] (Watched. (assoc m k v)))
+  ICollection
+  (-conj [_ entry] (Watched. (conj m entry)))
+  ISeqable
+  (-seq [_] (fire!) (seq m))
+  IEquiv
+  (-equiv [_ other] (fire!) (= m (if (instance? Watched other) (.-m ^Watched other) other)))
+  IHash
+  (-hash [_] (fire!) (hash m))
+  IKVReduce
+  (-kv-reduce [_ f init] (fire!) (reduce-kv f init m)))
+
+(defn- disturbed
+  "Four reactions read one database, and `watched` follows it to another
+   while a map of the caller's own is read on the way. By :argument the
+   map is the argument of `watched`, which an advance compares with a
+   changed value. By :value it is a value in the second of two
+   transactions, which are added together for `watched` though it reads
+   nothing they changed. The action closes `watched` or reads it again:
+   inside the first reading of the map if `inside?`, and otherwise once the
+   read has returned. Returns what the reactions report at each step."
+  [way action inside?]
+  (let [by-note '[:find ?e :in $ ?n :where [?e :note ?n]]
+        pairs '[:find ?e ?f :where [?e :note ?n] [?f :note ?n] [(not= ?e ?f)]]
+        note-handler (live/query [] by-note)
+        pairs-handler (live/query [] pairs)
+        team-handler (live/query [] by-team)
+        map-of-its-own (Watched. {:k 1})
+        db (d/db-with (d/empty-db {:note {:type :any} :team {:type :string}})
+                      [{:db/id 1 :note {:k 1} :team "A"} {:db/id 2 :note {:k 2} :team "A"}
+                       {:db/id 3 :note {:k 1} :team "B"} {:db/id 4 :note {:k 2} :team "B"}])
+        argument? (= way :argument)
+        vector (if argument? [:note map-of-its-own] [:team "A"])
+        fresh #(if argument? (d/q by-note % {:k 1}) (d/q by-team % "A"))
+        [watched close-watched!] (reaction #((if argument? note-handler team-handler) % vector))
+        [same close-same!] (reaction #(note-handler % [:note {:k 2}]))
+        [other close-other!] (reaction #(pairs-handler % [:pairs]))
+        [aside close-aside!] (reaction #(team-handler % [:team "B"]))
+        statuses #(mapv live/status [watched same other aside])
+        others (fn [db]
+                 (is (= (d/q by-note db {:k 2}) (same db)))
+                 (is (= (d/q pairs db) (other db)))
+                 (is (= (d/q by-team db "B") (aside db)))
+                 (statuses))
+        report (volatile! [])
+        note! #(vswap! report conj %)]
+    ;; Its second read makes the vector known to the reaction, so that no
+    ;; later read compares the arguments.
+    (is (= (fresh db) (watched db) (watched db)))
+    (note! (others db))
+    (let [between (when-not argument?
+                    (d/db-with db (mapv (fn [e] {:db/id e :note {:k e}}) (range 11 23))))
+          child (if argument?
+                  (d/db-with db [{:db/id 5 :note {:k 1} :team "A"}])
+                  (d/db-with between [{:db/id 11 :note map-of-its-own}]))
+          act (case action
+                :close close-watched!
+                :read-again #(watched child))]
+      (vreset! armed (if inside? act (fn [] nil)))
+      (is (= (fresh child) (watched child)))
+      (is (nil? @armed) "The map was read on the way")
+      (when-not inside? (act))
+      (note! (statuses))
+      (note! (others child))
+      (let [grandchild (d/db-with child [{:db/id 6 :note {:k 2} :team "B"}])]
+        (when (= action :read-again)
+          (is (= (fresh grandchild) (watched grandchild))))
+        (note! (others grandchild))
+        ;; A reaction is closed once, so that anything kept for a closed
+        ;; one is still there to be seen.
+        (is (nil? (doseq [close! (cond-> [close-same! close-other! close-aside!]
+                                   (= action :read-again) (conj close-watched!))]
+                    (close!))))
+        (is (= [false false false false]
+               (mapv #(boolean (and % (transition/observed? %))) [db between child grandchild])))))
+    @report))
+
+(deftest a-map-of-the-callers-own-that-closes-or-reads-its-reaction-while-it-is-followed
+  ;; Reading a map type of the caller's own runs the caller's code, and a
+  ;; reaction reads one while it follows a database. If that code closes the
+  ;; reaction or reads it again, every reaction is left as it would be had
+  ;; the same been done just after the read: each answer right, each count
+  ;; moved once, and no database observed once all are closed.
+  (doseq [way [:argument :value]
+          action [:close :read-again]]
+    (let [after (disturbed way action false)
+          inside (disturbed way action true)]
+      (dotimes [step (count after)]
+        (is (= (after step) (inside step))
+            (str "By " way ", " action ", step " step))))))
