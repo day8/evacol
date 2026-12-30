@@ -319,8 +319,11 @@
 (defn- set-of
   "A set of maps for different IDs, so no two of them are equal and a
    small set needs no comparison at all. A set of more than eight asks
-   each map for its hash. deep? says that the maps may nest to any depth,
-   and then what is inside them is asked first.
+   each map for its hash, which fails for a map that nests deeper than
+   the call stack. deep? says that the caller takes a map of any depth:
+   the set is then built again, with what is inside the maps asked
+   first. Few maps nest that deep, so the plain way is tried first and a
+   map that does not costs nothing more.
 
    A caller that puts the maps in the rows of a set or of a view leaves
    deep? false. It refuses a map that nests too deep to compare by the
@@ -328,14 +331,19 @@
    a map in."
   [maps deep?]
   (let [n (alength maps)]
-    (if (<= n (.-HASHMAP-THRESHOLD PersistentArrayMap))
+    (cond
+      (<= n (.-HASHMAP-THRESHOLD PersistentArrayMap))
       (let [kvs (js/Array. (* 2 n))]
         (dotimes [i n]
           (aset kvs (* 2 i) (aget maps i))
           (aset kvs (inc (* 2 i)) nil))
         (PersistentHashSet. nil (PersistentArrayMap. nil n kvs nil) nil))
-      (do (when deep? (hash-inside! maps))
-          (.fromArray PersistentHashSet maps true)))))
+      deep?
+      (try (.fromArray PersistentHashSet maps true)
+           (catch :default _
+             (hash-inside! maps)
+             (.fromArray PersistentHashSet maps true)))
+      :else (.fromArray PersistentHashSet maps true))))
 
 (defn- follow!
   "Replace each reference in a link's column by the map it leads to, or

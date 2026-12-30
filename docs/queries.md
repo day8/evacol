@@ -467,13 +467,16 @@ stack: from about 1,500 levels in a development build and 3,000 in a
 release build on V8. The query then throws
 `A pulled map nests too deep for a row`, with the pattern in the
 message. A fresh query meets the limit in a result of more than eight
-rows, since a smaller set compares its rows and hashes none. A view
+rows, since a smaller set compares its rows and hashes none. It meets
+it in a single row too when the deep part of the map lies below a set
+of more than eight maps inside it: that set hashes its maps as the row
+is pulled. A view
 meets it whatever its size: it hashes each map as the map enters, so
 `d/materialise` throws for a map that deep, and the view rejects the
 transaction that would nest one that deep. A recursion with a depth,
 such as `{:manager 100}`, keeps the map shallow, and `d/pull` puts no
-map in a row: along a single-valued reference it returns a chain of
-20,000 entities whole, which is the longest that the tests follow.
+map in a row: it returns a chain of 20,000 entities whole, which is
+the longest that the tests follow.
 
 A fresh query in the
 [collection, the tuple or the scalar form](query-pull.md#pull-forms)

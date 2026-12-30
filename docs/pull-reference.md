@@ -125,11 +125,28 @@ pattern of its map.
   a tree. The path begins at the entity where the repeated pattern is
   first applied.
 * **A long chain is followed without the call stack.** The entities of
-  the path being followed are kept in a list. Along a single-valued
-  reference, the tests follow a chain of 20,000 entities with `d/pull`
-  and one of 3,000 with `d/pull-many`, and each comes back whole. A
-  query that puts such a map in a row has
+  the path being followed are kept in a list. A set of more than eight
+  maps hashes each of them, and the hash of a map is made of the
+  hashes of the maps inside it. When a map nests too deep for that,
+  `d/pull` and `d/pull-many` first give every map and set inside it
+  its hash, the deepest first, from a list as well, and then build
+  the set. The tests follow a
+  chain of 20,000 entities with both functions, along a single-valued
+  reference, a many-valued one and a reference read backwards, below
+  an entity with eight, nine and twelve targets, and each comes back
+  whole. A query that puts such a map in a row has
   [a limit on its depth](queries.md#pulled-map-depth).
+* **One comparison can still descend on the call stack.** A set of
+  more than eight maps compares two of them when their hashes fall
+  together in its tree. Two maps of eight keys or fewer are told apart
+  by `:db/id` at once. A map of nine keys or more is compared key by
+  key in the order of the hashes of its keys, so a reference can come
+  before `:db/id`. When two such maps of one set each stand above a
+  chain of their own along a single-valued reference, that reference
+  comes first, and the keys before it hold equal values, the
+  comparison follows both chains down, and for chains some thousands
+  long the pull throws the engine's `Maximum call stack size exceeded`.
+  A depth, as in `{:manager 100}`, keeps such maps shallow.
 
 The pull below is the pattern of the first rule, applied to Nora.
 
@@ -215,6 +232,7 @@ lookup ref of its collection.
 | `A lookup ref is a vector of an attribute and a value` | A vector stands for the entity and does not hold two items. | [Lookup refs](pull.md#lookup-refs) |
 | `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not declared with `:unique? true`. | [Lookup refs](pull.md#lookup-refs) |
 | `Value does not match the attribute type` | The value of a lookup ref is not of its attribute's type, such as a number for a string attribute. | [Lookup refs](pull.md#lookup-refs) |
+| `Maximum call stack size exceeded`, a `RangeError` of the JavaScript engine | A set of more than eight maps compared two maps of nine keys or more, each above a chain of its own some thousands of entities long. | [The rules of a recursive key](#recursion-rules) |
 
 The attribute options of DataScript's pull, `:limit`, `:default`,
 `:as` and `:xform`, are written as a vector or a list inside the
