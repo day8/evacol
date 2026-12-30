@@ -1272,17 +1272,19 @@
   [^Block b added]
   (let [e (.-base b)
         vs (.-vs b)
-        dict (.-dictionary b)
-        k (alength added)
-        m (+ k (length b))
-        values (.map added (fn [pair] (nth pair 1)))]
+        dict (.-dictionary b)]
+    ;; A block of several entities is turned away by its last row, before
+    ;; any added pair is read.
     (when (and (== e (entity-at b (dec (length b))))
-               (.every added (fn [pair] (== e (nth pair 0))))
                ;; Codes behind a dictionary are packed again.
-               (not (and vs dict)))
-      (numbered e (js/Uint8Array. m)
-                (when vs (doto (new (.-constructor vs) m) (.set values) (.set vs k)))
-                (when dict (.concat values dict))))))
+               (not (and vs dict))
+               (.every added (fn [pair] (== e (nth pair 0)))))
+      (let [k (alength added)
+            m (+ k (length b))
+            values (.map added (fn [pair] (nth pair 1)))]
+        (numbered e (js/Uint8Array. m)
+                  (when vs (doto (new (.-constructor vs) m) (.set values) (.set vs k)))
+                  (when dict (.concat values dict)))))))
 
 (defn- rewrite [t k bucket delta]
   (let [additions (aget bucket 0)
