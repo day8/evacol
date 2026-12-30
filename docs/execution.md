@@ -111,8 +111,10 @@ A call pays for a compile in these cases.
 
 A set of [rules](queries.md#rules) is part of the query, since each
 call to a rule was replaced by the clauses of that rule when the query
-was compiled. The steps are therefore reused only when the next call
-passes the same rules object, so a program keeps its rules in a `def`.
+was compiled. The steps are therefore reused when the next call passes
+the same rules: the same object, or rules that equal it in every item
+and type. Rules that are another object are compared on each call, so
+a program that keeps its rules in a `def` spares that walk.
 
 Compiling a query with rules costs what compiling the query written
 out costs and a little more for each call that is replaced, whatever

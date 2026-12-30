@@ -974,7 +974,9 @@ Rules are passed as any other [input](#arguments) is, so they are
 plain immutable data, and `%` can stand anywhere after `$`. `d/q`
 keeps the steps it compiled for a query and a set of rules, and
 [finds them again](execution.md#clause-order) when it is given the
-same query and the same rules object. A program therefore keeps its
+same query and the same rules. Rules that are the same object are
+found at once. Rules that are another object are compared with the
+ones kept, item by item, on each call. A program therefore keeps its
 rules in a `def`.
 
 These are the rules of Datalog, which name clauses for a query to

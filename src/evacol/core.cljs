@@ -148,7 +148,7 @@
         at (when hit (aget hit 2))]
     (or (when (and hit (identical? schema (aget hit 0))
                    ;; The calls to rules were replaced by the clauses of these rules.
-                   (or (nil? at) (identical? (aget hit 3) (nth inputs at nil))))
+                   (or (nil? at) (same-form? (aget hit 3) (nth inputs at nil))))
           (if (and (aget hit 5) (= (aget hit 4) inputs))
             (aget hit 5)
             (when-some [plan (query/rebind db (aget hit 1) inputs)]

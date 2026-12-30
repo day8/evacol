@@ -195,9 +195,9 @@
         (is (= 1 (compiles #(doseq [xs [[["T1" :dev]] [["T2" :ops] ["T3" :dev]]]] (d/q q db xs))))))
       (let [q '[:find ?unique-5 :in $ [?t ?r] :where [?unique-5 :team ?t] [?unique-5 :role ?r]]]
         (is (= 1 (compiles #(doseq [xs [["T1" :dev] ["T2" :ops]]] (d/q q db xs)))))))
-    (testing "the same rules, beside a scalar that changes"
+    (testing "rules that are equal and another object, beside a scalar that changes"
       (let [q '[:find ?unique-6 :in $ % ?t :where [?unique-6 :team ?t] (lead ?unique-6)]]
-        (is (= 1 (compiles #(doseq [t ["T1" "T2" "T3"]] (d/q q db rules t)))))))
+        (is (= 1 (compiles #(doseq [t ["T1" "T2" "T3"]] (d/q q db (copied rules) t)))))))
     (testing "a limit and an offset that are inputs"
       (let [q '[:find ?unique-7 :in $ ?k ?o :where [?unique-7 :role :dev] :order-by ?unique-7 :limit ?k :offset ?o]]
         (is (= 1 (compiles #(doseq [[k o] [[1 0] [3 2] [0 0] [100 1]]] (d/q q db k o)))))))
@@ -252,6 +252,19 @@
             (is (= expected (outcome #(d/q (copied bad) db))))))))
     (is (= "Expected [entity known-attribute value]"
            (second (outcome #(d/q '[:find ?e :where [?e :age ?a] [[> ?a 25]]] db)))))
+    (testing "rules find the plan that was compiled with them in the same way"
+      (let [q '[:find ?e ?n :in $ % :where (twin-named ?e ?n) [?e :role :ops]]
+            good '[[(twin-named ?e ?n) [?e :name ?n]]]
+            others ['[[[twin-named ?e ?n] [?e :name ?n]]]
+                    '[[(twin-named ?e ?n) (?e :name ?n)]]
+                    '[((twin-named ?e ?n) [?e :name ?n])]]]
+        (doseq [rules others]
+          (is (= good rules))
+          (dotimes [_ 2] (is (= :ok (first (outcome #(d/q q db (copied good)))))))
+          (is (= (compiled-for q db [rules]) (outcome #(d/q q db rules))) (pr-str rules))
+          (is (= (compiled-for q db [good]) (outcome #(d/q q db (copied good))))))
+        (is (= :refused (first (compiled-for q db [(first others)]))))
+        (is (= :refused (first (compiled-for q db [(second others)]))))))
     (testing "every type counts, all the way down"
       (let [base '[:find ?e :in $ ?x :where [?e :note [:n 6]] [?e :role :dev] [?e :name "N1"]]
             others ['[:find ?e :in $ ?x :where [?e :note (:n 6)] [?e :role :dev] [?e :name "N1"]]
