@@ -47,29 +47,80 @@ bound. The exception is a pattern that can find its value by entity ID
 without the input: the input step follows that pattern and tests the
 value it found.
 
-`d/q` remembers the steps of each query vector it has compiled, one
-set of steps for each vector. It reuses them when the next call passes
-the same vector object with inputs equal to the last ones, and a
-database whose schema has not changed since. A query held in a `def`
-and called without inputs is therefore compiled once. A query is
-compiled again when its vector is built anew for the call, when an
-input differs from the previous call's or is a collection, or when it
-reads a view made by `d/materialise`. A set of
-[rules](queries.md#rules) is the one collection that the steps are
-kept for: they are reused when the next call passes the same rules
-object, since the calls were replaced by the clauses of those rules
-when the query was compiled. The steps hold no facts, so reusing them
-never changes a result.
+`d/q` keeps the steps of a query it has compiled and gives them the
+inputs of each call, so a query is compiled once and not once for
+each call. This works because the steps do not depend on the value of
+an input. They depend on which variables the inputs bind, and `:in`
+says that. The values go in when the steps run, into the binding that
+every match starts from. Each call checks its inputs as the first
+call did, so an input that is refused is refused in the same words
+whichever call brings it. What is kept holds no facts and no result,
+so reusing it never changes a result.
 
-A query that is compiled again, because a scalar input beside the
-rules changed, replaces its calls again. That costs what compiling
-the query written out costs and a little more for each call that is
-replaced, whatever the size of the set: the checked definitions of a
-set of rules are kept with the
-rules object, so the set is read once and each later compile looks up
-only the rules it calls. Rules that had to be copied, because they
-were given as a lazy sequence or held something that can change, are
-read in full on every call.
+`d/q` finds the steps it kept in one of two ways. A query vector that
+the program holds, in a `def` for example, finds them by being the
+same object. A vector that is built anew for each call, as a quoted
+query inside a function is, finds them by its value. `d/q` hashes the
+vector and compares it with the one it kept, item by item and type by
+type, so that a list never passes for a vector. That is one walk of
+the query, a small part of what compiling it costs. `d/q` keeps the
+steps of such a query the second time it compiles it. A query that is
+built once and never seen again, as one with a changing value in its
+text is, therefore leaves no steps behind.
+
+For example, both expressions below ask about three employees. The
+first holds its vector and compiles the query once. The second builds
+an equal vector on each call and compiles the query twice, for the
+first call and for the second, whose steps the third call finds.
+
+```clojure
+(def name-of '[:find ?name . :in $ ?e :where [?e :name ?name]])
+
+(mapv #(d/q name-of staff %) [101 102 103])
+;; => ["Maya" "Bob" "Nora"]
+
+(mapv #(d/q '[:find ?name . :in $ ?e :where [?e :name ?name]] staff %) [101 102 103])
+;; => ["Maya" "Bob" "Nora"]
+```
+
+`d/q` remembers 256 queries for finding by value. When one more is
+compiled, the query that was remembered first makes room for it, and
+its steps go with it. A vector that the program holds keeps its steps
+for as long as the program holds the vector, whatever that count.
+
+A call pays for a compile in these cases.
+
+* **The schema is another one.** A step takes its access path from
+  the schema, so the steps are kept for one schema, and a database
+  with another attribute, or one made by another call of
+  `d/empty-db`, compiles the query again.
+* **A value in the text of the query changes.** A query built with
+  another constant for each call, such as
+  `[:find ?name :where [102 :name ?name]]` with the ID put in, is a
+  new query each time. It is compiled each time, and each one takes
+  one of the 256 places. Passing the value as an input avoids both.
+* **The query reads a view** made by `d/materialise`, which belongs
+  to one database and not to a schema.
+* **A pull pattern is an input.** A pattern is read into the steps,
+  which then serve that pattern alone.
+* **An input is a collection, a relation or a tuple.** The compiler
+  copies and checks such an input, and a query that is given one is
+  compiled on each call.
+
+A set of [rules](queries.md#rules) is part of the query, since each
+call to a rule was replaced by the clauses of that rule when the query
+was compiled. The steps are therefore reused only when the next call
+passes the same rules object, so a program keeps its rules in a `def`.
+
+Compiling a query with rules costs what compiling the query written
+out costs and a little more for each call that is replaced, whatever
+the size of the set. The checked definitions of a set of rules are
+kept with the rules object, so the set is read once, and each later
+compile, of this query or of another that is given the same object,
+looks up only the rules it calls. Rules that had to be copied, because
+they were given as a lazy sequence or held something that can change,
+are read in full on every call, and their query is compiled on every
+call.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
@@ -116,7 +167,10 @@ distinct IDs of the column are then sorted and pulled in
 entity that stands in a hundred rows is pulled once, and a pattern
 three levels deep costs three reads of the tables however many rows
 there are. The pattern is compiled with the query, so a query whose
-plan is reused does not read its pattern again.
+steps are reused does not read its pattern again. A pattern that is
+given as an input is the exception: it is read into the steps, which
+then serve that pattern alone, so such a query is compiled on each
+call.
 
 The order of the clauses matters in three ways. It fixes what is known
 when each step runs, which decides that step's access path. It fixes

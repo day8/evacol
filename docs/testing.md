@@ -350,6 +350,30 @@ ClojureScript build.
   and requires that only the last database is still reachable. Both
   tests take their collector from Node while they run and fail where
   there is none.
+* **A plan that is used again.** The
+  [plan reuse tests](https://github.com/day8/evacol/blob/main/test/evacol/plan_reuse_test.cljs)
+  call each of 47 queries 24 times, with inputs that change their
+  value and their kind between calls. A fixed seed draws them from
+  entity IDs, strings, keywords, numbers, booleans, `nil`,
+  collections, values that the data does not hold and values that are
+  refused, and three databases of two schemas take the calls in turn.
+  Each call is made through one query object and through a new equal
+  vector. Both must give what the same call gives when the query is
+  compiled for it: the same result of the same type, or the same
+  refusal in the same words. The queries cover every form of `:find`,
+  aggregates, `not`, `or`, `or-join`, `get-else`, `missing?`,
+  expressions, rules, pulls, an order with a limit and an offset, and
+  collection, relation and tuple inputs. Further tests count how often
+  a query is compiled when its inputs change, run six queries that
+  hold a list where a vector belongs after and before the query they
+  equal, compile more queries than are remembered by value and count
+  which are still found, and check that a query built once leaves no
+  plan and that a refused query takes the place of none. The retention
+  tests drop a literal query, a query found by its value, a query
+  called with a hundred arguments and queries given collections of
+  5,000 items. The database, the result and the
+  collections must all be gone, and the query of a kept plan must go
+  when more queries than are kept have followed it.
 
 These tests run in Node. Their generated histories come from fixed
 seeds, so every run repeats the same cases, and a pass says nothing

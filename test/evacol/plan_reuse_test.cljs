@@ -1,0 +1,329 @@
+(ns evacol.plan-reuse-test
+  "A fresh query keeps the plan it compiled to and gives it the inputs of
+   each call. The plan of a query object is found by the object, and the
+   plan of a query that is built anew for each call is found by its
+   value. Whichever way a plan is found, the call must give what the same
+   call gives when the query is compiled for it: the same result, or the
+   same refusal."
+  (:require [cljs.test :refer-macros [deftest is testing]]
+            [evacol.core :as d]
+            [evacol.query :as query]))
+
+(def ^:private schema
+  {:name {:type :string} :email {:type :string :unique? true} :team {:type :string :index? true}
+   :age {:type :int} :score {:type :double} :role {:type :keyword} :active {:type :boolean}
+   :boss {:type :ref} :tags {:type :keyword :many? true} :note {:type :any}})
+
+;; The same attributes with other types and other indexes, so that the
+;; same query compiles to other access paths.
+(def ^:private other-schema
+  (assoc schema :name {:type :string :index? true} :team {:type :string}
+         :age {:type :long} :role {:type :any}))
+
+(defn- staff [schema n]
+  (d/db-with (d/empty-db schema)
+             (mapv (fn [i]
+                     (cond-> {:db/id i :name (str "N" (mod i 7)) :email (str "p" i "@x.com")
+                              :team (str "T" (mod i 4)) :age (+ 20 (mod (* i 7) 30))
+                              :role (if (odd? i) :dev :ops) :active (zero? (mod i 3))
+                              :tags (filterv some? [(when (even? i) :a) (when (zero? (mod i 5)) :b)])
+                              :note (if (zero? (mod i 6)) [:n i] i)}
+                       (pos? (mod i 4)) (assoc :score (/ (mod (* i 37) 100) 4))
+                       (< 1 i) (assoc :boss (quot i 2))))
+                   (range 1 (inc n)))))
+
+;; Three databases used in turn. The second has an equal schema that is
+;; another object, and the third another schema.
+(def ^:private dbs [(staff schema 30) (staff schema 24) (staff other-schema 30)])
+
+(defn- copied
+  "The same form as a new object, all the way down."
+  [form]
+  (cond (vector? form) (mapv copied form)
+        (seq? form) (apply list (map copied form))
+        (map? form) (into {} (map (fn [[k v]] [(copied k) (copied v)])) form)
+        :else form))
+
+(defn- outcome
+  "What a call gives: its result with the type of the result, or its
+   refusal with what the refusal holds."
+  [f]
+  (try (let [r (f)] [:ok r (type r)])
+       (catch :default e [:refused (ex-message e) (ex-data e)])))
+
+(defn- compiled-for
+  "The call with the query compiled for it, as d/q runs a query that it
+   has no plan for."
+  [query db args]
+  (outcome #(query/batch db (query/compile-query db (copied query) (seq args)))))
+
+(def ^:private rules
+  '[[(named ?e ?n) [?e :name ?n]]
+    [(lead ?e) [?e :tags :b]]
+    [(lead ?e) [?e :role :ops] [?e :active true]]])
+
+(def ^:private pools
+  "Arguments by the kind of :in binding they are given to. Each pool
+   holds values that the binding takes, values of other kinds, values
+   that are absent from the data and values that are refused."
+  {:scalar [1 2 7 12 24 30 31 0 -1 1.5 25 40 4294967296 "N1" "N3" "T1" "T2" "p4@x.com" "" "zz" "N"
+            :dev :ops :a :b :nope true false nil [:email "p4@x.com"] [:n 6] [] #{1} {:a 1} 'sym
+            (uuid "0e3a4f5c-0000-4000-8000-000000000001") ##NaN ##Inf (js-obj) (to-array [1]) (map inc [0 1])]
+   :amount [0 1 2 3 5 100 -1 1.5 nil "2" :k [1] ##Inf]
+   :collection [[1 2 3] #{4 5} '(6 7) [] ["N1" "N2"] [:dev] ["T1" "T3"] [25 40] (map inc [0 1]) nil 5 "str"
+                [[1 2]] [1 nil] (to-array [1 2]) [1 (js-obj)] (range 1 20)]
+   :relation [[["T1" :dev]] [["T2" :ops] ["T0" :dev]] [] [[1]] [[1 2 3]] #{["T3" :dev]} nil 3 [5]
+              [["T1" nil]] (list ["T1" :ops] '("T2" :dev))]
+   :tuple [["T1" :dev] ["T2" :ops] [1 2] [1] nil '("T3" :ops) 5 [1 2 3] ["T1" (js-obj)]]
+   :pattern [[:name] [:name :age] [:db/id {:boss [:name]}] '[*] :name nil [:nope] "name"]
+   :rules [rules (copied rules) rules
+           '[[(named ?e ?n) [?e :email ?n]] [(lead ?e) [?e :tags :a]]]
+           nil 5 (map identity rules) '[[(named ?e) [?e :name _]]]]})
+
+(def ^:private cases
+  "A query, the kind of each of its inputs, and arguments that it takes."
+  [['[:find ?n ?a :in $ ?e :where [?e :name ?n] [?e :age ?a]] [:scalar] [7]]
+   ['[:find ?e :in $ ?n :where [?e :name ?n]] [:scalar] ["N1"]]
+   ['[:find ?e ?a :in $ ?t :where [?e :team ?t] [?e :age ?a]] [:scalar] ["T1"]]
+   ['[:find ?e :in $ ?m :where [?e :email ?m]] [:scalar] ["p4@x.com"]]
+   ['[:find ?e ?a :in $ ?min :where [?e :age ?a] [(> ?a ?min)]] [:scalar] [40]]
+   ['[:find ?e :in $ ?v :where [?e :age ?a] [(= ?a ?v)]] [:scalar] [27]]
+   ['[:find ?e :in $ ?v :where [?e :note ?x] [(not= ?x ?v)]] [:scalar] [[:n 6]]]
+   ['[:find ?e ?n :in $ ?p :where [?e :name ?n] [(starts-with? ?n ?p)]] [:scalar] ["N"]]
+   ['[:find ?e :in $ ?v :where [?e :role ?v] [?e :active true]] [:scalar] [:dev]]
+   ['[:find [?e ...] :in $ ?r :where [?e :role ?r]] [:scalar] [:ops]]
+   ['[:find [?n ?a] :in $ ?e :where [?e :name ?n] [?e :age ?a]] [:scalar] [2]]
+   ['[:find ?n . :in $ ?e :where [?e :name ?n]] [:scalar] [2]]
+   ['[:find ?e ?a :keys id age :in $ ?t :where [?e :team ?t] [?e :age ?a]] [:scalar] ["T2"]]
+   ['[:find (count ?e) :in $ ?t :where [?e :team ?t]] [:scalar] ["T2"]]
+   ['[:find ?t (count ?e) (sum ?a) :in $ ?r :where [?e :role ?r] [?e :team ?t] [?e :age ?a]] [:scalar] [:dev]]
+   ['[:find ?r (count ?e) :in $ ?r :where [?e :role ?r]] [:scalar] [:dev]]
+   ['[:find (sum ?a) :with ?e :in $ ?t :where [?e :team ?t] [?e :age ?a]] [:scalar] ["T1"]]
+   ['[:find ?e ?v :in $ ?v :where [?e :role :dev]] [:scalar] ["shown"]]
+   ['[:find ?e :in $ ?t ?r :where [?e :team ?t] (not [?e :role ?r])] [:scalar :scalar] ["T1" :ops]]
+   ['[:find ?e :in $ ?g :where [?e :role :dev] (not [?e :tags ?g])] [:scalar] [:b]]
+   ['[:find ?e :in $ ?t ?n :where (or [?e :team ?t] [?e :name ?n])] [:scalar :scalar] ["T1" "N3"]]
+   ['[:find ?e :in $ ?t :where [?e :team ?t] (or-join [?e] [?e :tags :a] (and [?e :boss ?b] [?b :role :ops]))]
+    [:scalar] ["T1"]]
+   ['[:find ?e ?s :in $ ?t ?d :where [?e :team ?t] [(get-else $ ?e :score ?d) ?s]] [:scalar :scalar] ["T0" -1]]
+   ['[:find ?e :in $ ?e :where [?e :name _] [(missing? $ ?e :score)]] [:scalar] [4]]
+   ['[:find ?e ?x :in $ ?k :where [?e :age ?a] [(+ ?a ?k) ?x]] [:scalar] [2]]
+   ['[:find ?e ?n :in $ % ?t :where [?e :team ?t] (named ?e ?n)] [:rules :scalar] [rules "T1"]]
+   ['[:find ?e :in $ ?t % :where [?e :team ?t] (lead ?e)] [:scalar :rules] ["T2" rules]]
+   ['[:find ?e :in $ % [?t ...] :where [?e :team ?t] (lead ?e)] [:rules :collection] [rules ["T1" "T2"]]]
+   ['[:find (pull ?e [:name :age {:boss [:name]}]) :in $ ?e :where [?e :name _]] [:scalar] [7]]
+   ['[:find (pull ?b [:name]) ?e :in $ ?t :where [?e :team ?t] [?e :boss ?b]] [:scalar] ["T1"]]
+   ['[:find (pull ?v [:name]) :in $ ?v :where [_ :role :dev]] [:scalar] [3]]
+   ['[:find (pull ?e ?p) :in $ ?e ?p :where [?e :name _]] [:scalar :pattern] [7 [:name]]]
+   ['[:find ?e ?a :in $ ?t :where [?e :team ?t] [?e :age ?a] :order-by [?a :desc] ?e :limit 3] [:scalar] ["T1"]]
+   ['[:find ?e ?a :in $ ?t ?k ?o :where [?e :team ?t] [?e :age ?a] :order-by ?a ?e :limit ?k :offset ?o]
+    [:scalar :amount :amount] ["T1" 3 1]]
+   ['[:find ?e . :in $ ?k :where [?e :age _] :order-by ?e :limit ?k] [:amount] [3]]
+   ['[:find [?e ...] :in $ ?o :where [?e :role :dev] :order-by [?e :desc] :offset ?o] [:amount] [2]]
+   ['[:find ?n ?a :in $ [?e ...] :where [?e :name ?n] [?e :age ?a]] [:collection] [[1 2 3]]]
+   ['[:find ?e :in $ [?t ...] ?r :where [?e :team ?t] [?e :role ?r]] [:collection :scalar] [["T1" "T3"] :dev]]
+   ['[:find ?t (count ?e) :in $ [?t ...] :where [?e :team ?t]] [:collection] [["T1" "T3"]]]
+   ['[:find ?e ?n :in $ [?n ...] :where [?e :boss ?b] [?b :name ?n]] [:collection] [["N1" "N2"]]]
+   ['[:find ?e ?x :in $ [?x ...] :where [?e :age ?a] [(< ?a ?x)]] [:collection] [[25 40]]]
+   ['[:find ?e :in $ [?x ...] :where [?e :role :ops] [?e :active true]] [:collection] [[1 2]]]
+   ['[:find ?e ?a :in $ [[?t ?r]] :where [?e :team ?t] [?e :role ?r] [?e :age ?a]] [:relation] [[["T1" :dev]]]]
+   ['[:find ?e :in $ [?t ?r] :where [?e :team ?t] [?e :role ?r]] [:tuple] [["T1" :dev]]]
+   ['[:find ?e ?a :in $ [?t ?k] :where [?e :team ?t] [?e :age ?a] :order-by ?e :limit ?k] [:tuple] [["T1" 2]]]
+   ['[:find ?e :where [?e :role :dev] [?e :active true]] [] []]
+   ;; Refused whatever it is given.
+   ['[:find ?e :in $ ?x :where [?e :nope ?x]] [:scalar] nil]])
+
+(defn- stream
+  "A function that gives the next number of a seeded sequence."
+  [seed]
+  (let [state (volatile! seed)]
+    (fn [n] (mod (vswap! state #(mod (* 16807 %) 2147483647)) n))))
+
+(deftest a-plan-that-is-used-again-gives-what-compiling-gives
+  (let [draw (stream 20261230)
+        found (volatile! 0)
+        refused (volatile! 0)]
+    (doseq [[query kinds good] cases]
+      (when good
+        (is (= :ok (first (compiled-for query (first dbs) good))) (str "The case runs: " (pr-str query))))
+      (let [inline (copied query)]
+        (dotimes [call 24]
+          (let [db (nth dbs (if (< call 6) 0 (draw 3)))
+                args (cond
+                       (and good (zero? (mod call 5))) good
+                       ;; One argument too many, or one too few.
+                       (= call 13) (conj (mapv #(first (pools %)) kinds) 1)
+                       (= call 17) (vec (rest (mapv #(first (pools %)) kinds)))
+                       :else (mapv #(let [pool (pools %)] (nth pool (draw (count pool)))) kinds))
+                expected (compiled-for query db args)
+                held (outcome #(apply d/q inline db args))
+                anew (outcome #(apply d/q (copied query) db args))
+                label (str (pr-str query) " given " (pr-str args) " at call " call)]
+            (if (= :ok (first expected))
+              (let [result (second expected)]
+                (when (if (coll? result) (seq result) (some? result)) (vswap! found inc)))
+              (vswap! refused inc))
+            (is (= expected held) (str "One query object: " label))
+            (is (= expected anew) (str "A new equal vector: " label))))))
+    ;; The calls are not all empty or all refused.
+    (is (< 200 @found))
+    (is (< 150 @refused))))
+
+(defn- compiles
+  "How many times the query compiler runs while f does."
+  [f]
+  (let [compile query/compile-query
+        calls (volatile! 0)]
+    (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
+      (f))
+    @calls))
+
+(deftest a-query-is-compiled-once-for-inputs-of-every-kind
+  (let [db (first dbs)]
+    (testing "a scalar input that changes its value and its kind"
+      (let [q '[:find ?e ?unique-1 :in $ ?unique-1 :where [?e :age ?a] [(= ?a ?unique-1)]]]
+        (is (= 1 (compiles #(doseq [x [27 "N1" :dev 27 [:n 6] 1.5 true]] (d/q q db x)))))))
+    (testing "a query vector that is built anew for each call is kept when it is compiled a second time"
+      (is (= 2 (compiles #(dotimes [i 6]
+                            (d/q [:find '?e '?unique-2 :in '$ '?unique-2 :where ['?e :age '?unique-2]] db (+ 20 i)))))))
+    (testing "the same rules, beside a scalar that changes"
+      (let [q '[:find ?unique-6 :in $ % ?t :where [?unique-6 :team ?t] (lead ?unique-6)]]
+        (is (= 1 (compiles #(doseq [t ["T1" "T2" "T3"]] (d/q q db rules t)))))))
+    (testing "a limit and an offset that are inputs"
+      (let [q '[:find ?unique-7 :in $ ?k ?o :where [?unique-7 :role :dev] :order-by ?unique-7 :limit ?k :offset ?o]]
+        (is (= 1 (compiles #(doseq [[k o] [[1 0] [3 2] [0 0] [100 1]]] (d/q q db k o)))))))
+    (testing "what is compiled for each call, as it was"
+      ;; A pull pattern that is an input is read into the plan.
+      (is (= 3 (compiles #(dotimes [_ 3]
+                            (d/q '[:find (pull ?unique-8 ?p) :in $ ?unique-8 ?p :where [?unique-8 :name _]] db 7 [:name])))))
+      ;; A collection with no element makes a plan with nothing to run.
+      (is (= 3 (compiles #(dotimes [_ 3]
+                            (d/q '[:find ?unique-9 :in $ [?unique-9 ...] :where [?unique-9 :name _]] db [])))))
+      (let [q '[:find ?unique-11 :in $ [?unique-11 ...] :where [?unique-11 :name _]]]
+        (is (= 3 (compiles #(doseq [xs [[1] [] []]]
+                              (is (= (if (seq xs) #{[1]} #{}) (d/q q db xs))))))))
+      ;; Another schema is another plan.
+      (is (= 3 (compiles #(doseq [db dbs] (d/q '[:find ?unique-10 :where [?unique-10 :role :dev]] db))))))))
+
+(def ^:private twins
+  "A query, and the same query with a vector where a list belongs or a
+   list where a vector belongs. In ClojureScript the two are equal and
+   hash alike. The second of each pair is refused."
+  [['[:find ?e :where [?e :age ?a] [(> ?a 25)]] '[:find ?e :where [?e :age ?a] [[> ?a 25]]]]
+   ['[:find ?e :where [?e :role :dev] (not [?e :tags :a])] '[:find ?e :where [?e :role :dev] [not [?e :tags :a]]]]
+   ['[:find ?e :where (or [?e :role :dev] [?e :tags :a])] '[:find ?e :where [or [?e :role :dev] [?e :tags :a]]]]
+   ['[:find (count ?e) :where [?e :role :dev]] '[:find [count ?e] :where [?e :role :dev]]]
+   ['[:find [?e ...] :where [?e :role :dev]] '[:find (?e ...) :where [?e :role :dev]]]
+   ['[:find ?e :where [?e :role :dev] [?e :active true]] '[:find ?e :where (?e :role :dev) [?e :active true]]]])
+
+(deftest a-list-does-not-find-the-plan-of-a-vector
+  (let [db (first dbs)]
+    (is (= '(1 2) [1 2]))
+    (is (= (hash '(1 2)) (hash [1 2])))
+    (doseq [[good bad] twins]
+      (let [expected (compiled-for bad db nil)]
+        (is (= good bad))
+        (is (= :refused (first expected)) (pr-str bad))
+        ;; The plan of the twin is kept once the twin has been compiled twice.
+        (testing "after its twin"
+          (dotimes [_ 3] (is (= :ok (first (outcome #(d/q (copied good) db))))))
+          (is (= 0 (compiles #(d/q (copied good) db))))
+          (dotimes [_ 2]
+            (is (= expected (outcome #(d/q (copied bad) db))) (pr-str bad)))
+          (is (= 0 (compiles #(d/q (copied good) db)))))
+        (testing "before its twin"
+          (let [good (conj good '[?e :name _])
+                bad (conj bad '[?e :name _])
+                expected (compiled-for bad db nil)]
+            (is (= :refused (first expected)))
+            (dotimes [_ 2]
+              (is (= expected (outcome #(d/q (copied bad) db)))))
+            (dotimes [_ 3]
+              (is (= (compiled-for good db nil) (outcome #(d/q (copied good) db)))))
+            (is (= expected (outcome #(d/q (copied bad) db))))))))
+    (is (= "Expected [entity known-attribute value]"
+           (second (outcome #(d/q '[:find ?e :where [?e :age ?a] [[> ?a 25]]] db)))))
+    (testing "every type counts, all the way down"
+      (let [base '[:find ?e :in $ ?x :where [?e :note [:n 6]] [?e :role :dev] [?e :name "N1"]]
+            others ['[:find ?e :in $ ?x :where [?e :note (:n 6)] [?e :role :dev] [?e :name "N1"]]
+                    '[:find ?e :in $ ?x :where [?e :note [:n 6]] [?e :role "dev"] [?e :name "N1"]]
+                    '[:find ?e :in $ ?x :where [?e :note [:n 6]] [?e :role dev] [?e :name "N1"]]
+                    '[:find ?e :in $ ?x :where [?e :note [:n 6]] [?e :role :dev] [?e :name N1]]
+                    '[:find ?e :in $ ?x :where [?e :note [:n "6"]] [?e :role :dev] [?e :name "N1"]]
+                    '[:find ?e :in $ ?x :where [?e :note #{:n 6}] [?e :role :dev] [?e :name "N1"]]
+                    '[:find ?e :in $ ?x :where [?e :note {:n 6}] [?e :role :dev] [?e :name "N1"]]
+                    '[:find (pull ?e [{:boss [:name]}]) :in $ ?x :where [?e :role :dev]]
+                    '[:find (pull ?e [{:boss (:name)}]) :in $ ?x :where [?e :role :dev]]
+                    '[:find (pull ?e [{(:boss) [:name]}]) :in $ ?x :where [?e :role :dev]]
+                    '[:find ?e :in $ ?x :where [?e :note #{[:n 6]}] [?e :role :dev]]
+                    '[:find ?e :in $ ?x :where [?e :note #{(:n 6)}] [?e :role :dev]]
+                    '[:find ?e :in $ ?x :where [?e :note {[:n 6] [1]}] [?e :role :dev]]
+                    '[:find ?e :in $ ?x :where [?e :note {(:n 6) [1]}] [?e :role :dev]]
+                    '[:find ?e :in $ ?x :where [?e :note {[:n 6] (1)}] [?e :role :dev]]]]
+        (dotimes [_ 3] (d/q (copied base) db 1))
+        (dotimes [_ 3]
+          (doseq [q others]
+            (is (= (compiled-for q db [1]) (outcome #(d/q (copied q) db 1))) (pr-str q))))))))
+
+(deftest the-plans-found-by-value-have-a-bound
+  (let [db (first dbs)
+        recent @#'d/recent
+        most @#'d/most
+        ;; A constant in the text of the query, another for each call.
+        make (fn [i] [:find '?e :where ['?e :age (+ 1000 i)]])
+        beyond 40]
+    ;; A query takes its place when it is compiled, and its plan is kept
+    ;; there when it is compiled again.
+    (is (= (* 2 (+ most beyond))
+           (compiles #(dotimes [i (+ most beyond)] (dotimes [_ 3] (d/q (make i) db))))))
+    (is (= most (.-size recent)))
+    (testing "a plan that was added lately is still found"
+      (is (= 0 (compiles #(d/q (make (+ most beyond -1)) db))))
+      (is (= 0 (compiles #(d/q (make beyond) db)))))
+    (testing "the plans that were added first are gone, and a query that is compiled again is kept again"
+      (is (= 2 (compiles #(dotimes [_ 4] (d/q (make 0) db)))))
+      (is (= 2 (compiles #(dotimes [_ 4] (d/q (make (dec beyond)) db)))))
+      (is (= 0 (compiles #(d/q (make 0) db))))
+      (is (= most (.-size recent))))
+    (testing "a query that is built once takes a place and leaves no plan"
+      (dotimes [i 8] (d/q (make (+ 9000 i)) db))
+      (is (= most (.-size recent)))
+      (is (= 8 (count (filter true? (es6-iterator-seq (.values recent)))))))
+    (testing "a query that is refused takes the place of no plan"
+      (let [lately (fn [] (compiles #(dotimes [i 8] (d/q (make (+ most beyond -1 (- i))) db))))]
+        (is (= 0 (lately)))
+        (dotimes [i (* 2 most)]
+          (is (= :refused (first (outcome #(d/q [:find '?e :where ['?e :no-such-attribute i]] db))))))
+        (is (= most (.-size recent)))
+        (is (= 0 (lately)))))
+    (testing "a query object keeps its plan when the bound has pushed it out"
+      (let [q (make -1)]
+        (d/q q db)
+        (dotimes [i (+ most 1)] (d/q (make (+ 5000 i)) db))
+        (is (= 0 (compiles #(d/q q db))))
+        (is (= 1 (compiles #(d/q (make -1) db))))))))
+
+(deftest a-refused-query-is-refused-again-in-the-same-words
+  (let [db (first dbs)
+        recent @#'d/recent
+        bad (fn [] [:find '?e :where ['?e :no-such-attribute 1]])
+        windowed (fn [] [:find '?e :in '$ '?refused-k :where ['?e :role :dev] :order-by '?e :limit '?refused-k])]
+    (testing "a query that no input can save"
+      (let [size (.-size recent)]
+        (dotimes [_ 3]
+          (is (= [:refused "Expected [entity known-attribute value]"]
+                 (pop (outcome #(d/q (bad) db))))))
+        (is (= size (.-size recent)))))
+    (testing "a query that is refused for its input, and runs with another"
+      (let [size (.-size recent)]
+        (dotimes [_ 2]
+          (is (= (compiled-for (windowed) db [-1]) (outcome #(d/q (windowed) db -1))))
+          (is (= ":limit takes a whole number, zero or more, or an :in variable that is given one"
+                 (second (outcome #(d/q (windowed) db -1))))))
+        (is (= size (.-size recent))))
+      (is (= 2 (compiles #(dotimes [_ 3] (is (= [[1] [3]] (d/q (windowed) db 2)))))))
+      ;; Refused again with the plan kept, and the plan is still good.
+      (dotimes [_ 2]
+        (is (= (compiled-for (windowed) db [1.5]) (outcome #(d/q (windowed) db 1.5))))
+        (is (= (compiled-for (windowed) db [nil]) (outcome #(d/q (windowed) db nil)))))
+      (is (= 0 (compiles #(is (= [[1] [3] [5]] (d/q (windowed) db 3)))))))))

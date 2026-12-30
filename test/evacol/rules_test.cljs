@@ -457,9 +457,11 @@
         (is (= #{[1] [2]} (d/q q db :a rules)))
         (is (= #{[1] [5]} (d/q q db :a '[[(has ?p ?tag) [?p :tags :lead] [(= ?tag ?tag)]]])))))
     (testing "the rules are read once for the same query and the same rules"
+      ;; The query is written as no other in this suite, so that no plan
+      ;; is found for it by its value.
       (let [compile query/compile-query
             calls (volatile! 0)
-            q '[:find ?p :in $ % :where (chosen ?p)]]
+            q '[:find ?who :in $ % :where (chosen ?who)]]
         (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
           (dotimes [_ 3] (is (= #{[1] [5]} (d/q q db leads))))
           (is (= 1 @calls))
