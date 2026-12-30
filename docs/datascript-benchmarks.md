@@ -216,9 +216,9 @@ each direction of a join takes and what it costs.
 
 ### Choosing among values, and between clauses { #inputs-and-disjunction }
 
-A [collection input](queries.md#collection-inputs) asks one question
+A [collection input](query-inputs.md#collection-inputs) asks one question
 of several values: the people with any of these names, or the names
-of these 40 people. An [`or`](queries.md#or) accepts a person on
+of these 40 people. An [`or`](query-or.md#or) accepts a person on
 either of two tests. Both run here on the 20,000 people of the
 queries above, and neither schema declares an index except in the row
 that says so.
@@ -245,7 +245,7 @@ pattern, where no index exists. EvaCol answers a short collection
 that a constant would get, and adds the rows to one result. A count
 for each name comes from the number of matches and builds no rows.
 The row with eight pairs is a
-[relation input](queries.md#tuple-and-relation-inputs), which binds a
+[relation input](query-inputs.md#tuple-and-relation-inputs), which binds a
 name and an age together.
 
 The two libraries were closest on the largest answers: 5,000 people
@@ -303,7 +303,7 @@ behind the last row of each group.
 
 ### Clauses named by a rule { #rules }
 
-A [rule](queries.md#rules) names a group of clauses, and a query
+A [rule](query-rules.md#rules) names a group of clauses, and a query
 calls it where it would have written them. Both libraries take the
 same rules as the `%` input. Each query below runs on the 20,000
 people of the queries above, and the row beneath it is the same query
@@ -324,7 +324,7 @@ with its clauses written out.
 
 <!-- /results:rules -->
 
-EvaCol [replaces each call by the clauses of its rule](queries.md#rules)
+EvaCol [replaces each call by the clauses of its rule](query-rules.md#rules)
 when it compiles the query, and keeps the compiled steps for the
 query and its rules. A query with rules then runs the steps of the
 query written out, so nothing in the query separates the two rows of
@@ -334,7 +334,7 @@ pages. On the other two the query with the rule was the slower, by
 17% and by 24%, which the steps do not account for, since they are
 the same. A rule
 of two definitions becomes an
-[`or-join`](queries.md#or-join) with a branch for each, so the last
+[`or-join`](query-or.md#or-join) with a branch for each, so the last
 two pairs are the [disjunctions above](#inputs-and-disjunction) under
 another name.
 
@@ -368,9 +368,9 @@ the same edit is the row to set them against.
 
 ### A value that may be absent, and maps in the rows { #optional-values }
 
-[`get-else`](queries.md#get-else) binds the value of an attribute or
-a default, and [`missing?`](queries.md#missing) finds the entities
-with no value. A [pull expression](queries.md#pull-in-find) puts an
+[`get-else`](query-absence.md#get-else) binds the value of an attribute or
+a default, and [`missing?`](query-absence.md#missing) finds the entities
+with no value. A [pull expression](query-pull.md#pull-in-find) puts an
 entity's map in each row. All three run here on the 20,000 people of
 the [nested pulls](#nested-pulls), with the salary of every fourth
 person left out.
@@ -409,7 +409,7 @@ pattern and is timed as one.
 <!-- /results:pulledRows -->
 
 In the first four rows the people are a
-[collection of IDs](queries.md#collection-inputs), 40 in order or
+[collection of IDs](query-inputs.md#collection-inputs), 40 in order or
 1,024 scattered, and the pattern is flat or follows the reference to
 the leader. In the next two the query finds the 2,500 people named
 Ivan by scanning the names. When these figures were recorded, a query
@@ -468,7 +468,7 @@ describes the work behind them.
 ### A vector of values, one row or one value { #forms }
 
 `:find` can ask for its rows in
-[another form](queries.md#find-forms). The collection form returns a
+[another form](query-forms.md#find-forms). The collection form returns a
 vector of single values, the tuple form one row and the scalar form
 one value, and `:keys` turns each row into a map. DataScript has
 every one of these, so each row below runs the same query in both
@@ -530,7 +530,7 @@ entity that changed and is built again in the same way.
 ### Rows in order, and a window of them { #order-and-limit }
 
 A query can [put its rows in an order and return a window of
-them](queries.md#order-and-limit). DataScript has no order, so its
+them](query-order.md#order-and-limit). DataScript has no order, so its
 column times what a DataScript program does instead: it runs the query
 without the three sections, sorts the rows in the caller with a
 comparator written for those rows, and takes the window. Both sides
@@ -556,7 +556,7 @@ rows](execution.md#windows), and sorts all of them when the window is
 the whole result. It finds the rows first, as any query does, and for
 a short window that is most of the time: the 20 highest salaries took
 8.825 ms and every salary in order 14.3 ms. The last three rows are the window of 20 in
-[other forms](queries.md#ordered-forms). For the pulled maps, EvaCol
+[other forms](query-order.md#ordered-forms). For the pulled maps, EvaCol
 pulls the 20 people of the window, and the DataScript side does the
 same with one `pull-many` after its sort. For rows as maps, the
 DataScript side makes maps of the 20 rows it kept. For the first row,
@@ -642,7 +642,7 @@ costs nothing and the edit costs microseconds, so the third row's
 
 The last three rows end with the maps of the 20 people. The fourth
 row takes the 20 IDs from the sorted rows and gives them to a query
-with a [collection input](queries.md#collection-inputs) that pulls
+with a [collection input](query-inputs.md#collection-inputs) that pulls
 their maps, so 20 maps are pulled however long the list is, and the
 row's time is the third's to within the noise of the run. The last
 two rows keep a view with every person's map beside the age and sort

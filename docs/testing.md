@@ -156,7 +156,7 @@ ClojureScript build.
 * **Rules.** The
   [rule tests](https://github.com/day8/evacol/blob/main/test/evacol/rules_test.cljs)
   write 58 queries twice, once with calls to
-  [rules](queries.md#rules) and once with the clauses written out,
+  [rules](query-rules.md#rules) and once with the clauses written out,
   and the two must return the same rows. Each pair is registered as
   two views and followed through 150 transactions. After every one
   the view with rules must equal its query run fresh and the view
@@ -177,14 +177,14 @@ ClojureScript build.
   array are read on every call.
 * **Optional values and pulled columns.** The
   [optional-value tests](https://github.com/day8/evacol/blob/main/test/evacol/optional_test.cljs)
-  run [`get-else`](queries.md#get-else) and
-  [`missing?`](queries.md#missing) with every kind of default, entity
+  run [`get-else`](query-absence.md#get-else) and
+  [`missing?`](query-absence.md#missing) with every kind of default, entity
   and output, inside the branches of an `or`, under collection inputs
   and through a derived attribute, and pin the message of each form
   that is refused. The
   [pulled-column tests](https://github.com/day8/evacol/blob/main/test/evacol/pulled_test.cljs)
   compare each row of a query that holds a
-  [pull expression](queries.md#pull-in-find) with `d/pull` of the same
+  [pull expression](query-pull.md#pull-in-find) with `d/pull` of the same
   entity, for flat, nested, reverse and recursive patterns. In both
   files each view is followed through a list of transactions, as the
   views of inputs and disjunction are. Generated histories of 30
@@ -208,7 +208,7 @@ ClojureScript build.
 * **The forms of a result.** The
   [form tests](https://github.com/day8/evacol/blob/main/test/evacol/shape_test.cljs)
   register 21 queries in the
-  [collection, tuple and scalar forms](queries.md#find-forms) and as
+  [collection, tuple and scalar forms](query-forms.md#find-forms) and as
   maps, each beside the same query in plain rows. Through 40 random
   transactions from each of 24 seeds, the value a view shows must be
   made of that view's rows, and so must a fresh query. A view whose
@@ -240,7 +240,7 @@ ClojureScript build.
   was. The
   [view tests](https://github.com/day8/evacol/blob/main/test/evacol/ordered_views_test.cljs)
   run fifteen queries with [`:order-by`, `:limit` or
-  `:offset`](queries.md#order-and-limit) as views, registered before
+  `:offset`](query-order.md#order-and-limit) as views, registered before
   the data, after it and midway, through 600 generated transactions.
   The queries order by variables and by aggregates, and include pulled
   columns, an `or`, a collection input, a `get-else`, and a limit and
@@ -253,7 +253,7 @@ ClojureScript build.
   the same vector. The
   [form tests](https://github.com/day8/evacol/blob/main/test/evacol/ordered_forms_test.cljs)
   run seventeen queries that join an order to a
-  [form of `:find`](queries.md#ordered-forms): maps under `:keys`,
+  [form of `:find`](query-order.md#ordered-forms): maps under `:keys`,
   `:strs` and `:syms`, collections, tuples and scalars, with pulled
   maps, an offset, a rule and a limit given as an input. As views,
   through 400 generated transactions, each must equal its query run
@@ -431,8 +431,8 @@ numeric predicate, reference traversal, a self-join, negation and
 `:with`. That is 390 comparisons across six query shapes. A second
 history of 97 database states compares 24 more queries in the same
 three ways. They take collection, tuple and relation
-[inputs](queries.md#inputs) or use [`or`](queries.md#or) and
-[`or-join`](queries.md#or-join), several with aggregates, and a
+[inputs](query-inputs.md#inputs) or use [`or`](query-or.md#or) and
+[`or-join`](query-or.md#or-join), several with aggregates, and a
 further check pins the
 [forms that only one library accepts](datascript.md#inputs-and-or).
 A third history of 97 database states compares 20 queries that use
@@ -442,7 +442,7 @@ pattern names `:db/id` at every level and its vectors are read as
 sets. A further check pins the
 [cases where the two part](datascript.md#optional-values).
 A fourth history of 98 database states compares 17 queries in the
-[collection, tuple and scalar forms](queries.md#find-forms) and with
+[collection, tuple and scalar forms](query-forms.md#find-forms) and with
 `:keys`, `:strs` and `:syms`, over aggregates, pull expressions,
 `or`, collection inputs and `get-else`. A collection is compared as
 a count of each value, and each tuple and scalar query matches one
@@ -450,7 +450,7 @@ row at most, so both libraries have one answer to give. A further
 check pins the
 [cases where the two part](datascript.md#find-forms).
 A fifth history of 97 database states compares 25 queries that call
-[rules](queries.md#rules), with the same rules given to DataScript:
+[rules](query-rules.md#rules), with the same rules given to DataScript:
 rules of one definition and of several, rules that call rules,
 constants and `_` as arguments, and calls inside `or`, `or-join`
 and `not`, beside aggregates and inputs. A further check pins the

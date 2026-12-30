@@ -1,4 +1,4 @@
-# Datalog queries: the clauses, inputs and limits EvaCol supports
+# Query reference: sections, kinds of clause, binding rules, refusals and limits
 
 An EvaCol **query** is a vector of plain data with up to eight
 sections. `:find` names what to return, `:where` lists the clauses
@@ -22,9 +22,10 @@ rows in an order and return a window of them. It has no attribute
 variables and no recursive rules.
 [What the language omits](#limits) gives the full list.
 
-[EAV and Datalog](eav.md) explains the ideas these forms rest on:
-what a pattern matches, how a shared variable joins two patterns and
-what a predicate tests.
+Each section and each kind of clause is taught on the page that its
+row in the two tables below links to. The exact rules,
+[every message that refuses a query](#messages) and the limits are
+here.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
@@ -50,514 +51,147 @@ to the end of the vector.
 
 | Section | Holds | Required |
 | --- | --- | --- |
-| `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](#pull-in-find) such as `(pull ?e [:name])`. The terms can be written in a [form](#find-forms) that returns a vector of values, one row or one value. | Yes |
-| `:keys`, `:strs` or `:syms` | One name for each `:find` term. Each row is then [returned as a map](#return-maps). | No |
+| `:find` | One **term** for each column of the result. A term is a variable, an [aggregate](aggregates.md) such as `(sum ?pay)` or a [pull expression](query-pull.md#pull-in-find) such as `(pull ?e [:name])`. The terms can be written in a [form](query-forms.md#find-forms) that returns a vector of values, one row or one value. | Yes |
+| `:keys`, `:strs` or `:syms` | One name for each `:find` term. Each row is then [returned as a map](query-forms.md#return-maps). | No |
 | `:with` | Variables that keep rows apart for the aggregates and are not returned. See [`:with`](aggregates.md#with). | No |
-| `:in` | `$` for the database, then one binding for each [input](#inputs), and `%` for a set of [rules](#rules). | No |
+| `:in` | `$` for the database, then one binding for each [input](query-inputs.md#inputs), and `%` for a set of [rules](query-rules.md#rules). | No |
 | `:where` | One or more clauses. | Yes |
-| `:order-by` | One or more [order terms](#order-terms), which put the rows in an order. | No |
-| `:limit` | The largest number of rows to return. See [`:limit` and `:offset`](#limit-and-offset). | No |
+| `:order-by` | One or more [order terms](query-order.md#order-terms), which put the rows in an order. | No |
+| `:limit` | The largest number of rows to return. See [`:limit` and `:offset`](query-order.md#limit-and-offset). | No |
 | `:offset` | The number of rows to skip first. | No |
 
 The sections are conventionally written in the order shown. Each may
 appear once. A second `:find`, a keyword that is not in the table, or
 a query written as a list in place of a vector is rejected.
 
-`(d/q query db & inputs)` runs a query. It takes the query, a
-[database](values.md#database-values) and one further argument for
-each input that `:in` names. It returns a set of rows, or the
-[form that `:find` asks for](#find-forms), and a vector in place of
-the set when the query [asks for an order](#order-and-limit). The quote
-in front of the vector
-[passes it to `d/q` as data](eav.md#in-clojurescript).
-
-For example, the query below has the two required sections and a
-single clause.
-
-```clojure
-(d/q '[:find ?name :where [?e :name ?name]] db)
-;; => #{["Maya"] ["Bob"] ["Nora"]}
-```
-
-`d/q` computes its answer from the database it is given and keeps
-nothing afterwards. `d/materialise` and a live query accept the same
-query vector and keep its result current. The three are compared under
-[choosing between `d/q`, a view and a live query](views.md#choosing).
-
-A query contains no code. Its operators are symbols that the engine
-looks up in a fixed table, and the table holds only the operators on
-this page, the six aggregate functions and `pull`. Nothing in a query is
-evaluated as a function.
+`(d/q query db & inputs)` [runs a query](query-patterns.md#running-a-query).
+It takes the query, a [database](values.md#database-values) and one
+further argument for each input that `:in` names. It returns a
+[set of rows](query-patterns.md#results), or the
+[form that `:find` asks for](query-forms.md#find-forms), and a vector
+in place of the set when the query
+[asks for an order](query-order.md#order-and-limit).
 
 `:where` holds clauses of these kinds.
 
 | Clause | Example | What it does |
 | --- | --- | --- |
-| [Pattern](#patterns) | `[?e :salary ?pay]` | Matches the facts of one attribute and binds variables. |
-| [Predicate](#predicates) | `[(>= ?pay 100000)]` | Keeps a match when a test of two bound values holds. |
-| [Arithmetic expression](#arithmetic) | `[(/ ?pay 12) ?monthly]` | Computes a number and binds it to a new variable. |
-| [Optional value](#get-else) | `[(get-else $ ?e :manager 0) ?boss]` | Binds the value of an attribute, or a default where the entity has none. |
-| [Test for absence](#missing) | `[(missing? $ ?e :manager)]` | Keeps a match when the entity has no value for the attribute. |
-| [Negation](#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
-| [Disjunction](#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. |
-| [View clause](#view-clauses) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. |
+| [Pattern](query-patterns.md#patterns) | `[?e :salary ?pay]` | Matches the facts of one attribute and binds variables. |
+| [Predicate](query-predicates.md#predicates) | `[(>= ?pay 100000)]` | Keeps a match when a test of two bound values holds. The operators are `=`, `not=`, `<`, `<=`, `>` and `>=`, and for [strings](query-predicates.md#text-predicates) `starts-with?`, `ends-with?` and `includes?`. |
+| [Arithmetic expression](query-predicates.md#arithmetic) | `[(/ ?pay 12) ?monthly]` | Computes a number with `+`, `-`, `*` or `/` and binds it to a new variable. |
+| [Optional value](query-absence.md#get-else) | `[(get-else $ ?e :manager 0) ?boss]` | Binds the value of an attribute, or a default where the entity has none. |
+| [Test for absence](query-absence.md#missing) | `[(missing? $ ?e :manager)]` | Keeps a match when the entity has no value for the attribute. |
+| [Negation](query-absence.md#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
+| [Disjunction](query-or.md#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. [`or-join`](query-or.md#or-join) gives each branch variables of its own. |
+| [Call to a rule](query-rules.md#rules) | `(well-paid ?e)` | Stands for the clauses of the rule it names. |
+| [View clause](views.md#composing-views) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. [Its rules](#view-clauses) are below. |
 
-## A pattern has three positions and a declared attribute { #patterns }
+A query contains no code. Its operators are symbols that the engine
+looks up in a fixed table, and the table holds only the operators of
+the clauses above, the six
+[aggregate functions](aggregates.md#aggregate-functions) and `pull`.
+Nothing in a query is evaluated as a function.
 
-A [pattern](eav.md#patterns) is a vector with exactly three positions:
-entity, attribute and value. The attribute must be a keyword that the
-[schema](values.md#schema) declares. The entity and the value can each
-be a constant, a variable or the wildcard `_`.
+The attribute of a pattern is one that the
+[schema](values.md#schema) declares. A
+[derived attribute](derive.md#derive) is declared by the call that
+creates it, and a pattern can match it like any other attribute.
 
-| In the entity or value position | A fact matches when | Binds |
-| --- | --- | --- |
-| A constant, such as `102`, `"Bob"` or `:sales` | It has exactly that entity or value. | Nothing |
-| A variable that is already bound | It agrees with the variable's value. This is a [join](eav.md#joins). | Nothing |
-| A variable that is not yet bound | Always. | The variable, to that part of the fact |
-| The wildcard `_` | Always. | Nothing |
+## A binding has one of four shapes { #bindings }
 
-A variable is already bound when `:in` names it or an earlier clause
-has bound it.
-
-The first query below has a constant entity and the second a constant
-value. In the third, `?e` is unbound in the first pattern and bound in
-the second, so the second pattern reads the name of each engineer the
-first one found.
-
-```clojure
-(d/q '[:find ?pay :where [102 :salary ?pay]] db) ;; => #{[95000]}
-(d/q '[:find ?e :where [?e :dept :sales]] db)    ;; => #{[103]}
-
-(d/q '[:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] db)
-;; => #{[101 "Maya"] [102 "Bob"]}
-```
-
-The wildcard asks only that a fact exists. The query below returns
-every employee who has a manager, whoever the manager is. Maya has no
-`:manager` fact and is absent. Each `_` stands alone, so two wildcards
-in one query are unrelated.
-
-```clojure
-(d/q '[:find ?e :where [?e :manager _]] db) ;; => #{[102] [103]}
-```
-
-An attribute that the schema does not declare is an error. It is not
-treated as an attribute with no facts.
-
-```clojure
-(try
-  (d/q '[:find ?e :where [?e :age ?years]] db)
-  (catch :default error (ex-message error)))
-;; => "Expected [entity known-attribute value]"
-```
-
-The same error rejects an **attribute variable**, a variable in the
-attribute position such as `[?e ?a "Bob"]`. It also rejects a pattern
-with two positions or four. The short form `[?e :name]` is written
-`[?e :name _]`.
-
-A [derived attribute](derive.md#derive) is declared by the call
-that creates it, and a pattern can match it like any other attribute.
-
-`nil` cannot appear in a pattern. An entity without a value for an
-attribute [has no fact for it](values.md#missing-values), and
-[negation](#negation) is the way to ask for such entities.
-
-## `:in` names the database and the inputs { #inputs }
-
-`:in` declares the query's parameters. Its first entry is `$`, which
-stands for the database. Every further entry is a **binding**, and
-`d/q` takes one extra argument for each, in the same order. An input
-variable is bound before the clauses that use it, so any clause can
-use it. The entry `%` is no binding: its argument is a set of
-[rules](#rules).
-
-A binding has one of four shapes. The shape says how the argument
-supplies values to the variables.
+`:in` holds `$`, which stands for the database, and one **binding**
+for each [input](query-inputs.md#inputs). The shape of a binding says
+how its argument supplies values to the variables.
 
 | Binding | Its argument | What it binds |
 | --- | --- | --- |
 | `?x` | One value | `?x` to the value. This is a **scalar** input. |
-| `[?x ...]` | A collection of values | `?x` to each element in turn |
-| `[?x ?y]` | One tuple | `?x` to its first item and `?y` to its second |
-| `[[?x ?y]]` | A collection of tuples | `?x` and `?y` together, to each tuple in turn |
+| `[?x ...]` | A [collection](query-inputs.md#collection-inputs) of values | `?x` to each element in turn |
+| `[?x ?y]` | One [tuple](query-inputs.md#tuple-and-relation-inputs) | `?x` to its first item and `?y` to its second |
+| `[[?x ?y]]` | A collection of tuples, which is a relation | `?x` and `?y` together, to each tuple in turn |
 
-An input variable can stand wherever a bound variable can, including
-the entity or value position of a pattern and either side of a
-predicate.
+The entry `%` is no binding: its argument is a set of
+[rules](query-rules.md#rules).
 
-The query below takes two scalar inputs, a department and a salary
-threshold. `?dept` stands in the value position of a pattern and
-`?minimum` is an operand of a predicate.
+### What an argument may be { #argument-values }
 
-```clojure
-(def paid-in
-  '[:find ?name
-    :in $ ?dept ?minimum
-    :where
-    [?e :dept ?dept]
-    [?e :salary ?pay]
-    [(>= ?pay ?minimum)]
-    [?e :name ?name]])
+`d/q` takes one argument for each binding, in the order of `:in`.
 
-(d/q paid-in db :engineering 100000) ;; => #{["Maya"]}
-(d/q paid-in db :sales 100000)       ;; => #{["Nora"]}
-(d/q paid-in db :sales 110000)       ;; => #{}
-
-(d/q '[:find ?name :in $ ?e :where [?e :name ?name]] db 102)
-;; => #{["Bob"]}
-```
-
-The same query vector serves every set of arguments. The last query
-passes an entity ID as its input.
-
-### A collection input binds a variable to each element in turn { #collection-inputs }
-
-A scalar input asks about one value. A **collection input** asks
-about any of several: the people in any of these departments, or the
-names behind these IDs. Its binding is a vector that holds the
-variable and the symbol `...`, such as `[?dept ...]`, and its argument
-is a collection. The variable takes each element in turn, and the
-result is the union of what the query finds for each.
-
-```clojure
-(def in-depts
-  '[:find ?name
-    :in $ [?dept ...]
-    :where [?e :dept ?dept] [?e :name ?name]])
-
-(d/q in-depts db [:engineering :sales]) ;; => #{["Maya"] ["Bob"] ["Nora"]}
-(d/q in-depts db [:sales :legal])       ;; => #{["Nora"]}
-
-(d/q '[:find ?e ?name :in $ [?e ...] :where [?e :name ?name]] db [101 103 999])
-;; => #{[101 "Maya"] [103 "Nora"]}
-```
-
-The second call names a department that nobody is in, and the last
-names an ID that no entity has. An element that matches nothing adds
-nothing.
-
-Four rules cover the edges.
-
-* **The collection is any ClojureScript collection or sequence.** A
+* **The number of arguments equals the number of bindings.** One too
+  few or one too many is an error, and a query without `:in` takes no
+  arguments after the database.
+* **A variable is named in `:in` once**, across all the bindings.
+* **No argument is `nil`**, and none holds a `nil`.
+* **A scalar** is a plain immutable value: a finite number, a string,
+  a keyword, a boolean, a symbol or a UUID, or a ClojureScript vector,
+  list, set or map of those. `NaN`, an infinity, a JavaScript array, a
+  JavaScript object and a lazy sequence are rejected.
+* **A collection** is a ClojureScript collection or a sequence. A
   vector, a list and a set are accepted, and so is a sequence such as
   the result of `map`, `filter`, `keys` or `range`. A map is accepted
-  too, and its elements are its `[key value]` entries. The argument is
-  copied into a vector on each call, so a sequence has
-  to end: an endless one never returns. `nil`, a string, a number, a
-  keyword and a JavaScript array or object are not collections, and
-  each is an error.
-* **An empty collection gives an empty result.** No element means no
-  match can start, whatever the clauses say.
-* **A repeated element counts once.** The collection is read as a set,
-  so `[:sales :sales]` is the same input as `[:sales]`, for the rows
-  and for every [aggregate](aggregates.md).
-* **Two collections give every combination.** With `[?dept ...]` and
-  `[?minimum ...]` the query is asked about each department with each
-  threshold.
+  too, and its elements are its `[key value]` entries. `nil`, a
+  string, a number, a keyword and a JavaScript array or object are not
+  collections, and each is an error. Each element is a plain immutable
+  value by the rule for a scalar.
+* **A tuple** is a vector, a list or any other sequence, with an item
+  for each position of its binding. Items past the last position are
+  ignored, and an argument with too few items is an error.
+* **A relation** is a collection by the rule above, and each of its
+  tuples is a vector, a list or a sequence.
+* **A collection, a tuple and a relation are copied** into a vector on
+  each call, so a sequence has to end: an endless one never returns.
 
-The calls below show these rules in order: an argument that is not a
-collection, a lazy sequence, an empty collection, a count over a
-collection that repeats an element, and two collections.
-
-```clojure
-(try (d/q in-depts db :sales) (catch :default error (ex-message error)))
-;; => "A collection input must be a collection or a sequence, such as a vector, a set or the result of map"
-
-(d/q in-depts db (map identity [:sales])) ;; => #{["Nora"]}
-
-(d/q in-depts db []) ;; => #{}
-
-(d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
-     db [:engineering :sales :engineering])
-;; => #{[:engineering 2] [:sales 1]}
-
-(d/q '[:find ?name ?minimum
-       :in $ [?dept ...] [?minimum ...]
-       :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]]
-     db [:engineering :sales] [100000 110000])
-;; => #{["Maya" 100000] ["Maya" 110000] ["Nora" 100000]}
-```
-
-Each element is bound as one value. A vector inside the collection
-is a value like any other, and the query does not look inside it.
-
-### A tuple and a relation bind several variables together { #tuple-and-relation-inputs }
-
-A **tuple input** passes several values in one argument. Its binding
-is a vector of variables, such as `[?dept ?minimum]`, and its argument
-is a vector, a list or any other sequence. Each variable takes the
-item in its own position. A `_` in the binding skips a position, items past the last
-position are ignored, and an argument with too few items is an error.
-Like a scalar, a tuple binds each variable once.
-
-A **relation input** is a collection of such tuples. Its binding
-wraps the tuple in a second vector, `[[?dept ?minimum]]`, and the
-variables take the items of each tuple in turn. Two collection inputs
-would pair every department with every threshold. A relation keeps
-each department with its own threshold.
-
-```clojure
-(def paid-in-pair
-  '[:find ?name
-    :in $ [?dept ?minimum]
-    :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
-
-(d/q paid-in-pair db [:engineering 100000]) ;; => #{["Maya"]}
-
-(def paid-in-any
-  '[:find ?name
-    :in $ [[?dept ?minimum]]
-    :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
-
-(d/q paid-in-any db [[:engineering 100000] [:sales 90000]]) ;; => #{["Maya"] ["Nora"]}
-(d/q paid-in-any db {:engineering 90000 :sales 110000})     ;; => #{["Maya"] ["Bob"]}
-```
-
-The last call passes a map. Its entries are the tuples, so each key
-is a department and each value is that department's threshold. The
-rules for a collection input hold for a relation as well: no tuples
-give no rows, and a repeated tuple counts once.
-
-### The arguments must match `:in` exactly { #arguments }
-
-* The number of arguments equals the number of bindings. One too few
-  or one too many is an error.
-* A variable is named in `:in` once, across all the bindings.
-* No argument is `nil`, and none holds a `nil`.
-* The argument of a scalar binding is a plain immutable value: a
-  finite number, a string, a keyword, a boolean, a symbol or a UUID,
-  or a ClojureScript vector, list, set or map of those. `NaN`, an
-  infinity, a JavaScript array, a JavaScript object and a lazy
-  sequence are rejected.
-* The argument of a collection, tuple or relation binding is a
-  collection or a sequence, and each of its elements is a plain
-  immutable value by the same rule. A tuple inside a relation may be
-  a sequence as well.
-* A query without `:in` takes no arguments after the database.
-
-The call below leaves out the second argument.
+The call below gives one argument to a query that names two inputs.
 
 ```clojure
 (try
-  (d/q paid-in db :sales)
+  (d/q '[:find ?name
+         :in $ ?dept ?minimum
+         :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]]
+       db :sales)
   (catch :default error (ex-message error)))
 ;; => "Expected :find, :where and one argument for each :in binding"
 ```
 
-`d/materialise` takes inputs in the same way and fixes them for the
-life of the [view](views.md#materialise).
+## What each kind of clause needs bound, and what it binds { #clause-order }
 
-## A predicate tests two bound values { #predicates }
+The clauses of `:where` are checked in the order they are written,
+each against the variables that `:in` and the clauses before it have
+bound. [Predicates and arithmetic](query-predicates.md#bound-before-use)
+explains the rule and shows a query that breaks it, with the message
+it gets. The table gives the requirement of each kind of clause.
 
-A [predicate](eav.md#predicates) is written `[(op x y)]`: a vector
-holding one list, which holds an operator and exactly two operands.
-Each operand is a constant or a variable that is already bound. The
-predicate keeps a match when the test holds and rejects it otherwise.
-It binds nothing.
-
-| Operator | The test holds when | Operands |
+| Clause | Must already be bound | Binds |
 | --- | --- | --- |
-| `=` | The two are equal. | Any values |
-| `not=` | The two differ. | Any values |
-| `<`, `<=` | The first is less than the second, or at most equal to it. | Numbers only |
-| `>`, `>=` | The first is greater than the second, or at least equal to it. | Numbers only |
+| Pattern | Nothing | Each of its variables that is not yet bound |
+| View clause | Nothing | Each of its variables that is not yet bound |
+| Predicate | Every variable among its operands | Nothing |
+| Arithmetic expression | Every variable among its operands. Its result must not be bound. | Its result |
+| `get-else` | Its entity, and its default where that is a variable | Its result, where that is not yet bound |
+| `missing?` | Its entity | Nothing |
+| Negation | Every variable in its pattern | Nothing |
+| `or` | What each branch needs, by the rules of its own clauses | The variables its branches bind, which are the same in every branch |
+| `or-join` | What each branch needs among the listed variables | Each listed variable that is not yet bound |
+| Call to a [rule](query-rules.md#rules) | What the clauses of the rule need, once each head variable stands for its argument | What those clauses bind among the arguments |
 
-The query below compares a bound variable with a constant.
+`:find` and `:with` may name only variables that are bound by the end
+of `:where`.
 
-```clojure
-(d/q '[:find ?name
-       :where [?e :salary ?pay] [(< ?pay 100000)] [?e :name ?name]]
-     db)
-;; => #{["Bob"]}
-```
+A query that breaks one of these requirements is refused when it is
+compiled, whatever the database holds. The type of an operand is no
+part of that check: it is tested each time a match reaches the
+clause.
 
-Both operands can be variables. The next query pairs employees who
-share a department. Its two patterns pair every employee with everyone
-in the same department, themselves included. `[(not= ?a ?b)]` rejects
-the pairs in which both IDs are the same. Maya and Bob remain, once in
-each order. Nora is alone in Sales.
+[How a query runs](execution.md#clause-order) says what the written
+order costs. `d/q` can read the columns in another order, as in
+[late materialisation](execution.md#late-materialisation), and a
+result never depends on that reordering.
 
-```clojure
-(d/q '[:find ?a ?b
-       :where [?a :dept ?dept] [?b :dept ?dept] [(not= ?a ?b)]]
-     db)
-;; => #{[101 102] [102 101]}
-```
+## What `get-else` does with a bound output, and what it rejects { #get-else-refusals }
 
-The four ordered operators accept numbers and nothing else. They do
-not put strings or keywords in alphabetical order. An operand of
-another type throws when the predicate meets it.
-
-```clojure
-(try
-  (d/q '[:find ?e :where [?e :name ?name] [(< ?name "C")]] db)
-  (catch :default error (ex-message error)))
-;; => "Expected numeric operands"
-```
-
-A test for equality with a constant needs no predicate. The constant
-can be written in the pattern, so `[?e :dept :sales]` does the work of
-`[?e :dept ?dept] [(= ?dept :sales)]`.
-
-## An arithmetic expression binds a new variable { #arithmetic }
-
-An arithmetic **expression** is written `[(op x y) ?result]`. It
-applies `+`, `-`, `*` or `/` to two numbers and binds the answer to
-the variable after the list. That variable must be new: neither `:in`
-nor an earlier clause may have bound it. The operands follow the rule
-for a predicate. Each is a constant or a variable that is already
-bound, and both must be numbers.
-
-The query below divides each salary by twelve.
-
-```clojure
-(d/q '[:find ?name ?monthly
-       :where [?e :name ?name] [?e :salary ?pay] [(/ ?pay 12) ?monthly]]
-     db)
-;; => #{["Maya" 10000] ["Bob" 7916.666666666667] ["Nora" 8750]}
-```
-
-The arithmetic is JavaScript's. `/` is floating-point division, so
-Bob's 95000 divided by 12 is `7916.666666666667`. It is neither a
-ratio nor a truncated integer.
-
-Once bound, the result is an ordinary variable. `:find` can return it,
-a later predicate can test it and a later expression can take it as an
-operand. An expression has two operands, and an operand written as a
-call [is not evaluated](#limits), so a longer calculation is a
-sequence of expressions. The query below adds 10000 to each salary,
-then keeps the employees whose new salary reaches 110000.
-
-```clojure
-(d/q '[:find ?name ?raised
-       :where
-       [?e :salary ?pay]
-       [(+ ?pay 10000) ?raised]
-       [(>= ?raised 110000)]
-       [?e :name ?name]]
-     db)
-;; => #{["Maya" 130000] ["Nora" 115000]}
-```
-
-The result must be a finite number. Division by zero throws, and so
-does a result too large for a JavaScript number.
-
-```clojure
-(try
-  (d/q '[:find ?share :where [?e :salary ?pay] [(/ ?pay 0) ?share]] db)
-  (catch :default error (ex-message error)))
-;; => "Non-finite arithmetic result"
-```
-
-## A text predicate tests one string against another { #text-predicates }
-
-Three predicates work on strings. They have the form of any other
-predicate, with the string under test first and the text to look for
-second.
-
-| Predicate | The test holds when |
-| --- | --- |
-| `[(starts-with? ?s ?part)]` | `?s` begins with `?part`. |
-| `[(ends-with? ?s ?part)]` | `?s` ends with `?part`. |
-| `[(includes? ?s ?part)]` | `?part` occurs somewhere in `?s`. |
-
-Matching is literal and case-sensitive, and it compares JavaScript
-UTF-16 code units. An empty search string matches every string. There
-is no regular expression syntax, no locale conversion and no Unicode
-normalisation.
-
-The first three queries below apply one predicate each to the
-employees' names. The last two show the rules about case and the empty
-string.
-
-```clojure
-(d/q '[:find ?name :where [?e :name ?name] [(starts-with? ?name "Bo")]] db)
-;; => #{["Bob"]}
-(d/q '[:find ?name :where [?e :name ?name] [(ends-with? ?name "a")]] db)
-;; => #{["Maya"] ["Nora"]}
-(d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "o")]] db)
-;; => #{["Bob"] ["Nora"]}
-
-(d/q '[:find ?name :where [?e :name ?name] [(starts-with? ?name "bo")]] db)
-;; => #{}
-(d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "")]] db)
-;; => #{["Maya"] ["Bob"] ["Nora"]}
-```
-
-The fourth query finds nothing because `"bo"` and `"Bo"` differ in
-case. The fifth matches every name because its search string is empty.
-
-Either operand can be a constant, an input or any other bound
-variable. The query below takes the prefix as an input.
-
-```clojure
-(def by-name
-  '[:find ?e ?name
-    :in $ ?prefix
-    :where [?e :name ?name]
-           [(starts-with? ?name ?prefix)]])
-
-(d/q by-name db "Bo") ;; => #{[102 "Bob"]}
-(d/q by-name db "M")  ;; => #{[101 "Maya"]}
-```
-
-Both operands must be strings. A number, a keyword or any other value
-throws “Expected two strings”. A match on the whole string needs no
-predicate, because the pattern `[?e :name "Bob"]` already states it.
-
-Where the predicate stands affects how a fresh query evaluates it.
-Placed directly after the pattern that binds the string, it can be
-applied to [each distinct string of a block](execution.md#dictionary-scans)
-once.
-
-## `get-else` binds a value, or a default where there is none { #get-else }
-
-A pattern drops a match when the entity has no fact for its
-attribute. `[?e :manager ?boss]` matches Bob and Nora and says nothing
-about Maya, who has no manager. An **optional value** keeps such a
-match. The clause `[(get-else $ ?e :manager 0) ?boss]` binds `?boss`
-to the entity's manager where it has one, and to the default `0`
-where it has none.
-
-The call has four operands, in this order.
-
-| Operand | Holds |
-| --- | --- |
-| `$` | The database. It is always written. |
-| Entity | A variable that an earlier clause or `:in` bound, or an entity ID. |
-| Attribute | A declared attribute with one value for each entity. It can be a [derived attribute](derive.md). |
-| Default | Any value but `nil`, or a variable that an earlier clause or `:in` bound. |
-
-After the call comes the variable that receives the value.
-
-```clojure
-(d/q '[:find ?name ?boss
-       :where [?e :name ?name] [(get-else $ ?e :manager 0) ?boss]]
-     db)
-;; => #{["Maya" 0] ["Bob" 101] ["Nora" 102]}
-```
-
-The default is a value like any other once it is bound. A predicate
-can test it and an aggregate can count it. It need not have the type
-of the attribute: the default below is a string beside a reference
-attribute, and the second query takes its default from an input.
-
-```clojure
-(d/q '[:find ?name ?boss
-       :where [?e :name ?name] [(get-else $ ?e :manager "nobody") ?boss]]
-     db)
-;; => #{["Maya" "nobody"] ["Bob" 101] ["Nora" 102]}
-
-(d/q '[:find ?boss (count ?e)
-       :in $ ?none
-       :where [?e :name _] [(get-else $ ?e :manager ?none) ?boss]]
-     db -1)
-;; => #{[-1 1] [101 1] [102 1]}
-```
-
-Where the variable after the call is already bound, the clause tests
-the match and binds nothing. It keeps the match when the value, or the
+A [`get-else`](query-absence.md#get-else) binds the variable after
+the call. Where that variable is already bound, the clause tests the
+match and binds nothing. It keeps the match when the value, or the
 default where there is no value, equals what the variable holds. The
 query below asks who has entity 101 as their manager when a missing
 manager counts as 101.
@@ -570,24 +204,17 @@ manager counts as 101.
 ;; => #{["Maya"] ["Bob"]}
 ```
 
-The entity can be any bound value. An ID with no facts has no value
-for the attribute, and neither has a value that is not an entity ID,
-such as a string. Both get the default. A
-[lookup ref](values.md#lookup-refs) is such a value too: the clause
+The attribute can be a [derived attribute](derive.md). The entity can
+be any bound value, and one that is not an entity ID gets the default.
+A [lookup ref](values.md#lookup-refs) is such a value: the clause
 reads it as the vector it is and does not resolve it. `d/entid` turns
 a lookup ref into an ID before the query runs.
-
-```clojure
-(d/q '[:find ?e ?pay :in $ [?e ...] :where [(get-else $ ?e :salary 0) ?pay]]
-     db [101 999])
-;; => #{[101 120000] [999 0]}
-```
 
 The forms below are rejected when the query is compiled.
 
 * **A many-valued attribute.** An entity can hold several values of
   it, and the clause binds one. A pattern binds each of them, and
-  [`missing?`](#missing) finds the entities with none.
+  [`missing?`](query-absence.md#missing) finds the entities with none.
 * **An attribute that the schema does not declare**, or the name of a
   view. A pattern refuses an undeclared attribute too, since a
   misspelt name would otherwise give the default for every entity.
@@ -613,207 +240,15 @@ The forms below are rejected when the query is compiled.
 ;; => "get-else needs a bound entity"
 ```
 
-A [view maintains an optional value](differential.md#get-else) as it
-does any other clause.
+## An `or-join` that lists no variable is a test of the database { #or-join-test }
 
-## `missing?` keeps a match when the entity has no value { #missing }
-
-The clause `[(missing? $ ?e :manager)]` keeps a match when the entity
-has no fact for the attribute. It binds nothing. It is the negation
-`(not [?e :manager _])` under the name that DataScript and Datomic
-give it, and the two forms compile to the same step.
-
-```clojure
-(d/q '[:find ?name :where [?e :name ?name] [(missing? $ ?e :manager)]] db)
-;; => #{["Maya"]}
-```
-
-The entity is a bound variable or an entity ID, and the attribute is
-declared. Unlike `get-else`, the attribute can be many-valued: the
-match is kept when the entity has none of its values.
-
-`missing?` cannot stand inside `not`. Its negation is the pattern
-itself, `[?e :manager _]`, and the message says so.
-
-## `(not […])` keeps a match when no fact fits { #negation }
-
-A **negation** is a list holding the symbol `not` and one pattern,
-such as `(not [?e :manager _])`. It keeps a match when the database
-has no fact that fits the pattern, and rejects the match when at least
-one fact does. It binds nothing.
-
-A negation holds a pattern and nothing else. A predicate, an
-arithmetic expression, a `get-else` or a `missing?` inside `not` is
-rejected with a message that says what `not` takes. A predicate is
-negated by its opposite, such as `[(<= ?pay 100000)]` for
-`[(> ?pay 100000)]`, and the value of a `get-else` is tested by a
-predicate after it.
-
-Every variable in the negated pattern must already be bound, by `:in`
-or by an earlier clause. The wildcard `_` is allowed and means “any
-entity” or “any value”. A negation therefore tests matches that other
-clauses produced. It cannot produce matches of its own.
-
-The first query below returns the employees with no `:manager` fact.
-The second returns those with no fact saying they work in Sales.
-
-```clojure
-(d/q '[:find ?name :where [?e :name ?name] (not [?e :manager _])] db)
-;; => #{["Maya"]}
-(d/q '[:find ?name :where [?e :name ?name] (not [?e :dept :sales])] db)
-;; => #{["Maya"] ["Bob"]}
-```
-
-A variable that nothing else binds makes the query an error. In the
-query below `?boss` appears only inside the negation. With `_` in its
-place the query is the first one above.
-
-```clojure
-(try
-  (d/q '[:find ?name :where [?e :name ?name] (not [?e :manager ?boss])] db)
-  (catch :default error (ex-message error)))
-;; => "Negation requires bound variables or wildcards. Nil is not a fact."
-```
-
-A negation holds one pattern or one [view clause](#view-clauses).
-A query can list several negations, and a match must pass every one.
-There is no form that negates several clauses as a group.
-A [view maintains a negation](differential.md#negation) as it does
-any other clause.
-
-## `(or …)` keeps a match that satisfies any branch { #or }
-
-The clauses of `:where` are joined by “and”: a match must satisfy
-every one. A **disjunction** joins clauses by “or”. It is a list
-holding the symbol `or` and one or more **branches**, and it keeps a
-match that satisfies at least one of them. A branch is a single
-clause, or a list holding the symbol `and` and several clauses that
-must all hold.
-
-The first query below returns everyone who works in Sales or reports
-to Maya, who is entity 101. In the second, one branch is a group: it
-asks for the people in Engineering who also earn more than 100,000.
-
-```clojure
-(d/q '[:find ?name
-       :where [?e :name ?name]
-       (or [?e :dept :sales] [?e :manager 101])]
-     db)
-;; => #{["Bob"] ["Nora"]}
-
-(d/q '[:find ?name
-       :where [?e :name ?name] [?e :salary ?pay]
-       (or [?e :dept :sales]
-           (and [?e :dept :engineering] [(> ?pay 100000)]))]
-     db)
-;; => #{["Maya"] ["Nora"]}
-```
-
-**A match that satisfies two branches is kept once.** The result is a
-set, and an aggregate counts the matches, not the branches that
-accepted them. Bob is in Engineering and reports to Maya, so he
-satisfies both branches below, and the count is still two.
-
-```clojure
-(d/q '[:find (count ?e) :where (or [?e :dept :engineering] [?e :manager 101])] db)
-;; => #{[2]}
-```
-
-**A branch can be any clause.** That includes a pattern, a predicate,
-an arithmetic expression, a text predicate, a negation, a view clause
-and another `or`. Inside a group the
-[order of the clauses](#clause-order) matters as it does in `:where`:
-a predicate can use what the query bound before the `or` and what its
-own group bound before it. A group written outside an `or` is
-rejected, because `:where` is already one.
-
-**Every branch must bind the same variables.** A branch may use any
-variable that is bound before the `or`, and it need not use them all.
-A variable that the `or` is the first to bind is different: the
-clauses after the `or` rely on it, so every branch has to bind it.
-In the first query below both branches bind `?a` and `?b`, and it
-returns each pair that is joined by `:manager` in either direction.
-The second fails, because only one branch binds `?boss`.
-
-```clojure
-(d/q '[:find ?a ?b :where (or [?a :manager ?b] [?b :manager ?a])] db)
-;; => #{[102 101] [101 102] [103 102] [102 103]}
-
-(try
-  (d/q '[:find ?name
-         :where [?e :name ?name]
-         (or [?e :dept :sales] [?e :manager ?boss])]
-       db)
-  (catch :default error (ex-message error)))
-;; => "Every branch of or must bind the same variables"
-```
-
-### `or-join` gives each branch variables of its own { #or-join }
-
-A branch often needs a variable that the rest of the query has no use
-for. “In Sales, or managed by someone in Engineering” needs the
-manager in its second branch alone, and `or` rejects that, since the
-first branch does not bind it.
-
-`or-join` lifts the rule. It is a list holding the symbol `or-join`,
-a vector of variables and the branches. The vector names the variables
-that the branches share with the rest of the query. Every other
-variable in a branch is **local** to that branch: it is unrelated to
-a variable of the same name outside the `or-join` or in another
-branch, and it is gone when the branch ends.
-
-```clojure
-(d/q '[:find ?name
-       :where [?e :name ?name]
-       (or-join [?e]
-                [?e :dept :sales]
-                (and [?e :manager ?boss] [?boss :dept :engineering]))]
-     db)
-;; => #{["Bob"] ["Nora"]}
-```
-
-Bob's manager is Maya, who is in Engineering. Nora is in Sales, and
-her manager is in Engineering as well, so she satisfies both branches
-and is returned once.
-
-The listed variables follow the rule of `or`. One that is not yet
-bound must be bound by every branch. One that is already bound may be
-left out of a branch. The vector lists each variable once.
-
-A value from outside reaches a branch only through the vector, and an
-`:in` input is no exception. A branch that compares against a
-variable it never binds has nothing to compare with. When that
-variable is bound outside the `or-join`, the error names it. Listing
-`?least` in the vector makes the query below valid.
-
-```clojure
-(try (d/q '[:find ?name
-            :in $ ?least
-            :where [?e :name ?name]
-            (or-join [?e] (and [?e :salary ?pay] [(> ?pay ?least)]))]
-          db 100000)
-     (catch :default error (ex-message error)))
-;; => "A branch of or-join uses ?least from outside it. List a variable in the vector of the or-join to use its value in a branch"
-```
-
-A local variable never multiplies a match. However many values it
-takes, the match is kept once, as with any two ways of satisfying an
-`or`, and the clauses after the `or-join` run once for it. This makes
-an `or-join` with one branch a way to ask whether anything fits
-without keeping what was found. The query below counts the people who
-have somebody reporting to them.
-
-```clojure
-(d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
-;; => #{[2]}
-```
-
-The vector can list nothing. An `or-join` that shares no variable
-with the rest of the query is a test of the database. While some
-branch has a match, every row that reaches the `or-join` goes on,
-once. While none has, no row does. The first query below returns
-every name because somebody earns more than 110,000. The second
-returns none, since nobody is in Legal and nobody earns 1.
+The vector of an [`or-join`](query-or.md#or-join) can list nothing.
+Such an `or-join` shares no variable with the rest of the query, so
+its answer is the same for every match that reaches it. If some branch
+has a match, every match that reaches the `or-join` goes on, once. If
+none has, no match does. The first query below returns every name
+because somebody earns more than 110,000. The second returns none,
+since nobody is in Legal and nobody earns 1.
 
 ```clojure
 (d/q '[:find ?name
@@ -829,119 +264,51 @@ returns none, since nobody is in Legal and nobody earns 1.
 ;; => #{}
 ```
 
-A [view maintains a disjunction](differential.md#or) as it does any
-other clause.
+## What a call to a rule becomes, how rules are checked, and the limits on calls { #rule-checks }
 
-## A rule names a group of clauses { #rules }
+[Rules](query-rules.md#rules) are passed as any other
+[input](#argument-values) is, so they are plain immutable data.
 
-Several queries often need the same few clauses. “Earns at least
-100,000” is a pattern and a predicate, and every query that asks it
-repeats both. A **rule** gives such a group of clauses a name, and a
-query **calls** the rule where it would have written the clauses.
+**What a call becomes.** A call to a rule of one definition becomes
+the clauses of that definition. A call to a rule of
+[several definitions](query-rules.md#rule-definitions) becomes an
+[`or-join`](query-or.md#or-join) that lists the variables of the call
+and has a branch for each definition. When every argument of such a
+call is a constant, the `or-join` lists nothing, and the call is
+[a test of the database](#or-join-test): with the two definitions of
+`senior` that the lesson gives, `(senior 101)` lets every match
+through when Maya, who is entity 101, is senior.
 
-A rule is a vector. Its first element is the **head**, a list holding
-the rule's name and one or more variables. The rest are the clauses
-of its **body**. Rules are data: a vector of them is passed to a
-query as an input, and `%` in `:in` marks where.
+**What is kept between calls.** `d/q` keeps the steps it compiled for
+a query and a set of rules, and
+[finds them again](execution.md#clause-order) at once when a later
+call passes the same query and the same rules object. A set of rules
+that is built again for each call is compared with the one kept, item
+by item.
 
-```clojure
-(def rules
-  '[[(well-paid ?p) [?p :salary ?pay] [(>= ?pay 100000)]]
-    [(reports-to ?p ?boss) [?p :manager ?boss]]])
+**How a set of rules is checked.** The check has two parts. The head
+of every definition is checked when a query that takes the set is
+compiled. A definition with a constant in its head, with a head
+variable that its body never uses, or with a name that the language
+uses already, such as `or`, is rejected whether or not the query calls
+it. A body is checked only where a call puts its clauses into a query,
+so a mistake in the body of a rule that the query never calls goes
+unnoticed. A call is rejected when no rule has its name, when it gives
+the wrong number of arguments, and when an argument is a list, since a
+call does not evaluate its arguments. An error in a clause that a rule
+gave names the rule whose body holds the clause.
 
-(d/q '[:find ?name :in $ % :where (well-paid ?e) [?e :name ?name]] db rules)
-;; => #{["Maya"] ["Nora"]}
-```
+**The limits.** A call can stand at most 100 rules deep, and one query
+can replace at most 1,000 calls, a number that rules of several
+definitions reach quickly when they call one another, because each
+definition repeats the calls of its body.
 
-A call is a list holding the name of a rule and one **argument** for
-each variable of its head. The call matches what the body matches
-when each head variable stands for its argument. A variable as an
-argument joins the call to the rest of the query, as a variable in a
-pattern does. A constant fixes the position, and `_` leaves it open.
-
-```clojure
-(d/q '[:find ?name :in $ % :where (reports-to ?e 101) [?e :name ?name]] db rules)
-;; => #{["Bob"]}
-
-(d/q '[:find (count ?e) :in $ % :where (reports-to ?e _)] db rules)
-;; => #{[2]}
-```
-
-**EvaCol replaces each call by the clauses of its rule before it
-compiles the query.** A query with rules is therefore the query
-written out. It returns the same result and runs the same steps, and
-a [view](views.md#a-views-inputs-are-fixed) of it is maintained in
-the same way. The clauses stand where the call stood, so the
-[order of the clauses](#clause-order) applies to a call: a rule whose
-body tests a variable is called after the clause that binds it.
-
-**A variable that the head does not list belongs to the rule.**
-`?pay` in `well-paid` is unrelated to a `?pay` in the query or in
-another call, and the query cannot read it. The query below uses
-`?pay` for a value of its own, the department, and the salary test
-inside the rule is undisturbed.
-
-```clojure
-(d/q '[:find ?name ?pay
-       :in $ %
-       :where [?e :name ?name] [?e :dept ?pay] (well-paid ?e)]
-     db rules)
-;; => #{["Maya" :engineering] ["Nora" :sales]}
-```
-
-### Several definitions of one rule mean any of them { #rule-definitions }
-
-A name can be defined more than once. Every definition lists the same
-number of variables, and a call matches when the body of any one of
-them does. Below, a person is senior who earns at least 110,000 or
-who has somebody reporting to them. Maya qualifies both ways and is
-returned once.
-
-A rule can also call another rule. `senior-boss` pairs each person
-with their manager when the manager is senior.
-
-```clojure
-(def more-rules
-  '[[(senior ?p) [?p :salary ?pay] [(>= ?pay 110000)]]
-    [(senior ?p) [?r :manager ?p]]
-    [(reports-to ?p ?boss) [?p :manager ?boss]]
-    [(senior-boss ?p ?boss) (reports-to ?p ?boss) (senior ?boss)]])
-
-(d/q '[:find ?name :in $ % :where (senior ?e) [?e :name ?name]] db more-rules)
-;; => #{["Maya"] ["Bob"]}
-
-(d/q '[:find ?name ?boss-name
-       :in $ %
-       :where (senior-boss ?e ?b) [?e :name ?name] [?b :name ?boss-name]]
-     db more-rules)
-;; => #{["Bob" "Maya"] ["Nora" "Bob"]}
-```
-
-A call to a rule of several definitions becomes an
-[`or-join`](#or-join) that lists the variables of the call and has a
-branch for each definition. A call to a rule of one definition
-becomes the clauses themselves. When every argument of a call is a
-constant, the `or-join` lists nothing, and the call is a test of the
-database: `(senior 101)` lets every row through while Maya is
-senior.
-
-A call can stand wherever a clause can: in `:where`, in a branch of
-an `or` or an `or-join`, in an `(and …)` group and in the body of a
-rule.
-
-```clojure
-(d/q '[:find ?name
-       :in $ %
-       :where [?e :name ?name] (or (senior ?e) [?e :dept :sales])]
-     db more-rules)
-;; => #{["Maya"] ["Bob"] ["Nora"]}
-```
-
-Inside `(not …)` a call has to name a rule of one definition whose
-body is one pattern, since [`not` holds one pattern](#negation). A
-variable inside `not` must be bound already, so a variable of the
-rule's own, and one that the call gives `_` for, is written `_` in
-the pattern. The query below asks who reports to nobody. A rule whose
+**A call inside `not`.** `(not …)` takes one pattern, so a call can
+stand inside it only where the call becomes one: the rule has
+[one definition, and its body is one pattern](query-rules.md#rule-definitions).
+A variable inside `not` must be bound already, so a variable of the
+rule's own, and one that the call gives `_` for, is written `_` in the
+pattern. The query below asks who reports to nobody. A rule whose
 pattern holds such a variable in two positions is rejected inside
 `not`, since `_` cannot say that the two hold the same value.
 
@@ -949,315 +316,26 @@ pattern holds such a variable in two positions is rejected inside
 (d/q '[:find ?name
        :in $ %
        :where [?e :name ?name] (not (reports-to ?e _))]
-     db more-rules)
+     db
+     '[[(reports-to ?p ?boss) [?p :manager ?boss]]])
 ;; => #{["Maya"]}
 ```
 
-A set of rules is checked in two parts. The head of every definition
-is checked when a query that takes the set is compiled. A definition
-with a constant in its head, with a head variable that its body never
-uses, or with a name that the language uses already, such as `or`, is
-rejected whether or not the query calls it. A body is checked only
-where a call puts its clauses into a query, so a mistake in the body
-of a rule that the query never calls goes unnoticed. A call is
-rejected when no rule has its name, when it gives the wrong number of
-arguments, and when an argument is a list, since a call does not
-evaluate its arguments. An error in a clause that a rule gave names
-the rule whose body holds the clause.
+## The limits of a pull expression { #pull-limits }
 
-A call can stand at most 100 rules deep, and one query can replace at
-most 1,000 calls, a number that rules of several definitions reach
-quickly when they call one another, because each definition repeats
-the calls of its body.
+A [pull expression](query-pull.md#pull-in-find) puts the map of an
+entity in each row. Two limits follow from that: the variable holds
+an entity ID in every row, and a map in a set of rows has a greatest
+depth.
 
-Rules are passed as any other [input](#arguments) is, so they are
-plain immutable data, and `%` can stand anywhere after `$`. `d/q`
-keeps the steps it compiled for a query and a set of rules, and
-[finds them again](execution.md#clause-order) when it is given the
-same query and the same rules. Rules that are the same object are
-found at once. Rules that are another object are compared with the
-ones kept, item by item, on each call. A program therefore keeps its
-rules in a `def`.
+### Every row must hold an entity ID, inside the window or not { #pulled-ids-in-every-row }
 
-These are the rules of Datalog, which name clauses for a query to
-use. [A rules engine in 30 lines](rules.md) is about another kind of
-rule, one that acts when its conditions come to hold.
-
-### A rule cannot call itself { #recursive-rules }
-
-Since a call is replaced by clauses, a rule that reached itself,
-directly or through other rules, would be replaced without end. A
-query that calls such a rule is rejected, and the message names the
-path.
-
-```clojure
-(try
-  (d/q '[:find ?boss :in $ % :where (above 103 ?boss)]
-       db
-       '[[(above ?p ?boss) [?p :manager ?boss]]
-         [(above ?p ?boss) [?p :manager ?m] (above ?m ?boss)]])
-  (catch :default error (ex-message error)))
-;; => "Rule above calls itself, through above → above. A call is replaced by the clauses of its rule, so a rule cannot be recursive. d/closure maintains every pair that a reference attribute reaches in one or more steps"
-```
-
-The rule above is the one that recursion is most often wanted for:
-everyone above a person, however many steps up.
-[`d/closure`](recursion.md#closure) computes that for a reference
-attribute and keeps it current, as an attribute that a pattern can
-match, in a rule as anywhere else.
-
-## A view clause matches the rows of a view { #view-clauses }
-
-A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
-of a [materialised view](views.md#composing-views) where a pattern
-matches the facts of an attribute. The view must already exist in the
-database being queried, and the clause gives one constant, variable or
-`_` for each column of the view.
-
-## The result is a set of rows { #results }
-
-`d/q` returns a ClojureScript set. Each element is a **row**: a vector
-with one entry for each `:find` term, in the order the terms are
-written. Every variable in `:find` must be bound by `:where` or by
-`:in`, or the query is rejected with “Invalid :find term or unbound
-variable”.
-
-Four consequences follow from the result being a set of vectors.
-
-* **No match gives the empty set.** The result is `#{}`, never `nil`.
-* **Each distinct row appears once.** Matches that agree on every
-  `:find` term produce one row, so
-  [leaving a variable out of `:find` can return fewer rows](eav.md#many-values).
-* **The rows have no order.** A printed result may list them in any
-  order. A query with [`:order-by`](#order-and-limit) returns a vector
-  of rows in order instead.
-* **A single value still comes in a row.** A query for one value
-  returns a set holding one row with one entry, unless `:find` asks
-  for [the value alone](#find-forms).
-
-```clojure
-(d/q '[:find ?pay ?name :where [?e :name ?name] [?e :salary ?pay]] db)
-;; => #{[120000 "Maya"] [95000 "Bob"] [105000 "Nora"]}
-
-(d/q '[:find ?dept :where [?e :dept ?dept]] db)
-;; => #{[:engineering] [:sales]}
-
-(d/q '[:find ?e :where [?e :dept :legal]] db) ;; => #{}
-
-(ffirst (d/q '[:find ?pay :where [102 :salary ?pay]] db)) ;; => 95000
-```
-
-The first result has its columns in `:find` order, salary first. The
-second has two rows for three employees, because Maya and Bob give the
-same row. The third matches nothing. The last line takes the single
-value out of a one-row, one-column result with `ffirst`. The
-[scalar form](#find-forms) asks the query for that value directly.
-
-A term that is an aggregate changes what a row stands for. The result
-then has one row for each group of matches.
-
-## `:find` can ask for a vector of values, one row or one value { #find-forms }
-
-A set of rows is the general result. Three other forms serve the
-cases where it is more than the caller wants: a list of single
-values, a query that matches one row, and a query for one value.
-**Each form presents the same rows in another way.** The clauses find
-the rows as they always do, and the form says what to make of them.
-
-| Form | `:find` is written | `d/q` returns | With no match |
-| --- | --- | --- | --- |
-| Relation | `:find ?name ?pay` | A set of rows | `#{}` |
-| Collection | `:find [?name ...]` | A vector that holds the one value of each row | `[]` |
-| Tuple | `:find [?name ?pay]` | One row, as a vector | `nil` |
-| Scalar | `:find ?name .` | The one value of one row | `nil` |
-
-The collection and the scalar form take one term, and the tuple form
-takes one or more. A term is what it is in a row: a variable, an
-aggregate or a pull expression. The three dots and the single dot are
-written as they appear here.
-
-```clojure
-(sort (d/q '[:find [?name ...] :where [?e :name ?name]] db))
-;; => ("Bob" "Maya" "Nora")
-
-(d/q '[:find [?name ?pay] :where [102 :name ?name] [102 :salary ?pay]] db)
-;; => ["Bob" 95000]
-
-(d/q '[:find ?pay . :where [102 :salary ?pay]] db) ;; => 95000
-
-(d/q '[:find (count ?e) . :where [?e :dept :engineering]] db) ;; => 2
-
-(d/q '[:find [(min ?pay) (max ?pay)] :where [?e :salary ?pay]] db)
-;; => [95000 120000]
-```
-
-**A collection holds each distinct value once, in no order.** It is
-made from the rows, and the rows are a set. Two employees in one
-department give that department once. The vector can be counted and
-walked, and a caller who needs an order sorts it, as the first example
-does. The order is not defined, and it can differ between a fresh
-query and a [view](views.md#forms) of the same query on the same
-database, so two collections are compared as sets or after sorting.
-A query [with an order](#ordered-forms) is the exception, and its
-collection is in that order.
-
-```clojure
-(sort (d/q '[:find [?dept ...] :where [?e :dept ?dept]] db))
-;; => (:engineering :sales)
-```
-
-**The tuple and the scalar form are for a query with one row.** When
-the query matches several rows, the form returns one of them, and
-which one is not defined. A query that can match many rows either
-reduces them to one row with an aggregate, as the count does above,
-or is written in the relation or the collection form, or
-[puts its rows in an order](#ordered-forms) and so says which row is
-the first.
-
-**No match gives `nil`, for an aggregate too.** An aggregate over
-[no matches has no row](aggregates.md#empty-input), so a count of
-nothing in the scalar form is `nil` and not 0.
-
-```clojure
-(d/q '[:find (count ?e) . :where [?e :dept :legal]] db) ;; => nil
-(or (d/q '[:find (count ?e) . :where [?e :dept :legal]] db) 0) ;; => 0
-```
-
-A form is the whole of `:find`. A collection or a tuple beside
-another term, a dot that does not end the section and a collection
-of two terms are each rejected when the query is compiled, with a
-message that shows the form.
-
-```clojure
-(try (d/q '[:find [?name ...] ?pay :where [?e :name ?name] [?e :salary ?pay]] db)
-     (catch :default error (ex-message error)))
-;; => "A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find"
-```
-
-A [materialised view](views.md#forms) and a
-[live query](re-frame2.md#forms) accept every form, and make the
-value from the rows that `d/q` finds: the same values in a
-collection, and one row of the same result in a tuple or a scalar. A
-[derived attribute](derive.md#derive) is
-made of rows of an entity and a value, so its query is in the
-relation form.
-
-### `:keys`, `:strs` and `:syms` return each row as a map { #return-maps }
-
-A row is read by position, and the positions are those of `:find`. A
-section of names lets the caller read a row by name. `:keys` takes
-one symbol for each `:find` term, and each row becomes a map from
-those names, as keywords, to the values of the row. `:strs` gives the
-same map with strings as its keys, and `:syms` with symbols.
-
-```clojure
-(d/q '[:find ?name ?pay :keys name pay
-       :where [?e :name ?name] [?e :salary ?pay] [(> ?pay 100000)]]
-     db)
-;; => #{{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}}
-
-(d/q '[:find [?name ?pay] :strs name pay :where [102 :name ?name] [102 :salary ?pay]] db)
-;; => {"name" "Bob" "pay" 95000}
-```
-
-The names go with a row. The relation form then returns a set of
-maps, and the tuple form one map, or `nil` when nothing matches. The
-collection and the scalar form return values and not rows, so a
-section of names is rejected with either. A query has one of the
-three sections, with as many names as `:find` has terms and no name
-twice.
-
-```clojure
-(try (d/q '[:find ?name ?pay :keys name :where [?e :name ?name] [?e :salary ?pay]] db)
-     (catch :default error (ex-message error)))
-;; => ":keys takes one name for each :find element: 2 here, and 1 given"
-```
-
-## `(pull ?e pattern)` returns an entity's map in a row { #pull-in-find }
-
-A query returns entity IDs, and a program usually wants the attributes
-of those entities. A **pull expression** in `:find` returns them in
-the row. `(pull ?e pattern)` stands where a variable would, and its
-column holds the map that [`d/pull`](pull.md) returns for the entity
-bound to `?e`.
-
-```clojure
-(d/q '[:find ?e (pull ?e [:name :dept])
-       :where [?e :salary ?pay] [(>= ?pay 100000)]]
-     db)
-;; => #{[101 {:db/id 101 :name "Maya" :dept :engineering}] [103 {:db/id 103 :name "Nora" :dept :sales}]}
-```
-
-The pattern is any [pull pattern](pull.md#attribute-vector): a list of
-attributes, `*`, a map that [follows a reference](pull.md#nested),
-an underscore that [reads one backwards](pull.md#reverse) and
-[three dots that repeat](pull.md#recursion). The query below returns
-each employee who has a manager, with the manager's name inside the
-map.
-
-```clojure
-(d/q '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :manager _]] db)
-;; => #{[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] [{:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob"}}]}
-```
-
-The pattern can also be an input. `:in` names a variable for it, and
-the argument is the pattern. The form `(pull $ ?e pattern)`, which
-names the database, is accepted and means the same.
-
-```clojure
-(d/q '[:find (pull ?e ?card) :in $ ?card :where [?e :dept :sales]] db [:name :salary])
-;; => #{[{:db/id 103 :name "Nora" :salary 105000}]}
-```
-
-The variable is found as any other variable is. The clauses decide
-which rows there are, and each row then gets its maps. Three things
-follow.
-
-* **Several expressions can stand in one `:find`.** They can pull
-  different variables, or the same variable with different patterns.
-* **A pulled variable can stand beside an aggregate.** It is one of
-  the variables that the rows are [grouped by](aggregates.md), and
-  `:with` works as it does elsewhere.
-* **The entities are pulled together.** Each distinct entity of a
-  column is pulled once, in [one batch](pull.md#nested-batches) for
-  the column, however many rows it stands in.
-
-```clojure
-(d/q '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]] db)
-;; => #{[{:db/id 101 :name "Maya"} 1] [{:db/id 102 :name "Bob"} 1]}
-
-(d/q '[:find (pull ?e [:name]) (pull ?m [:name :dept]) :where [?e :manager ?m] [?e :dept :sales]] db)
-;; => #{[{:db/id 103 :name "Nora"} {:db/id 102 :name "Bob" :dept :engineering}]}
-```
-
-The map in a row always holds `:db/id`. `d/pull` returns `nil` for an
-ID with no facts, and a row cannot leave its column out, so an entity
-with no facts gives a map of its ID alone. That is also what a
-[nested pattern returns](pull.md#nested) for a reference to such an
-entity. In the query below the IDs are inputs, and 999 names nothing.
-
-```clojure
-(d/q '[:find (pull ?e [:name]) :in $ [?e ...] :where [(missing? $ ?e :manager)]] db [101 999])
-;; => #{[{:db/id 101 :name "Maya"}] [{:db/id 999}]}
-```
-
-A pulled variable must be bound to entity IDs. A row whose value is a
-string, a keyword or any other value that cannot be an ID throws when
-the query runs. A positive whole number is read as an ID whatever
-attribute it came from, as `d/pull` reads any number it is given.
-
-```clojure
-(try
-  (d/q '[:find (pull ?name [:dept]) :where [_ :name ?name]] db)
-  (catch :default error (ex-message error)))
-;; => "A pulled variable must be bound to entity IDs"
-```
-
+[A pulled variable must be bound to entity IDs](query-pull.md#pulled-ids).
 The rule is about the rows that the query finds, so
-[`:limit` and `:offset`](#order-and-limit) do not relax it. They cut a
-window, and only the entities of the window are pulled, yet a row
-outside the window with such a value throws all the same. The window
-below holds no row at all.
+[`:limit` and `:offset`](query-order.md#limit-and-offset) do not relax
+it. They cut a window, and only the entities of the window are pulled,
+yet a row outside the window whose value is not an entity ID throws
+all the same. The window below holds no row at all.
 
 ```clojure
 (try
@@ -1266,11 +344,13 @@ below holds no row at all.
 ;; => "A pulled variable must be bound to entity IDs"
 ```
 
-A [`get-else`](#get-else) default that feeds a pulled variable must
-therefore be an entity ID itself. With
+A [`get-else`](query-absence.md#get-else) default that feeds a pulled
+variable must therefore be an entity ID itself. With
 `[(get-else $ ?e :manager 0) ?m]` and `(pull ?m [:name])`, the default
 0 is no ID: the query throws for an entity with no manager, and a view
 rejects any transaction that leaves an entity without one.
+
+### A map in a set of rows can nest only so deep { #pulled-map-depth }
 
 **A row is hashed and compared, and a map from `d/pull` is not.** The
 rows of a result are a set. A set hashes its members and compares
@@ -1288,141 +368,24 @@ transaction that would nest one that deep. A recursion with a depth,
 such as `{:manager 100}`, keeps the map shallow, and `d/pull` returns
 a chain of any length.
 
-**The collection form returns the maps and nothing else.** A query
-with one pulled column gives a set of rows that each hold one map.
-Written as `[(pull ?e pattern) ...]`, it returns a vector of the
-maps, one for each distinct entity. The scalar form returns one map.
+A fresh query in the
+[collection, the tuple or the scalar form](query-pull.md#pull-forms)
+puts no map in a set, so it hashes none. It costs less than the
+relation form for the same maps, as
+[the comparison](datascript-benchmarks.md#forms) measures, and the
+limit on depth does not apply to it: such a query returns a map of any
+depth. So does a query with
+[an order, a limit or an offset](query-order.md#order-and-limit) in
+any form, since its result is a vector. A view keeps its rows as a set
+in every form, so the limit holds for a view in every form, at one row
+as at a thousand. A view with a window keeps the rows of the window
+that way, and
+[meets the limit when a row enters the window](views.md#pulled-columns).
 
-```clojure
-(d/q '[:find [(pull ?e [:name]) ...] :where [?e :dept :sales]] db)
-;; => [{:db/id 103 :name "Nora"}]
+## Values are compared in one fixed order { #order-of-values }
 
-(d/q '[:find (pull ?e [:name :dept]) . :where [?e :name "Bob"]] db)
-;; => {:db/id 102 :name "Bob" :dept :engineering}
-```
-
-A fresh query in the collection, the tuple or the scalar form puts no
-map in a set, so it hashes none. It costs less than the relation form
-for the same maps, as [the comparison](datascript-benchmarks.md#forms)
-measures, and the limit on depth above does not apply to it: such a
-query returns a map of any depth. So does a query with
-[an order, a limit or an offset](#order-and-limit) in any form, since
-its result is a vector. A view keeps its rows as a set in every form,
-so the limit holds for a view in every form, at one row as at a
-thousand. A view with a window keeps the rows of the window that way,
-and [meets the limit when a row enters the window](views.md#pulled-columns).
-
-A pattern that is wrong is rejected with the message that `d/pull`
-gives for it, when the query is compiled. A [materialised view](views.md#pulled-columns)
-and a [live query](re-frame2.md#pulled-columns) accept a pull
-expression and keep its maps current. A
-[derived attribute](derive.md#derive) does not, since it stores one
-value for each entity.
-
-## `:order-by`, `:limit` and `:offset` return a window of the rows in order { #order-and-limit }
-
-A screen that lists entities usually shows them sorted, and often
-shows one page of them. A set has no order and no first rows, so a
-caller with only a set must sort the whole result and cut it after
-every change. Three sections move that work into the query.
-`:order-by` puts the rows in an order, `:offset` skips rows from the
-front, and `:limit` keeps no more than the number of rows it names.
-The rows that remain are the **window**.
-
-**A query with any of the three sections returns a vector of rows in
-order, where it would otherwise return a set.** The rows are the same
-rows: each distinct row appears once, and each has one entry for each
-`:find` term.
-
-```clojure
-(d/q '[:find ?pay ?name
-       :where [?e :name ?name] [?e :salary ?pay]
-       :order-by [?pay :desc]
-       :limit 2]
-     db)
-;; => [[120000 "Maya"] [105000 "Nora"]]
-```
-
-The query finds three rows, puts the highest salary first and returns
-the first two.
-
-### An order term is an element of `:find` { #order-terms }
-
-`:order-by` holds one or more **order terms**. A term names an element
-of `:find` exactly as it is written there: a variable, or an
-[aggregate](aggregates.md) such as `(count ?e)`. Written alone, a term
-puts the lowest value first. Written as `[element :asc]` or
-`[element :desc]`, it gives the direction. The first term decides the
-order, and each later term decides between rows that the terms before
-it leave level.
-
-```clojure
-(d/q '[:find ?dept ?name
-       :where [?e :dept ?dept] [?e :name ?name]
-       :order-by ?dept [?name :desc]]
-     db)
-;; => [[:engineering "Maya"] [:engineering "Bob"] [:sales "Nora"]]
-```
-
-An aggregate is ordered by its value for each group, so a query can
-return the largest groups.
-
-```clojure
-(d/q '[:find ?dept (count ?e)
-       :where [?e :dept ?dept]
-       :order-by [(count ?e) :desc]
-       :limit 1]
-     db)
-;; => [[:engineering 2]]
-```
-
-A term must be in `:find` so that every row carries the values that
-place it. A term that names anything else is rejected with “An
-:order-by term must be an element of :find. Add it to :find to order
-by it”.
-
-A [pulled column](#pull-in-find) has no order of its own, and a term
-that names one is rejected with “A pulled column has no order. Order
-by a variable of :find”. To order the maps of entities, put the
-variable that orders them in `:find` beside the pull.
-
-```clojure
-(d/q '[:find ?pay (pull ?e [:name])
-       :where [?e :salary ?pay]
-       :order-by [?pay :desc]
-       :limit 2]
-     db)
-;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
-```
-
-The rows are put in order and cut before any entity is pulled, so the
-query above reads the names of two employees however many have a
-salary.
-
-### The rest of the row places rows that the terms leave level { #ties }
-
-No two rows of a result are level. Where every order term gives the
-same answer for two rows, the other elements of `:find` decide, from
-the left, lowest first. The order therefore depends on the rows alone,
-and a query run twice on the same database returns the same vector.
-
-The query below orders by department alone, highest first. Bob and
-Maya are level, and their names place them.
-
-```clojure
-(d/q '[:find ?dept ?name
-       :where [?e :dept ?dept] [?e :name ?name]
-       :order-by [?dept :desc]]
-     db)
-;; => [[:sales "Nora"] [:engineering "Bob"] [:engineering "Maya"]]
-```
-
-For a pulled column, the value that places a row is the ID of the
-pulled entity.
-
-### Values are compared in one fixed order { #order-of-values }
-
-Values of one type are in the order of that type.
+[`:order-by`](query-order.md#order-terms) compares the values of a
+term. Values of one type are in the order of that type.
 
 | Type | Order |
 | --- | --- |
@@ -1434,135 +397,176 @@ Values of one type are in the order of that type.
 | Sets and maps | A set by its elements in order, a map by its entries in the order of their keys. |
 
 A column of an [`:any` attribute](values.md#schema) can hold values of
-several types. They are placed by type first, in the order of the
-table: booleans, numbers, strings, keywords, symbols, UUIDs, vectors
-and lists, sets, then maps.
+several types. They are placed by type first, in this order: booleans,
+numbers, strings, keywords, symbols, UUIDs, vectors and lists, sets,
+then maps.
 
 Strings have no other order. No clause computes a string, so a query
 cannot order by a name in lower case unless an attribute holds it. An
 application that needs an order that ignores case, or the order of a
 language, either stores the key to sort by in an attribute of its own
-and orders by that, or leaves the three sections out and
-[sorts the result where it is used](re-frame2.md#ordering).
+and orders by that, or leaves `:order-by`, `:limit` and `:offset` out
+and [sorts the result where it is used](re-frame2.md#ordering).
 
-### `:limit` and `:offset` cut the window { #limit-and-offset }
+## Each message, its cause and where it is explained { #messages }
 
-`:offset n` skips the first `n` rows of the order. `:limit n` keeps at
-most `n` of the rows that follow. Each takes one whole number, zero
-or more. Either may be written without the other.
+A query that is refused throws an error, and `ex-message` gives the
+text in the first column. The tables hold every message that `d/q`,
+`d/materialise`, a live query or `d/derive` gives for a query. Where
+a message takes a name, a number or a form from the query, the table
+shows it with an example in that place, such as the rule `paid` or
+the variable `?least`.
 
-Either may also be written without `:order-by`. The rows are then in
-the order that places level rows: the elements of `:find` from the
-left, lowest first.
+Most refusals are found when the query is compiled, before any fact
+is read. The others are found while the query runs, and their causes
+speak of a match or a row.
 
-```clojure
-(d/q '[:find ?name :where [_ :name ?name] :limit 2] db)
-;; => [["Bob"] ["Maya"]]
-(d/q '[:find ?name :where [_ :name ?name] :offset 2] db)
-;; => [["Nora"]]
-```
+### The query as a whole { #messages-query }
 
-A window can be empty, and its value is then the empty vector. That is
-the answer for a limit of zero, for an offset at or past the number of
-rows, and for a query that matches nothing.
-
-```clojure
-(d/q '[:find ?name :where [_ :name ?name] :order-by ?name :offset 3] db) ;; => []
-```
-
-A limit or an offset can be an [`:in` variable](#inputs) that is given
-a whole number. One query then answers every page.
-
-```clojure
-(def page
-  '[:find ?name
-    :in $ ?size ?from
-    :where [_ :name ?name]
-    :order-by ?name
-    :limit ?size
-    :offset ?from])
-
-(d/q page db 2 0) ;; => [["Bob"] ["Maya"]]
-(d/q page db 2 2) ;; => [["Nora"]]
-```
-
-A [view](views.md#windows) accepts the same three sections and keeps
-its window current as transactions arrive.
-
-### Each form of `:find` shows the window { #ordered-forms }
-
-The three sections go with every [form of `:find`](#find-forms). The
-rows are put in order and cut as described above, and the form is
-then made from the window.
-
-| Form | With an order, `d/q` returns | With no match |
+| Message | Cause | Explained in |
 | --- | --- | --- |
-| Relation | A vector of rows in order | `[]` |
-| Relation with `:keys`, `:strs` or `:syms` | A vector of maps in order | `[]` |
-| Collection | A vector of values in order | `[]` |
-| Tuple | The first row of the window | `nil` |
-| Scalar | The first value of the window | `nil` |
+| `Queries must be vectors` | The query is a list, or some other value that is not a vector. | [Sections](#query-shape) |
+| `Missing query section` | A value stands before the first keyword of the query. | [Sections](#query-shape) |
+| `Unexpected or duplicate query section` | A section is written twice, or a keyword that names no section stands in `:find`, `:with`, `:in` or `:where`. | [Sections](#query-shape) |
+| `Expected :find, :where and one argument for each :in binding` | `:find` or `:where` is missing or empty, `:in` does not begin with `$`, or the arguments are more or fewer than the bindings. | [What an argument may be](#argument-values) |
+| `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
+| `Invalid computed query form` | A list of the query is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
 
-```clojure
-(d/q '[:find ?name ?pay :keys name pay
-       :where [?e :name ?name] [?e :salary ?pay]
-       :order-by [?pay :desc]
-       :limit 2]
-     db)
-;; => [{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}]
+### `:in` and the arguments { #messages-in }
 
-(d/q '[:find [?name ...] :where [?e :name ?name] :order-by [?name :desc]] db)
-;; => ["Nora" "Maya" "Bob"]
-```
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]` | A binding has another shape: a second database, one binding inside another, or one that names no variable, such as `_` or `[_ ...]`. | [Bindings](#bindings) and [what the language omits](#limits) |
+| `An :in variable is bound twice` | Two bindings name one variable, or one binding names it twice. | [What an argument may be](#argument-values) |
+| `% is given twice in :in. A query takes one set of rules` | `:in` holds `%` more than once. | [Rules](query-rules.md#rules) |
+| `A collection input must be a collection or a sequence, such as a vector, a set or the result of map` | The argument of `[?x ...]` or of `[[?x ?y]]` is `nil`, a string, a number, a keyword or a JavaScript array or object. | [Collection inputs](query-inputs.md#collection-inputs) |
+| `A tuple input must be a vector, a list or a sequence with a value for each position` | The argument of `[?x ?y]`, or a tuple of a relation, is not a vector, a list or a sequence, or it has fewer items than the binding has positions. | [What an argument may be](#argument-values) |
 
-**The tuple and the scalar form return the first row of the order.**
-Without an order they return one row of several, and which one is not
-defined. With an order the row is the first after the offset, so the
-query below is the best-paid employee, and with `:offset 1` it is the
-second. Each takes one row, so a limit above one changes nothing, and
-a limit of zero gives `nil`.
+### Patterns and view clauses { #messages-patterns }
 
-```clojure
-(def best-paid
-  '[:find [?name ?pay]
-    :where [?e :name ?name] [?e :salary ?pay]
-    :order-by [?pay :desc]])
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected [entity known-attribute value]` | A pattern names an attribute that the schema does not declare, has a variable as its attribute, or has two positions or four. | [Patterns](query-patterns.md#patterns) |
+| `Expected a fact pattern` | A clause is neither a vector nor a list that the language reads: a number or a map, `(not …)` around two clauses, or `not-join`. | [What the language omits](#limits) |
+| `Unknown view or invalid tuple width` | A view clause names a view that the database does not hold, or gives more or fewer terms than the view has columns. | [View clauses](#view-clauses) |
+| `A view with a pulled column cannot be read by a view clause` | A view clause names a view whose query has a pull expression. | [Pulled columns of a view](views.md#pulled-columns) |
+| `A view with an order, a limit or an offset cannot be read by a view clause` | A view clause names a view whose query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
 
-(d/q best-paid db)                     ;; => ["Maya" 120000]
-(d/q (into best-paid [:offset 1]) db) ;; => ["Nora" 105000]
-```
+### Predicates and arithmetic { #messages-predicates }
 
-**A collection is ordered by its one term.** The collection form has
-one term, and an order term is an element of `:find`, so a vector of
-names can be in the order of the names and in no other. A collection
-of [pulled maps](#pull-in-find) is in the order of the entities' IDs,
-since a pulled column is placed by its ID. To put maps in the order
-of a value, name the value in `:find` beside the pull and take rows,
-or maps of rows.
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected a binary predicate or an arithmetic expression with a fresh output` | A predicate or an expression is not well formed. Its operator is not one of the language's, it has more or fewer than two operands, an operand is a variable that is not yet bound, a predicate has an output, or the output of an expression is missing, is no variable or is already bound. A call to any other function gets this message too. | [A clause can use only what earlier clauses bound](query-predicates.md#bound-before-use) |
+| `Expected numeric operands` | A match reached `<`, `<=`, `>`, `>=` or an arithmetic expression with an operand that is not a number. | [Predicates](query-predicates.md#predicates) |
+| `Expected two strings` | A match reached a text predicate with an operand that is not a string. | [Text predicates](query-predicates.md#text-predicates) |
+| `Non-finite arithmetic result` | A match reached an expression that divides by zero, or whose result is too large for a JavaScript number. | [Arithmetic](query-predicates.md#arithmetic) |
 
-```clojure
-(d/q '[:find ?pay (pull ?e [:name]) :keys pay person
-       :where [?e :salary ?pay]
-       :order-by [?pay :desc]
-       :limit 2]
-     db)
-;; => [{:pay 120000 :person {:db/id 101 :name "Maya"}} {:pay 105000 :person {:db/id 103 :name "Nora"}}]
-```
+### Negation, `missing?` and `get-else` { #messages-absence }
 
-### What the three sections reject { #order-refusals }
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Negation requires bound variables or wildcards. Nil is not a fact.` | A variable in the pattern of a `not` is bound neither by `:in` nor by an earlier clause. | [Negation](query-absence.md#negation) |
+| `not takes a pattern, such as (not [?entity :attribute ?value]). A predicate, an arithmetic expression or get-else cannot stand inside it` | A `not` holds a predicate, an arithmetic expression or a `get-else`. | [Negation](query-absence.md#negation) |
+| `not takes a pattern. The negation of [(missing? $ ?entity :attribute)] is the pattern [?entity :attribute _]` | A `not` holds a `missing?`. | [`missing?`](query-absence.md#missing) |
+| `Expected [(missing? $ ?entity :attribute)]` | A `missing?` does not hold `$`, an entity and an attribute and nothing more, or an output follows it. | [`missing?`](query-absence.md#missing) |
+| `missing? needs a known attribute` | The attribute of a `missing?` is not declared, or is the name of a view. | [`missing?`](query-absence.md#missing) |
+| `missing? needs a bound entity` | The entity of a `missing?` is a variable that is not yet bound. | [`missing?`](query-absence.md#missing) |
+| `Expected [(get-else $ ?entity :attribute default) ?value]` | A `get-else` does not hold `$`, an entity, an attribute and a default and nothing more, or it is not followed by exactly one output. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a known attribute` | The attribute of a `get-else` is not declared, or is the name of a view. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a single-valued attribute. A pattern binds each value of a many-valued one` | The attribute of a `get-else` is many-valued. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a bound entity` | The entity of a `get-else` is a variable that is not yet bound. | [What `get-else` rejects](#get-else-refusals) |
+| `The default of get-else is a value or a bound variable` | The default is a variable that is not yet bound, or `_`. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else binds a variable` | The output of a `get-else` is not a variable. | [What `get-else` rejects](#get-else-refusals) |
+| `get-some is not supported. [(get-else $ ?entity :attribute default) ?value] binds the value of one attribute, or a default` | A clause calls `get-some`. | [What `get-else` rejects](#get-else-refusals) |
 
-| Form | Message |
-| --- | --- |
-| A term that is not an element of `:find` | “An :order-by term must be an element of :find. Add it to :find to order by it” |
-| A term in a vector that is not `[element :asc]` or `[element :desc]`, or `nil` as a term | “An :order-by term is an element of :find, or [element :asc] or [element :desc]” |
-| A direction after a term and outside brackets, as in `:order-by ?pay :desc` | “An :order-by term with a direction is written in brackets, as in [?pay :desc]” |
-| Another keyword as a term, as in `:order-by :pay` | “An :order-by term is an element of :find, or [element :asc] or [element :desc], and :pay is not a section of a query” |
-| A pull expression as a term | “A pulled column has no order. Order by a variable of :find” |
-| One element named by two terms | “An :order-by names each element once” |
-| `:order-by` with no term | “Expected at least one term after :order-by” |
-| A limit that is negative, not whole, not a number, `nil`, missing, or a variable that `:in` does not bind to one value | “:limit takes a whole number, zero or more, or an :in variable that is given one” |
-| A keyword as a limit, as in `:limit :all` | “:limit takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query” |
-| The same for an offset | The two messages above, with `:offset` for `:limit` |
+### `or` and `or-join` { #messages-or }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected at least one branch` | An `or` or an `or-join` has no branch. | [`or`](query-or.md#or) |
+| `Expected (and clause …)` | An `(and)` group holds no clause. | [`or`](query-or.md#or) |
+| `An (and …) group is only a branch of or` | An `(and …)` group stands in `:where` outside any `or`. | [`or`](query-or.md#or) |
+| `Every branch of or must bind the same variables` | A variable that the `or` is the first to bind is bound by some of its branches and not by others. | [`or`](query-or.md#or) |
+| `Expected (or-join [?variable …] branch …)` | The vector of an `or-join` is missing, lists a variable twice or holds something that is not a variable, such as the vector of required variables in `(or-join [[?x] ?y] …)`. | [`or-join`](query-or.md#or-join) |
+| `Every branch of or-join must bind each listed variable that is not yet bound` | A listed variable that nothing has bound yet is left unbound by a branch. | [`or-join`](query-or.md#or-join) |
+| `A branch of or-join uses ?least from outside it. List a variable in the vector of the or-join to use its value in a branch` | A branch needs the value of a variable that is bound outside the `or-join` and that the vector does not list. | [`or-join`](query-or.md#or-join) |
+
+### Rules and calls { #messages-rules }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `(well-paid …) reads as a call to a rule, and the query was given no rules. Pass them as an input, with :in $ % and the rules after the database` | A clause is a list that begins with a name, and `:in` has no `%`. | [Rules](query-rules.md#rules) |
+| `Rules are a vector of definitions, each [(name ?variable …) clause …]` | The argument of `%` is not a vector or a list of definitions. | [How rules are checked](#rule-checks) |
+| `A rule is [(name ?variable …) clause …], with at least one variable and one clause` | A definition has no name, no variable in its head or no clause in its body. | [How rules are checked](#rule-checks) |
+| `A rule cannot be named or, which a query reads as its own word` | A rule is named `and`, `or`, `or-join`, `not`, `not-join`, `$`, `%`, `_`, `.` or `...`. | [How rules are checked](#rule-checks) |
+| `The head of rule paid can begin with a vector of the variables that arrive bound, as in [(paid [?a ?b] ?c) …]. The vector comes first and holds at least one variable` | A head holds a vector that is empty or is not its first item. A head can begin with a vector of variables, as in Datomic, and they are read with the others. | [How rules are checked](#rule-checks) |
+| `The head of rule paid lists each of its variables once, and holds no constant. A value is tested in the body, as in [(= ?x 1)], or given by the call` | A head holds a constant, or one variable twice. | [How rules are checked](#rule-checks) |
+| `A clause of a rule is a vector or a list. Rule paid holds :salary` | A body holds something that is neither, such as a keyword. | [How rules are checked](#rule-checks) |
+| `Rule paid lists ?x in its head, and no clause of its body uses it` | A variable of a head stands in no clause of its body. | [How rules are checked](#rule-checks) |
+| `Rule paid is defined with 1 and with 2 arguments. Every definition of a rule takes the same number` | Two definitions of one name list different numbers of variables. | [Several definitions](query-rules.md#rule-definitions) |
+| `After $ a call names its rule, as in ($ rule ?x)` | A call that begins with `$` has no name after it. | [How rules are checked](#rule-checks) |
+| `No rule is named paid. The rules given are: senior, well-paid` | A call names a rule that the set does not define. | [How rules are checked](#rule-checks) |
+| `Rule well-paid takes 1 argument, and this call gives 2` | A call gives more or fewer arguments than the head has variables. | [How rules are checked](#rule-checks) |
+| `An argument of a call is a variable, a constant or _. (inc ?x) is a list, and a call does not evaluate one` | An argument of a call is a list. | [How rules are checked](#rule-checks) |
+| `Rule above calls itself, through above → above. A call is replaced by the clauses of its rule, so a rule cannot be recursive. d/closure maintains every pair that a reference attribute reaches in one or more steps` | A rule reaches itself, directly or through other rules. | [A rule cannot call itself](query-rules.md#recursive-rules) |
+| `The call to rule a is more than 100 rules deep, under a → b → c → d → …. A chain of rules that long is not supported` | A call stands more than 100 rules deep. | [The limits on calls](#rule-checks) |
+| `The rules of this query come to more than 1,000 calls once each call is replaced by its clauses. A rule of several definitions that calls another multiplies the clauses. The count ran out in rule senior` | One query replaces more than 1,000 calls. | [The limits on calls](#rule-checks) |
+| `not takes one pattern, so a rule called inside it has one definition whose body is one pattern, such as [(flagged ?e) [?e :flag true]]` | A call inside `not` names a rule of several definitions, or one whose body is not a single pattern. | [A call inside `not`](#rule-checks) |
+| `A rule called inside not gives one pattern, in which a variable of its own or one that the call leaves blank is written _. ?x stands twice in [?x :manager ?x], and _ cannot say that the two are the same` | Inside `not`, the pattern of the rule holds one such variable in two positions. | [A call inside `not`](#rule-checks) |
+| `Expected [entity known-attribute value]. The clause comes from a call to rule well-paid` | Any message of these tables, for a clause that the body of a rule gave. The sentence that names the rule is added to it. | [How rules are checked](#rule-checks) |
+
+### `:find`, its forms and the names of a row { #messages-find }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected at least one :find term` | `:find` names nothing to return. | [The result](query-patterns.md#results) |
+| `Invalid :find term or unbound variable` | A term of `:find` is a variable that `:where` does not bind, an aggregate that the language does not have, or something that is no term. | [The result](query-patterns.md#results) |
+| `A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find` | A collection or a tuple form stands beside another term. | [Forms](query-forms.md#find-forms) |
+| `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, or something that is no term. | [Forms](query-forms.md#find-forms) |
+| `A dot ends the scalar form, which is one element and then the dot, as in [:find ?name . :where …]` | A dot stands in `:find` and does not end it. | [Forms](query-forms.md#find-forms) |
+| `The collection form is one element and then ..., as in [:find [?name ...] :where …]` | A vector that ends in `...` holds more than one term, or none. | [Forms](query-forms.md#find-forms) |
+| `... ends the collection form, which is a vector of one element and then ..., as in [:find [?name ...] :where …]` | `...` stands in `:find` outside a vector. | [Forms](query-forms.md#find-forms) |
+| `The tuple form holds the elements of one row, as in [:find [?name ?age] :where …]` | The vector of a tuple form is empty, or holds something that is no term. | [Forms](query-forms.md#find-forms) |
+| `A dot ends :find in the scalar form, so it goes before :with, as in [:find (sum ?pay) . :with ?e :where …]` | A dot stands in `:with`. | [`:with`](aggregates.md#with) |
+| `Unbound variable in :with` | `:with` names a variable that `:where` does not bind. | [`:with`](aggregates.md#with) |
+| `Expected a finite aggregate number` | A row reached `sum`, `avg`, `min` or `max` with a value that is not a finite number, or a sum is too large for a JavaScript number. | [The six aggregate functions](aggregates.md#aggregate-functions) and [overflow](aggregates.md#when-a-result-overflows) |
+| `Expected one of :keys, :strs and :syms, since a row becomes one map` | A query has two of the three sections. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes a symbol for each :find element, as in :keys name age` | A name is not a symbol. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes a symbol for each :find element, as in :keys name age, and :name is not a section of a query` | A name is written as a keyword, which is read as a section. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes one name for each :find element: 2 here, and 1 given` | There are more or fewer names than terms of `:find`. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys names each position once, since two positions cannot share a key` | A name is given twice. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys, :strs and :syms name the positions of a row, so they go with rows or with the tuple form. The scalar form gives a value, not a row` | A section of names stands with the scalar or the collection form. | [Rows as maps](query-forms.md#return-maps) |
+
+The messages of `:strs` and `:syms` begin with their own keyword.
+These messages call a term of `:find` an element.
+
+### Pull expressions { #messages-pull }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected (pull ?entity pattern) in :find` | A pull expression does not hold a variable and a pattern, with or without `$` before them. | [Pull in a query](query-pull.md#pull-in-find) |
+| `A pull pattern is a vector, or an :in variable that is given one` | The pattern is neither a vector nor an input that holds one. | [Pull in a query](query-pull.md#pull-in-find) |
+| `A pulled variable must be bound to entity IDs` | A row, inside the window or outside it, holds a value that is not an entity ID in a pulled column. | [Pulled IDs](query-pull.md#pulled-ids) and [every row](#pulled-ids-in-every-row) |
+| `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a set holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](#pulled-map-depth) |
+
+A pull pattern that is wrong gets the message that
+[`d/pull`](pull.md#attribute-vector) gives for it.
+
+### `:order-by`, `:limit` and `:offset` { #order-refusals }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `An :order-by term must be an element of :find. Add it to :find to order by it` | An order term names something that is not a term of `:find`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term is an element of :find, or [element :asc] or [element :desc]` | An order term is a vector that is not a term with `:asc` or `:desc`, or it is `nil`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term with a direction is written in brackets, as in [?pay :desc]` | A direction stands after an order term and outside brackets, as in `:order-by ?pay :desc`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term is an element of :find, or [element :asc] or [element :desc], and :pay is not a section of a query` | Another keyword stands as an order term, as in `:order-by :pay`. | [Order terms](query-order.md#order-terms) |
+| `A pulled column has no order. Order by a variable of :find` | An order term names a pull expression. | [Order terms](query-order.md#order-terms) |
+| `An :order-by names each element once` | Two order terms name one term of `:find`. | [Order terms](query-order.md#order-terms) |
+| `Expected at least one term after :order-by` | `:order-by` holds no order term. | [Order terms](query-order.md#order-terms) |
+| `:limit takes a whole number, zero or more, or an :in variable that is given one` | A limit is negative, not whole, not a number, `nil` or missing, or it is a variable that `:in` does not bind to one value. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:limit takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query` | A keyword stands as a limit, as in `:limit :all`. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:offset takes a whole number, zero or more, or an :in variable that is given one` | The same faults in an offset. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:offset takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query` | A keyword stands as an offset. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
 
 A keyword in a query starts a section, so a keyword that is written
 where a term or a number belongs is read as a section that does not
@@ -1581,51 +585,52 @@ section.
 sections, and a [view clause](#view-clauses) cannot read a view that
 has one. Both are described under [views](views.md#windows).
 
-## A clause can use only what earlier clauses bound { #clause-order }
+### A query given to `d/derive` { #messages-derive }
 
-The binding rules follow the order in which the clauses are written.
-A variable is bound from the clause that first binds it onwards: an
-input from the start, a pattern variable from its pattern and the
-result of an expression from that expression.
-
-Each kind of clause has its own requirement.
-
-| Clause | Must already be bound | Binds |
+| Message | Cause | Explained in |
 | --- | --- | --- |
-| Pattern | Nothing | Each of its variables that is not yet bound |
-| View clause | Nothing | Each of its variables that is not yet bound |
-| Predicate | Every variable among its operands | Nothing |
-| Arithmetic expression | Every variable among its operands. Its result must not be bound. | Its result |
-| `get-else` | Its entity, and its default where that is a variable | Its result, where that is not yet bound |
-| `missing?` | Its entity | Nothing |
-| Negation | Every variable in its pattern | Nothing |
-| `or` | What each branch needs, by the rules of its own clauses | The variables its branches bind, which are the same in every branch |
-| `or-join` | What each branch needs among the listed variables | Each listed variable that is not yet bound |
-| Call to a [rule](#rules) | What the clauses of the rule need, once each head variable stands for its argument | What those clauses bind among the arguments |
+| `A derived attribute is made of [entity value] rows. Write :find ?entity ?value, with no collection, tuple or scalar form and no :keys, :strs or :syms` | The query is in the collection, the tuple or the scalar form, or names the positions of its rows. | [The forms of a view](views.md#forms) |
+| `Derived attributes require [entity value] results` | `:find` has more or fewer than two terms. | [`d/derive`](derive.md#derive) |
+| `A derived attribute cannot hold a pulled map` | A term of `:find` is a pull expression. | [`d/derive`](derive.md#derive) |
+| `A derived attribute cannot have an order, a limit or an offset` | The query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
 
-`:find` and `:with` may name only variables that are bound by the end
-of `:where`.
+## A view clause matches the rows of a view { #view-clauses }
 
-These rules are checked when the query is compiled, before any fact is
-read. The type of an operand is checked later, when a match reaches
-the clause. The query below puts its predicate first, where `?pay` is
-not yet bound. With the predicate after the `:salary` pattern, the
-same clauses are accepted.
+A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
+of a [materialised view](views.md#composing-views) where a pattern
+matches the facts of an attribute. The view must already exist in the
+database being queried, and the clause gives one constant, variable or
+`_` for each column of the view. A view clause can be a branch of an
+[`or`](query-or.md#or), and a
+[negation](query-absence.md#negation) holds one pattern or one view
+clause.
 
-```clojure
-(try
-  (d/q '[:find ?name
-         :where [(>= ?pay 100000)] [?e :salary ?pay] [?e :name ?name]]
-       db)
-  (catch :default error (ex-message error)))
-;; => "Expected a binary predicate or an arithmetic expression with a fresh output"
-```
+## Which parts of a query a view, a live query and a derived attribute take { #same-query-elsewhere }
 
-The written order also decides how much work a query does, as
-[How a query runs](execution.md#clause-order) describes. `d/q` can
-read the columns in another order, as in
-[late materialisation](execution.md#late-materialisation), and a
-result never depends on that reordering.
+`d/q` computes its answer from the database it is given. It keeps no
+result: a second call computes the answer again. `d/materialise`, a
+live query and `d/derive` take a query vector as `d/q` does and keep
+its result current. `d/q`, a view and a live query are compared under
+[choosing between `d/q`, a view and a live query](views.md#choosing).
+
+| Part of a query | `d/materialise` | Live query | `d/derive` |
+| --- | --- | --- | --- |
+| Inputs and rules | Yes, [fixed when the view is made](views.md#a-views-inputs-are-fixed) | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
+| Negation | [Yes](differential.md#negation) | Yes | Yes |
+| Disjunction | [Yes](differential.md#or) | Yes | Yes |
+| Optional value | [Yes](differential.md#get-else) | Yes | [Yes](derive.md#derive) |
+| The forms of `:find` and the names of a row | [Every form](views.md#forms) | [Every form](re-frame2.md#forms) | [No](views.md#forms). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
+| Pull expression | [Yes](views.md#pulled-columns), with [a limit on the depth of a map](#pulled-map-depth) in every form | [Yes](re-frame2.md#pulled-columns) | [No](derive.md#derive) |
+| `:order-by`, `:limit` and `:offset` | [Yes](views.md#windows) | [Yes](re-frame2.md#sorted-pages) | [No](views.md#windows) |
+
+A query with rules is the query written out, so a view of it is
+maintained as a view of the clauses is. A view and a live query make
+the value of a form from the rows that `d/q` finds: the same values
+in a collection, and one row of the same result in a tuple or a
+scalar. The order of a collection is not defined, and it can differ
+between a fresh query and a view of the same query on the same
+database. A derived attribute stores one value for each entity, which
+is why its query returns rows of an entity and a value and no map.
 
 ## What the language omits { #limits }
 
@@ -1665,24 +670,26 @@ In `:where`:
   branch of an `or`.
 * **Negation of several clauses.** `(not …)` holds one pattern or one
   view clause. There is no `not-join` and no `not` around a group of
-  clauses.
-* **Recursive rules.** A [rule](#rules) cannot call itself, directly
-  or through another rule, so a query cannot recurse. The one
-  recursive computation is the
+  clauses. A predicate, an arithmetic expression, a `get-else` or a
+  `missing?` inside `not` is rejected with a message that says what
+  `not` takes.
+* **Recursive rules.** A [rule](query-rules.md#recursive-rules)
+  cannot call itself, directly or through another rule, so a query
+  cannot recurse. The one recursive computation is the
   [transitive closure](recursion.md#closure) of a reference attribute,
   which `d/closure` maintains as an attribute that a pattern can
   match. Rules are given as data, not as a string to be read.
 * **Functions.** A predicate or an expression uses one of the
-  operators on this page, with two operands. `get-else` and
-  `missing?` are the only built-ins that read the database. A query
-  cannot call a ClojureScript function or any other built-in, such as
-  `get-some` or `ground`.
+  operators in [the table of clauses](#query-shape), with two
+  operands. `get-else` and `missing?` are the only built-ins that read
+  the database. A query cannot call a ClojureScript function or any
+  other built-in, such as `get-some` or `ground`.
 
 In `:in`:
 
 * **More than one database.** `:in` names one database, `$`.
 * **Nested bindings.** A binding has one of the
-  [four shapes](#inputs). A binding inside a binding, such as
+  [four shapes](#bindings). A binding inside a binding, such as
   `[[?x ?y] ...]` or `[?x [?y ...]]`, is rejected. So is a binding
   that names no variable and would ignore its argument: a lone `_`,
   `[_ ...]`, `[_ _]` and `[[_ _]]`.
@@ -1694,8 +701,9 @@ In `:find`:
   way to add one.
 
 The sections that order are EvaCol's own, and they have a limit of
-their own. [`:order-by`](#order-terms) names elements of `:find` and
-compares [values in one fixed order](#order-of-values), in which
-strings go by code unit. An order by a computed key, an order that
-ignores case and the order of a language are a sort in the caller,
-and [a subscription](re-frame2.md#ordering) is the place for it.
+their own. [`:order-by`](query-order.md#order-terms) names terms of
+`:find` and compares [values in one fixed order](#order-of-values), in
+which strings go by code unit. An order by a computed key, an order
+that ignores case and the order of a language are a sort in the
+caller, and [a subscription](re-frame2.md#ordering) is the place for
+it.

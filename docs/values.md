@@ -17,7 +17,7 @@ back into a database.
 `d/empty-db` returns a database that has a schema and no facts.
 `d/db-with` takes a database and a transaction and returns another
 database. Every function that reads, such as
-[`d/q`](queries.md#query-shape) and [`d/pull`](pull.md#pull), takes the
+[`d/q`](query-patterns.md#running-a-query) and [`d/pull`](pull.md#pull), takes the
 database to read as an argument. The library keeps no current database
 of its own and has [no connection object](datascript.md#no-connection).
 The program holds the values it wants, for example in a var, an atom

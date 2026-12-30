@@ -37,10 +37,10 @@ keeps the steps in the order of the clauses. A
 [materialised view](views.md) compiles its query once, with the same
 compiler, and keeps [the same steps](differential.md#steps).
 
-Two things add to that. An [`or`](queries.md#or) is one step, and it
+Two things add to that. An [`or`](query-or.md#or) is one step, and it
 holds a list of steps for each of its branches, compiled in the same
 way from what is bound where the `or` stands. A
-[collection or relation input](queries.md#collection-inputs) is a step
+[collection or relation input](query-inputs.md#collection-inputs) is a step
 that joins the rows of the input. It stands just before the first
 clause that names one of its variables, so that the clause finds them
 bound. The exception is a pattern that can find its value by entity ID
@@ -140,7 +140,7 @@ A call pays for a compile in these cases.
 * **A collection input is empty.** No match can start, so the query
   compiles to nothing that is worth keeping.
 
-A set of [rules](queries.md#rules) is part of the query, since each
+A set of [rules](query-rules.md#rules) is part of the query, since each
 call to a rule was replaced by the clauses of that rule when the query
 was compiled. The steps are therefore reused when the next call passes
 the same rules: the same object, or rules that equal it in every item
@@ -159,7 +159,7 @@ call.
 
 Run step by step, a query passes a set of bindings through the steps
 one after another. It starts with a single binding, which holds the
-scalar and tuple [`:in` inputs](queries.md#inputs) if the query has
+scalar and tuple [`:in` inputs](query-inputs.md#inputs) if the query has
 any. A pattern step extends each binding with every row that matches
 it, and drops a binding that matches none. A negated pattern keeps a
 binding only when no row matches. A predicate keeps a binding when its
@@ -168,7 +168,7 @@ binding. An input step extends each binding with every row of its
 collection, or, when its variables are already bound, keeps the
 bindings whose values are among those rows. An `or` step gives the
 same bindings to every branch and passes on what each branch produces.
-A [`get-else`](queries.md#get-else) step reads its attribute by entity
+A [`get-else`](query-absence.md#get-else) step reads its attribute by entity
 ID for each binding and adds the value it finds, or the default. It
 drops no binding. After the last step, `:find` turns the bindings
 into rows, and the result set holds each distinct row once.
@@ -195,7 +195,7 @@ expression clauses, each on the result of the one before, runs. One of
 a few thousand such clauses exceeds the call stack of the JavaScript
 engine, which then throws a `RangeError`.
 
-A [pull expression](queries.md#pull-in-find) is not a step. The steps
+A [pull expression](query-pull.md#pull-in-find) is not a step. The steps
 and `:find` produce rows that hold an entity ID in its column. The
 distinct IDs of the column are then sorted and pulled in
 [one batch](pull.md#nested-batches), and each row gets its map. An
@@ -414,7 +414,7 @@ names the pattern's variable first and compares it with a constant or
 an input, using an operator that the column can scan for. `=` and
 `not=` are scanned on every type. `<`, `<=`, `>` and `>=` against a
 number are scanned on `:int`, `:long`, `:double` and `:ref`. The
-[text predicates](queries.md#text-predicates) against a string are
+[text predicates](query-predicates.md#text-predicates) against a string are
 scanned on `:string`.
 
 A pattern is not a membership test when it is negated, when it reads a
@@ -437,7 +437,7 @@ clauses that remain and on `:find`.
 | Anything else. | ID intersection over the leading membership tests. Each surviving ID starts one binding, and the remaining steps run step by step. With no leading membership test, the whole query runs step by step. |
 
 A query that begins with a
-[collection input](queries.md#collection-inputs) can use these
+[collection input](query-inputs.md#collection-inputs) can use these
 strategies as well. When the clauses that follow the collection start
 with a membership test, `d/q` can run those clauses once for each
 element, with the element as a constant, and unite the answers. The
@@ -670,7 +670,7 @@ output.
 An entity that lacks an output attribute drops out at that read, as
 the pattern requires. A stored `false` is a value and stays.
 
-A [`get-else`](queries.md#get-else) on the same entity is one more
+A [`get-else`](query-absence.md#get-else) on the same entity is one more
 output column. Its read gives the default where the column has no
 value, so no entity drops out there. That holds when its default is a
 constant or an `:in` input and its result is not tested by a later
@@ -945,7 +945,7 @@ many-valued attribute that follows a membership test.
 
 ## A window is selected, or cut from a sort { #windows }
 
-A query with [`:order-by`, `:limit` or `:offset`](queries.md#order-and-limit)
+A query with [`:order-by`, `:limit` or `:offset`](query-order.md#order-and-limit)
 runs its clauses as any query does and arrives at the same set of
 rows. The order is applied to that set, in one of two ways.
 
@@ -981,9 +981,9 @@ values.
 ;; => [[120000 "Maya"]]
 ```
 
-A [pull expression](queries.md#pull-in-find) is filled in last, for
+A [pull expression](query-pull.md#pull-in-find) is filled in last, for
 the rows of the window alone. A
-[form of `:find`](queries.md#ordered-forms) is then made from the
+[form of `:find`](query-order.md#ordered-forms) is then made from the
 window. The tuple and the scalar form need its first row alone, so
 they ask for a window of one row.
 

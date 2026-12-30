@@ -11,7 +11,7 @@ So few lines are enough because the hard part of a rules engine is
 the matching, and a view already does it.
 
 The rules here pair a condition with an action. A Datalog
-[rule](queries.md#rules), which names a group of clauses for a query
+[rule](query-rules.md#rules), which names a group of clauses for a query
 to call, is a different thing with the same name.
 
 ## An engine matches, then acts, until nothing follows { #the-job }
@@ -241,7 +241,7 @@ orders is a second transaction, and it has consequences of its own.
 ```
 
 Both rows left `:reorder`, because each item now has an order that
-refers to it and the [negation](queries.md#negation) in the query no
+refers to it and the [negation](query-absence.md#negation) in the query no
 longer holds. The order for 100 nuts was given the ID `104`, and it
 entered `:approve`. The action of `approve` asks for one more fact.
 

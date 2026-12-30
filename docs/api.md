@@ -192,24 +192,24 @@ Explained in [EV per A](storage.md#datoms).
 Evaluates `query` against `db` and returns a set of rows. Each row is a
 vector with one element for each entry of `:find`: the value of a
 variable, the result of an aggregate, or the map of an entity for a
-[pull expression](queries.md#pull-in-find) such as
+[pull expression](query-pull.md#pull-in-find) such as
 `(pull ?e [:name])`. `inputs` supplies
-one argument for each [binding](queries.md#inputs) that follows `$` in
+one argument for each [binding](queries.md#bindings) that follows `$` in
 `:in`, in order: a value for a variable, a collection for
 `[?x ...]`, a tuple for `[?x ?y]`, a collection of tuples for
-`[[?x ?y]]` and a vector of [rules](queries.md#rules) for `%`.
+`[[?x ?y]]` and a vector of [rules](query-rules.md#rules) for `%`.
 
-`:find` can ask for [another form](queries.md#find-forms).
+`:find` can ask for [another form](query-forms.md#find-forms).
 `[?x ...]` returns a vector that holds the one value of each row,
 `[?x ?y]` returns one row and `?x .` returns one value. The last two
 return `nil` when nothing matches. With
-[`:keys`, `:strs` or `:syms`](queries.md#return-maps) each row is a
+[`:keys`, `:strs` or `:syms`](query-forms.md#return-maps) each row is a
 map.
 
 A query with
-[`:order-by`, `:limit` or `:offset`](queries.md#order-and-limit)
+[`:order-by`, `:limit` or `:offset`](query-order.md#order-and-limit)
 returns a vector of rows in order in place of the set. In
-[another form](queries.md#ordered-forms) it returns maps or values in
+[another form](query-order.md#ordered-forms) it returns maps or values in
 that order, or the first row.
 
 No result is kept between calls. Only the compiled steps of a query
@@ -218,8 +218,10 @@ are remembered, as
 the query has a section or a clause form that
 [the language omits](queries.md#limits).
 
-The language is defined in [Datalog queries](queries.md#query-shape)
-and [Aggregates](aggregates.md#basis). The evaluation is described in
+Explained in [Patterns and results](query-patterns.md#running-a-query)
+and the lessons after it. The language is defined in the
+[query reference](queries.md#query-shape) and
+[Aggregates](aggregates.md). The evaluation is described in
 [How a query runs](execution.md#access-paths).
 
 ## Views { #views }
@@ -232,7 +234,7 @@ the databases that descend from it, updates the result.
 
 `name` must be a keyword other than `:db/id` that is not already the
 name of an attribute or a view, and the call throws otherwise. `inputs`
-is as for `d/q`, [rules](queries.md#rules) included. The query may
+is as for `d/q`, [rules](query-rules.md#rules) included. The query may
 read a view registered earlier with a clause of the form
 `[(:view :other) ?x …]`.
 
@@ -261,7 +263,7 @@ attribute, as given to `d/empty-db`, without `:upsert?`. Throws when
 `spec` is not a map, when it sets `:upsert?`, when the query does
 not have exactly two `:find` terms, when one of them is a pull
 expression, when the query asks for a
-[form other than rows](queries.md#find-forms), or when it has
+[form other than rows](query-forms.md#find-forms), or when it has
 `:order-by`, `:limit` or `:offset`.
 
 The attribute can be pulled, queried and read with `d/view`. A

@@ -24,12 +24,12 @@ which `name` is both a view and an attribute.
   takes the same options as the entry for a stored attribute.
 * `query` has exactly two `:find` terms. The first column of every row
   is an entity ID and the second is that entity's value. Neither term
-  can be a [pull expression](queries.md#pull-in-find): an attribute
+  can be a [pull expression](query-pull.md#pull-in-find): an attribute
   holds values, and the call throws `A derived attribute cannot hold a
   pulled map`. The clauses can use
-  [`get-else`](queries.md#get-else), which gives every entity a value
+  [`get-else`](query-absence.md#get-else), which gives every entity a value
   where a pattern would leave some without one.
-* `inputs` are the query's [inputs](queries.md#inputs), fixed when
+* `inputs` are the query's [inputs](query-inputs.md#inputs), fixed when
   the attribute is defined.
 
 For example, the query below divides each annual salary by twelve, and
@@ -71,7 +71,7 @@ A derived attribute is read by pull, by a pattern and as a view.
   the definition of another view.
 * `d/view` returns all its rows as a set, because it is also a view. A
   [view clause](queries.md#view-clauses) reads those rows in a query.
-* A [pull expression](queries.md#pull-in-find) in `:find` reads it as
+* A [pull expression](query-pull.md#pull-in-find) in `:find` reads it as
   `d/pull` does. A view with a
   [pulled column](views.md#pulled-columns) shows the value that the
   same transaction gave the attribute.

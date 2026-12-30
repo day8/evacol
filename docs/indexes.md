@@ -112,7 +112,7 @@ unique attribute are indexed, and its plain string is not.
 A query never mentions an index. `d/q` uses the reverse index when a
 pattern supplies an exact value for an indexed attribute and leaves
 the entity open. Otherwise it reads the EV table. The value can be a
-constant in the pattern, a [query input](queries.md#inputs), or a
+constant in the pattern, a [query input](query-inputs.md#inputs), or a
 variable bound by an earlier pattern.
 [How a query runs](execution.md#access-paths) describes how each
 pattern gets its access path.
@@ -152,7 +152,7 @@ A reverse index is a map. It finds an entry by equality and keeps its
 keys in no order, so it serves a pattern that names one exact value
 and nothing else. A range predicate such as `[(>= ?pay 100000)]` scans
 the V column whether or not `:salary` is indexed. So does a
-[text predicate](queries.md#text-predicates) such as `starts-with?` on
+[text predicate](query-predicates.md#text-predicates) such as `starts-with?` on
 an indexed string. The
 [AVE order](about-indexes.md#why-keep-facts-in-several-orders) of a
 conventional EAV database keeps an attribute's values sorted, so it

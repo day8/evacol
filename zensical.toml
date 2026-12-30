@@ -10,13 +10,32 @@ extra_css = ["stylesheets/evacol.css"]
 nav = [
   { "Home" = "index.md" },
   { "Install and run" = "start.md" },
-  { "EAV and Datalog" = [
-    { "Introduction" = "eav.md" },
-    { "Database values" = "values.md" },
-    { "Pull" = "pull.md" },
-    { "Datalog queries" = "queries.md" },
+  { "EAV and Datalog" = "eav.md" },
+  { "Database values" = "values.md" },
+  { "Pull" = "pull.md" },
+  { "Queries" = [
+    { "Patterns and results" = "query-patterns.md" },
+    { "Inputs" = "query-inputs.md" },
+    { "Predicates and arithmetic" = "query-predicates.md" },
     { "Aggregates" = "aggregates.md" },
+    { "Absent values" = "query-absence.md" },
+    { "Or and or-join" = "query-or.md" },
+    { "Rules" = "query-rules.md" },
+    { "Forms of a result" = "query-forms.md" },
+    { "Pull in a query" = "query-pull.md" },
+    { "Order and limit" = "query-order.md" },
+    { "Query reference" = "queries.md" },
   ] },
+  { "Views" = [
+    { "Materialised views" = "views.md" },
+    { "Browser playground" = "playground.md" },
+  ] },
+  { "Built on views" = [
+    { "Derived attributes" = "derive.md" },
+    { "Transitive closure" = "recursion.md" },
+    { "A rules engine" = "rules.md" },
+  ] },
+  { "re-frame2 (optional)" = "re-frame2.md" },
   { "Storage" = [
     { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
@@ -30,17 +49,9 @@ nav = [
     { "How a query runs" = "execution.md" },
     { "WebAssembly SIMD" = "simd.md" },
   ] },
-  { "Views" = [
-    { "Materialised views" = "views.md" },
-    { "How a view is maintained" = "differential.md" },
-    { "Derived attributes" = "derive.md" },
-    { "Transitive closure" = "recursion.md" },
-    { "A rules engine" = "rules.md" },
-    { "Browser playground" = "playground.md" },
+  { "How views are maintained" = [
+    { "Signed changes through the steps" = "differential.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
-  ] },
-  { "re-frame2 (optional)" = [
-    { "Live queries" = "re-frame2.md" },
   ] },
   { "Performance" = [
     { "DataScript benchmarks" = "datascript-benchmarks.md" },
