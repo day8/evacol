@@ -133,6 +133,37 @@ ClojureScript build.
   a count for each value comes in the same order beside two
   comparisons as beside one, and that no typed array can be reached
   from a database value or from the rows it hands out.
+* **Writes to many-valued attributes.** The
+  [many-valued tests](https://github.com/day8/evacol/blob/main/test/evacol/many_valued_test.cljs)
+  run a seeded stream of transactions beside a plain model, a map
+  from each entity to its values. The stream writes eleven many-valued
+  attributes of every type, with and without a
+  [reverse index](indexes.md#reverse-index), in every form: `:db/add`,
+  `:db/retract`, a map with one value or with a collection, a
+  retracted attribute, a retracted entity, lookup refs, temporary IDs
+  and upserts. It adds a value that is present, retracts one that is
+  absent, and writes one value twice in a transaction. Two entities
+  hold more values than a block, in blocks of 16, 512 and 4,096 rows.
+  After each transaction the report, `d/datoms`, `d/pull`, two views,
+  two derived attributes and two live queries must agree with the
+  model, and databases kept along the way must still show what they
+  showed. The values of an entity
+  [have no order](values.md#replace-or-accumulate) that a caller may
+  rely on. The engine stores them in one all the same, and the model
+  predicts it, together with the order in which a report lists an
+  entity's changes, so a write that moved a value would fail. A second
+  test counts work and reads no clock. A transaction that adds one
+  value or three to an entity with 20,000 values, or retracts one, may
+  visit fewer than 64 of them, where making the set of the values or
+  packing their block again visits 20,000 or more. The test names the
+  writes that still do: one to a block of keywords or of values of
+  type `:any`, and a transaction that both adds a value and retracts
+  another. A third test counts searches: a transaction of 320 writes
+  to one entity searches its values eight times and then reads them
+  once, and one that adds 300 values to an indexed attribute searches
+  them not at all. A table of one entity with many values that was
+  hashed and then written to must have a hash of its own, whichever
+  way the write took through storage.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise

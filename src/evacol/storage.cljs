@@ -949,6 +949,39 @@
   (let [entry (get (:index table) v)]
     (if (or (nil? entry) (number? entry)) entry (first entry))))
 
+(defn- row-of
+  "The row at which block b holds the value v of e, or nil. The engine
+   searches from the first row of e: the numbers, or the dictionary for
+   the code of v and then the codes. In a block of distinct strings the
+   code is the row. A row past those of e is not a row of e."
+  [^Block b e v]
+  (when-some [i (first-row b e)]
+    (let [vs (.-vs b)
+          x (if-some [dict (.-dictionary b)] (code-for dict v) v)
+          j (if vs (.indexOf vs x i) x)]
+      (when (and (<= i j) (== e (entity-at b j))) j))))
+
+(defn lookup-few
+  "The values of e as `lookup` gives them, or nil when e has more than
+   eight: its ninth row is asked for, and no value is read."
+  [{:keys [blocks]} e]
+  (if-some [b (floor-block blocks e)]
+    (let [start (first-row b e)]
+      (cond
+        (nil? start) #{}
+        (== e (entity-at b (+ start 8))) nil
+        :else (run-values b start e)))
+    #{}))
+
+(defn held
+  "The value of e that equals v, as it is stored, or nil. A reverse index
+   says in one probe that e has no such value. Otherwise the rows of e
+   are searched once."
+  [{:keys [blocks index]} e v]
+  (when (or (nil? index) (contains? (entry-set (get index v)) e))
+    (when-some [b (floor-block blocks e)]
+      (when-some [i (row-of b e v)] (value-at b i)))))
+
 (defn- add-id [entry e]
   ;; The second entity turns the bare ID into a set. Two conj calls leave
   ;; the set at its exact size. A set literal is built with spare slots.
@@ -1111,7 +1144,9 @@
           span (- last-id base)
           es (when (or (.-es b) (not= span (dec n)))
                (let [ids (code-buffer (inc span) n)]
-                 (loop [j 0 dense? true]
+                 ;; The rows of a single entity are all at offset zero,
+                 ;; which the new array holds already.
+                 (loop [j (if (zero? span) n 0) dense? (or (pos? span) (== n 1))]
                    (if (= j n)
                      (when-not dense? ids)
                      (let [id (cond (< j i) (entity-at b j)
@@ -1134,7 +1169,9 @@
         (let [b (aget (.-blocks d) at) n (length b)
               i (if add?
                   (when (> e (entity-at b (dec n))) n)
-                  (when (> n 1) (single-row b e)))]
+                  ;; The row of an entity with one value, or of one value
+                  ;; among several.
+                  (when (> n 1) (row-of b e v)))]
           (when (some? i)
             (if (and add? (>= n (:block-size t)))
               (pack t (array pair) (inc at) 0)
@@ -1215,6 +1252,30 @@
                 (update :rows plus (- removed))
                 (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))
 
+(defn- alone
+  "Block b with the values of the pairs in `added` put before its rows,
+   when b holds the values of one entity, every pair is about that entity,
+   and the values are numbers or distinct strings. The packer makes this
+   block of the same rows: it sorts by entity alone, so the new values
+   come first and in their order, and it keeps the values of an entity in
+   one block. Here no row becomes a pair and nothing is sorted: the engine
+   copies the rows across. The block is a new one with a number of its
+   own. Nil leaves the block to the packer."
+  [^Block b added]
+  (let [e (.-base b)
+        vs (.-vs b)
+        dict (.-dictionary b)
+        k (alength added)
+        m (+ k (length b))
+        values (.map added (fn [pair] (nth pair 1)))]
+    (when (and (== e (entity-at b (dec (length b))))
+               (.every added (fn [pair] (== e (nth pair 0))))
+               ;; Codes behind a dictionary are packed again.
+               (not (and vs dict)))
+      (numbered e (js/Uint8Array. m)
+                (when vs (doto (new (.-constructor vs) m) (.set values) (.set vs k)))
+                (when dict (.concat values dict))))))
+
 (defn- rewrite [t k bucket delta]
   (let [additions (aget bucket 0)
         ;; Earlier groups may have moved this block, which keeps its first ID
@@ -1225,6 +1286,11 @@
             losing (aget bucket 2)]
         (or (when-let [patched (replacement b additions (aget bucket 1) delta)]
               (update t :blocks swap-block at patched))
+            (when-let [longer (when (zero? (aget bucket 1)) (alone b additions))]
+              (-> t
+                  (update :blocks swap-block at longer)
+                  (update :rows plus (alength additions))
+                  (update :bytes plus (- (block-bytes longer) (block-bytes b)))))
             (when (zero? (alength additions))
               (trimmed t at b losing delta (aget bucket 1)))
             ;; Additions are absent facts, so a row can only match a removal.

@@ -525,6 +525,29 @@ When no case applies, the engine packs the block again.
 3. It writes a new block list that has the new blocks in place of the
    old one.
 
+A block that holds the values of one entity is not packed in that way
+when the transaction only gives the entity more values. All its rows
+have the same ID, so sorting would move none of them, and the engine
+writes the block that packing would give without collecting a row: it
+copies the old rows into new arrays behind the new values, and the new
+block takes the old one's place in a new block list. An entity
+with more values than the [target](#block-size) has such a block, so
+one value more costs it a copy of its arrays, and no work for each of
+its rows. The engine takes this way for a block of numbers and for a
+block of direct strings. A block with codes is packed again.
+
+One value taken away, with nothing else written to the attribute, costs
+the same copy. The engine finds the row by a search of the block, also
+when the entity has other values there.
+
+The transaction finds its changes in the same manner. For an entity
+with more than eight values it does not read them all. It asks the
+block, or the [reverse index](indexes.md#reverse-index), about each
+value it is given, while it only adds values to the entity or takes one
+away and does nothing else to that attribute of it. After eight
+searches of the block, or on any other write, it reads all the values
+once.
+
 </details>
 
 ## `:block-size` sets the target rows in a block { #block-size }
