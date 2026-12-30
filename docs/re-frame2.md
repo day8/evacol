@@ -523,8 +523,9 @@ re-frame2 evaluates a frame's subscriptions again once an event has
 replaced app-db, so the handler of every live query runs after every
 event. A screen holds many subscriptions and most events concern few
 of them. What a live query pays for an event that is not its own
-therefore matters as much as what it pays to advance. The handler does
-one of three things, and the cheapest that applies.
+therefore matters as much as what it pays to advance. For a reader
+that [keeps up](#missed-edits), the handler does one of three things,
+and the cheapest that applies.
 
 * **App-db changed and the database value is the same object.** The
   handler returns the result it holds.
@@ -539,23 +540,26 @@ one of three things, and the cheapest that applies.
   advanced by [the changes](differential.md#signed-changes), as a
   view in the database is.
 
-None of the three compares the subscription's arguments. re-frame2
-gives a reaction the same subscription vector on every evaluation. The
-live query compares the arguments the first time it is given a vector
-again, and from then on knows that vector by identity.
+The view may answer only for the arguments it was built with, so the
+handler must know that they are the same before any of the three.
+re-frame2 gives a reaction the same subscription vector on every
+evaluation. The live query compares the arguments the first time it is
+given a vector again, and from then on knows that vector by identity.
+A handler that [makes a vector of its own](#live-query) for the live
+query has the arguments compared on every evaluation.
 
 The figures are for an application with 147 subscriptions to live
 queries over 2,000 tasks, in Chromium on re-frame2's plain-atom
 adapter. Each is one synchronous dispatch and one read of every
 subscription, divided by the number of subscriptions, so it includes
 the transaction and re-frame2's own work. Reading a subscription when
-app-db has not changed at all costs 0.5 µs.
+app-db has not changed at all costs 0.4 µs.
 
 | Event | For each subscription |
 | --- | ---: |
 | Changes a value in app-db beside the database | 0.9 µs |
 | Edits an attribute that no query reads | 2.4 µs |
-| Edits one task: most of the queries read an attribute it changes, and three results change | 7.9 µs |
+| Edits one attribute of one task, or adds or removes a task, so that about three of the results change | 7.9 µs |
 
 ## `live/status` reports the work done for a reaction { #status }
 
