@@ -37,10 +37,11 @@ in any order. The plain variables are the **group key**. Matches with
 the same values for the key belong to one group, and each group gives
 one row: the key, and one value for each aggregate, in `:find` order.
 
-The examples use three of the
+The examples use four of the
 [six functions](aggregate-functions.md#aggregate-functions). `count`
 gives the number of rows in a group, `sum` adds a variable up over
-them, and `avg` is that sum divided by their number.
+them, and `avg` is that sum divided by their number. `count-distinct`
+gives the number of different values of a variable among them.
 
 A `:find` with no plain variable has an empty key, so every match
 belongs to a single group and the result has one row.
@@ -162,8 +163,6 @@ The basis is the unit of counting, so choosing it means deciding what
 one row stands for. `:with ?e` makes a row stand for an entity. For a
 many-valued attribute, the entity and the value together stand for one
 fact. The query below counts over `:skill`, where Bob has two values.
-Its second term, `count-distinct`, gives the number of different
-values of its variable among the rows.
 
 ```clojure
 (d/q '[:find (count ?e) (count-distinct ?e)
