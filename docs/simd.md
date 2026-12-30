@@ -117,6 +117,7 @@ JavaScript does. The result of the query is the same in every case.
 | The module cannot load | `enable!` returns `false`. This happens when the host has no WebAssembly SIMD, when its byte order differs from WebAssembly's, or when the page's content security policy blocks compilation. |
 | The number is not a 32-bit integer | A fractional number such as `99999.5`, or one outside the signed 32-bit range, is compared in JavaScript so that it is not coerced. |
 | The column is not `:int` | `:long`, `:double` and `:ref` columns are scanned in JavaScript. So is a dictionary-encoded column on its own. |
+| A test compares the value twice, as a range does | The selector applies the first comparison, and the second is made in JavaScript at the positions that passed. A [count between two bounds](execution.md#fused-counts) runs the counter once for each bound. |
 | The second test of a count has codes wider than one byte | That block is counted by the JavaScript loop. A block needs wider codes when it holds more than 256 distinct values. |
 | The two blocks of such a count do not line up | The query intersects sorted arrays of IDs instead. The integer scan inside that intersection still uses the selector. |
 | The query does not scan | A lookup by entity ID, a lookup in a reverse index and a transaction that carries a few signed changes through a view compare no column. |
