@@ -176,6 +176,14 @@ subscription is maintained as the query written out would be: an
 edit to a salary costs it what it costs
 [any live query](#lifetime) that reads salaries.
 
+A handler written this way gives the live query a new vector on every
+evaluation. The live query compares the arguments in it with the ones
+it holds and keeps its view when they are equal. `rules` is the same
+object each time, so the comparison ends at a glance. A subscription
+vector that reaches `live/query` as re-frame2 passed it is the same
+object on every evaluation, and its arguments are
+[compared once](#event-cost).
+
 ### A live query can return maps { #pulled-columns }
 
 The query of a live query can hold a
@@ -508,6 +516,52 @@ The lifecycle check exercises both sides of the limit. After two
 unread transactions, one read advances the view once and
 `:last-batches` is 2. After nine, the read rebuilds the view and
 `:builds` rises to 2.
+
+## An event costs a live query by how far it reaches { #event-cost }
+
+re-frame2 evaluates a frame's subscriptions again once an event has
+replaced app-db, so the handler of every live query runs after every
+event. A screen holds many subscriptions and most events concern few
+of them. What a live query pays for an event that is not its own
+therefore matters as much as what it pays to advance. For a reader
+that [keeps up](#missed-edits), the handler does one of three things,
+and the cheapest that applies.
+
+* **App-db changed and the database value is the same object.** The
+  handler returns the result it holds.
+* **The database changed, in nothing the query reads.** The handler
+  takes the changes that lead from the database it last read to the
+  new one and finds no attribute or view of the query among them. It
+  moves to the new database: it is counted among the readers of the
+  new value and no longer among those of the old, and
+  [`:skips`](#status) rises by one. The view is not touched, so this
+  costs the same for any query and any size of database.
+* **The database changed in something the query reads.** The view is
+  advanced by [the changes](differential.md#signed-changes), as a
+  view in the database is.
+
+The view may answer only for the arguments it was built with, so the
+handler must know that they are the same before any of the three.
+re-frame2 gives a reaction the same subscription vector on every
+evaluation. The live query compares the arguments the first time it is
+given a vector again, and from then on knows that vector by identity.
+A handler that [makes a vector of its own](#rules) for the live
+query has the arguments compared on every evaluation.
+
+The figures are for an application with 147 subscriptions to live
+queries over 2,000 tasks, in Chromium on re-frame2's plain-atom
+adapter. Each is one synchronous dispatch and one read of every
+subscription, divided by the number of subscriptions, so it includes
+the transaction and re-frame2's own work, which the subscriptions
+share. With 55 subscriptions the last row is between 6 µs and 7 µs.
+Reading a subscription when app-db has not changed at all costs
+0.4 µs.
+
+| Event | For each of 147 subscriptions |
+| --- | ---: |
+| Changes a value in app-db beside the database | 0.9 µs |
+| Edits an attribute that no query reads | 1.5 µs |
+| Edits one attribute of one task, or adds or removes a task, so that about three of the results change | 4.7 µs |
 
 ## `live/status` reports the work done for a reaction { #status }
 

@@ -10,19 +10,31 @@
 (def ^:private max-batches 8)
 (def ^:private max-edits 256)
 
+;; One for each database that is read. `readers` counts the plans reading
+;; it. `mailbox` maps a descendant to the changes that lead to it, and is
+;; nil once the last reader has gone. Every reader moves its count on
+;; every event, so the count is a field and not a new value.
+(deftype Seat [^:mutable readers ^:mutable mailbox])
+
+;; The changes from a database that is read to one descendant: a batch for
+;; each transaction between them and the count of their edits. `net` is the
+;; batches added together, worked out for the first reader that asks.
+(deftype Handoff [batches size ^:mutable net])
+
 (defn observed? [db]
-  (or (.has observed db) (boolean (some deref (.get pending db)))))
+  (or (.has observed db)
+      (boolean (some (fn [^Seat seat] (.-mailbox seat)) (.get pending db)))))
 
 (defn observe! [db]
-  (if-let [entry (.get observed db)]
-    (vswap! (:readers entry) inc)
-    (.set observed db {:readers (volatile! 1) :mailbox (volatile! (js/WeakMap.))}))
+  (if-some [^Seat seat (.get observed db)]
+    (set! (.-readers seat) (inc (.-readers seat)))
+    (.set observed db (Seat. 1 (js/WeakMap.))))
   nil)
 
 (defn release! [db]
-  (when-let [{:keys [readers mailbox]} (.get observed db)]
-    (when (zero? (vswap! readers dec))
-      (vreset! mailbox nil)
+  (when-some [^Seat seat (.get observed db)]
+    (when (zero? (set! (.-readers seat) (dec (.-readers seat))))
+      (set! (.-mailbox seat) nil)
       (.delete observed db)))
   nil)
 
@@ -38,25 +50,24 @@
        (assoc out source edits)))
    prior changes))
 
-(defn- forward [handles mailbox parent child changes size]
-  (if-let [targets @mailbox]
-    (let [prior (.get targets parent)
-          total (+ size (get prior :size 0))]
+(defn- forward [handles ^Seat seat parent child changes size]
+  (if-some [mailbox (.-mailbox seat)]
+    (let [^Handoff prior (.get mailbox parent)
+          total (if prior (+ size (.-size prior)) size)]
       ;; A direct child always gets its complete delta. A longer handoff is
       ;; optional and bounded. Consolidate only if a reader actually uses it.
       (if (and prior (> total max-edits))
         handles
-        (let [batches (conj (get prior :batches []) changes)]
-          (.set targets child {:batches batches :size total
-                               :net (when prior (delay (reduce net-change batches)))})
+        (let [batches (conj (if prior (.-batches prior) []) changes)]
+          (.set mailbox child (Handoff. batches total (when-not prior changes)))
           (if (and (< (count batches) max-batches) (< total max-edits))
-            (conj handles mailbox)
+            (conj handles seat)
             handles))))
     handles))
 
 (defn record! [parent child changes]
   ;; No user callbacks or plan maintenance on speculative branches.
-  (let [direct (:mailbox (.get observed parent))
+  (let [direct (.get observed parent)
         routes (.get pending parent)]
     (when (or direct routes)
       (let [size (reduce-kv (fn [n _ rows] (+ n (count rows))) 0 changes)
@@ -65,9 +76,20 @@
         (when (seq handles) (.set pending child handles)))))
   nil)
 
-(defn handoff [parent child]
-  (when-let [mailbox (:mailbox (.get observed parent))]
-    (when-let [{:keys [batches net]} (.get @mailbox child)]
-      {:changes (if net @net (first batches)) :span (count batches)})))
+(defn handoff
+  "What is kept of the way from parent to child, or nil. Every reader of
+   parent is given the same object, to read with `changes` and `span`."
+  [parent child]
+  (when-some [^Seat seat (.get observed parent)]
+    (when-some [mailbox (.-mailbox seat)]
+      (when-some [found (.get mailbox child)] found))))
 
-(defn between [parent child] (:changes (handoff parent child)))
+(defn changes [^Handoff handed]
+  (if-some [net (.-net handed)]
+    net
+    (set! (.-net handed) (reduce net-change (.-batches handed)))))
+
+(defn span [^Handoff handed] (count (.-batches handed)))
+
+(defn between [parent child]
+  (when-some [handed (handoff parent child)] (changes handed)))

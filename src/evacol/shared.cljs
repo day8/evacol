@@ -7,7 +7,7 @@
 (defonce ^:private indexes (js/WeakMap.))
 
 (defn relation [db source]
-  (or (get-in db [:tables source]) (get-in db [:views source])))
+  (or (get (:tables db) source) (get (:views db) source)))
 
 (defn- entry [db source cols]
   (get (.get indexes (relation db source)) [source cols]))
