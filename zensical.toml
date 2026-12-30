@@ -55,6 +55,7 @@ nav = [
     { "Derived attributes" = "derive.md" },
     { "Transitive closure" = "recursion.md" },
     { "A rules engine" = "rules.md" },
+    { "When a rule acts" = "rules-acting.md" },
   ] },
   { "re-frame2 (optional)" = "re-frame2.md" },
   { "Storage" = [

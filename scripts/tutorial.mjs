@@ -13,6 +13,7 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
   'views', 'view-transactions', 'view-composition', 'view-forms', 'view-pull',
   'view-windows', 'view-reference',
   'differential', 'maintain-aggregates', 'derive', 'recursion', 'rules',
+  'rules-acting',
   'datascript',
 ].map(name => `docs/${name}.md`)
 // A namespace with a hyphen in its name is read from a file with an underscore.
