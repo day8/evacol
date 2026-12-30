@@ -10,10 +10,8 @@ extra_css = ["stylesheets/evacol.css"]
 nav = [
   { "Home" = "index.md" },
   { "Install and run" = "start.md" },
-  { "Facts and transactions" = [
-    { "Introduction" = "eav.md" },
-    { "Database values" = "values.md" },
-  ] },
+  { "EAV and Datalog" = "eav.md" },
+  { "Database values" = "values.md" },
   { "Pull" = "pull.md" },
   { "Queries" = [
     { "Patterns and results" = "query-patterns.md" },
@@ -21,12 +19,12 @@ nav = [
     { "Predicates and arithmetic" = "query-predicates.md" },
     { "Aggregates" = "aggregates.md" },
     { "Absent values" = "query-absence.md" },
-    { "Or" = "query-or.md" },
+    { "Or and or-join" = "query-or.md" },
     { "Rules" = "query-rules.md" },
     { "Forms of a result" = "query-forms.md" },
     { "Pull in a query" = "query-pull.md" },
     { "Order and limit" = "query-order.md" },
-    { "Grammar and limits" = "queries.md" },
+    { "Query reference" = "queries.md" },
   ] },
   { "Views" = [
     { "Materialised views" = "views.md" },
@@ -37,7 +35,7 @@ nav = [
     { "Transitive closure" = "recursion.md" },
     { "A rules engine" = "rules.md" },
   ] },
-  { "Live queries in re-frame2" = "re-frame2.md" },
+  { "re-frame2 (optional)" = "re-frame2.md" },
   { "Storage" = [
     { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
