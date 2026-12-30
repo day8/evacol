@@ -243,7 +243,7 @@ Four rules cover the edges.
   vector, a list and a set are accepted, and so is a sequence such as
   the result of `map`, `filter`, `keys` or `range`. A map is accepted
   too, and its elements are its `[key value]` entries. The argument is
-  copied into a vector when the query is compiled, so a sequence has
+  copied into a vector on each call, so a sequence has
   to end: an endless one never returns. `nil`, a string, a number, a
   keyword and a JavaScript array or object are not collections, and
   each is an error.
@@ -972,9 +972,12 @@ the calls of its body.
 
 Rules are passed as any other [input](#arguments) is, so they are
 plain immutable data, and `%` can stand anywhere after `$`. `d/q`
-keeps the steps it compiled for a query and a set of rules, and finds
-them again when it is given the same two objects. A program therefore
-keeps its rules in a `def`, as it keeps its queries.
+keeps the steps it compiled for a query and a set of rules, and
+[finds them again](execution.md#clause-order) when it is given the
+same query and the same rules. Rules that are the same object are
+found at once. Rules that are another object are compared with the
+ones kept, item by item, on each call. A program therefore keeps its
+rules in a `def`.
 
 These are the rules of Datalog, which name clauses for a query to
 use. [A rules engine in 30 lines](rules.md) is about another kind of

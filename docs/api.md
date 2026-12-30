@@ -213,7 +213,7 @@ returns a vector of rows in order in place of the set. In
 that order, or the first row.
 
 No result is kept between calls. Only the compiled steps of a query
-vector are remembered, as
+are remembered, as
 [How a query runs](execution.md#clause-order) describes. Throws when
 the query has a section or a clause form that
 [the language omits](queries.md#limits).

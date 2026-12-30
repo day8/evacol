@@ -220,3 +220,89 @@
            (js/setTimeout (fn [] (attempt ask) (done)) 20))
          20)
         (done)))))
+
+;; A fresh query keeps the plan of a query that its caller dropped, so
+;; that an equal query finds it. What it keeps must hold no database, no
+;; result and no input of a caller, and it must go when its place is
+;; taken.
+
+(defn- weak
+  "A watch on one object, in the form of a watch on a database."
+  [label x]
+  #js [label (js/WeakRef. x) (js/WeakRef. x)])
+
+(defn- dropped
+  "Run fresh queries and drop every reference to them, to what they were
+   given and to what they gave. Return the watches on all of it."
+  []
+  (let [gone (array)]
+    (let [db (staff)
+          result (d/q '[:find ?e ?n :where [?e :name ?n] [?e :age 37]] db)]
+      (.push gone (watched "A literal query" db) (weak "The result of a literal query" result)))
+    (let [db (staff)
+          later (edited db)
+          make (fn [] (copied '[:find ?e ?s :in $ ?n :where [?e :name ?n] [?e :salary ?s]]))]
+      ;; The plan is kept when the query is compiled a second time.
+      (d/q (make) db "Ivan")
+      (d/q (make) db "N2")
+      (let [result (d/q (make) later "N1")]
+        (.push gone (watched "A query found by its value" db)
+               (watched "A query found by its value, on a later database" later)
+               (weak "The result of a query found by its value" result))))
+    (let [db (staff)
+          q (copied '[:find ?n ?a :in $ ?e :where [?e :name ?n] [?e :age ?a]])]
+      (dotimes [i 100] (d/q q db (inc i)))
+      (.push gone (watched "A query called with a hundred arguments" db)))
+    ;; A scalar input can be a collection, and a first scan can hold it as its filter.
+    (let [db (staff)
+          q (copied '[:find ?e :in $ ?v :where [?e :team ?t] [(not= ?t ?v)]])
+          big (vec (range 5000))]
+      (d/q q db big)
+      (d/q q db "T1")
+      (d/q q db big)
+      (.push gone (watched "A query given a vector as a scalar" db) (weak "A vector given as a scalar" big)))
+    (let [db (staff)
+          ids (vec (range 1 5000))
+          pairs (mapv (fn [i] [(str "T" (mod i 5)) i]) (range 5000))
+          rules (copied '[[(named ?e ?n) [?e :name ?n]]])]
+      (dotimes [_ 2]
+        (d/q '[:find ?n :in $ [?e ...] :where [?e :name ?n]] db ids)
+        (d/q '[:find ?e :in $ [[?t ?a]] :where [?e :team ?t] [?e :age ?a]] db pairs)
+        (d/q '[:find ?n :in $ % [?e ...] :where (named ?e ?n)] db rules ids))
+      (.push gone (watched "A query given a large collection" db)
+             (weak "A large input collection" ids) (weak "A large input relation" pairs)))
+    gone))
+
+(defn- kept-query
+  "Run a query that no caller keeps. Its plan is kept when it is compiled
+   a second time. Return a watch on the vector of that call, which the
+   plan holds."
+  []
+  (let [form '[:find ?e :where [?e :team "T1"] [?e :age 7] [?e :salary 100]]
+        q (copied form)]
+    (d/q (copied form) (staff))
+    (d/q q (staff))
+    (weak "The query of a kept plan" q)))
+
+(deftest what-a-fresh-query-keeps-holds-nothing-of-its-caller
+  (async done
+    (let [collect! (collector)
+          gone (dropped)
+          query (kept-query)
+          later (fn [f] (js/setTimeout (fn [] (collect!) (js/setTimeout (fn [] (collect!) (f)) 20)) 20))]
+      (later
+       (fn []
+         (dotimes [i (alength gone)]
+           (let [watch (aget gone i)]
+             (is (not (alive? watch 1)) (str (aget watch 0) " is kept"))
+             (is (not (alive? watch 2)) (str (aget watch 0) " is kept, or a column of it"))))
+         ;; The plan is kept, so the collector did not simply clear everything.
+         (is (alive? query 1) "The plan of a query is kept with its vector")
+         ;; More queries than are kept take its place.
+         (let [db (staff)]
+           (dotimes [i (inc @#'d/most)]
+             (d/q [:find '?e :where ['?e :age (+ 2000 i)]] db)))
+         (later
+          (fn []
+            (is (not (alive? query 1)) "A plan goes when the bound pushes it out")
+            (done))))))))

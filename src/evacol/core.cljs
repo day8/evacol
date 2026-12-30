@@ -55,45 +55,145 @@
   [db attr]
   (storage/entries (facts/table db attr)))
 
-;; The last plan of each query object. A plan holds no database state. Off
-;; named views it is a function of the form, the inputs and the schema alone.
+;; What d/q keeps of a query it has compiled, as an array: the schema, a
+;; plan to bind to the inputs of a call, the position of the rules among
+;; the inputs, the rules, the inputs of the last call and the plan for
+;; them, and the query. The inputs of a call are kept only when none of
+;; them is a collection, and the plan to bind is then the plan that was
+;; compiled, and otherwise that plan without the values of its inputs. A
+;; plan holds no database state. Off named views it is a function of the
+;; form, the inputs and the schema alone.
+;;
+;; A query object finds what is kept for it in `compiled`, and a query
+;; that is built anew for each call finds it by value in `recent`, under
+;; its hash. `recent` holds what it holds for as long as it holds it, so
+;; it has a bound. A plan that is found by value moves to the newest
+;; place, and at the bound the oldest place goes: a plan that was found
+;; longest ago, or a query that was compiled once and not seen since.
 (defonce ^:private compiled (js/WeakMap.))
+(defonce ^:private recent (js/Map.))
+(def ^:private most 256)
 
-(defn- same-inputs?
-  "Whether a call gives the inputs that a kept plan was compiled for.
-   Scalars are compared. Rules, at position at, are the same object."
-  [kept inputs at]
-  (if (nil? at)
-    (= kept inputs)
-    (loop [a (seq kept) b (seq inputs) i 0]
-      (cond
-        (or (nil? a) (nil? b)) (and (nil? a) (nil? b))
-        (if (== i at) (identical? (first a) (first b)) (= (first a) (first b)))
-        (recur (next a) (next b) (inc i))
-        :else false))))
+(defn- form-hash
+  "A hash of a query for `recent`. It reads vectors, lists, maps, sets
+   and scalars, and nothing that may have no end. Forms that are equal
+   hash alike, so a list and a vector with the same items do, and
+   same-form? tells them apart. The hashes of the items are combined and
+   not added up, since a whole number is its own hash, and two queries
+   that differ in two numbers would often add up to the same."
+  [x]
+  (cond
+    ;; Most items of a query are symbols and keywords, which keep their hash.
+    (or (symbol? x) (keyword? x)) (-hash x)
+    (vector? x) (let [n (count x)]
+                  (loop [i 0 h 1]
+                    (if (< i n) (recur (inc i) (hash-combine h (form-hash (nth x i)))) h)))
+    (instance? List x) (loop [xs x h 1]
+                         (if (nil? xs) h (recur (next xs) (hash-combine h (form-hash (first xs))))))
+    (or (string? x) (number? x) (boolean? x)) (hash x)
+    ;; The entries of a map and the items of a set come in any order.
+    (map? x) (reduce-kv (fn [h k v] (bit-or (+ h (hash-combine (form-hash k) (form-hash v))) 0)) 1 x)
+    (set? x) (reduce (fn [h y] (bit-or (+ h (hash-combine 2 (form-hash y))) 0)) 2 x)
+    (uuid? x) (hash x)
+    :else 0))
+
+(defn- same-form?
+  "Whether b is the form a in every item and in every type: a vector for
+   a vector, a list for a list, a symbol for a symbol. `=` will not do. A
+   list equals a vector with the same items, and the query that holds
+   one where the other belongs is refused. a is a form that was kept, so
+   it is immutable, and b is read only as far as a goes. A sorted map or
+   set in b is the same as nothing, since it throws when it is asked
+   for a key that it cannot compare with its own."
+  [a b]
+  (cond
+    (js/Object.is a b) true
+    (or (symbol? a) (keyword? a)) (= a b)
+    (vector? a) (and (vector? b)
+                     (let [n (count a)]
+                       (and (== n (count b))
+                            (loop [i 0]
+                              (or (== i n) (and (same-form? (nth a i) (nth b i)) (recur (inc i))))))))
+    (instance? List a) (and (instance? List b) (== (count a) (count b))
+                            (loop [xs a ys b]
+                              (or (nil? xs)
+                                  (and (same-form? (first xs) (first ys)) (recur (next xs) (next ys))))))
+    (map? a) (and (map? b) (not (record? b)) (not (sorted? b)) (== (count a) (count b))
+                  (reduce-kv (fn [_ k v]
+                               (let [found (find b k)]
+                                 (or (and found (same-form? k (key found)) (same-form? v (val found)))
+                                     (reduced false))))
+                             true a))
+    (set? a) (and (set? b) (not (sorted? b)) (== (count a) (count b))
+                  (reduce (fn [_ x]
+                            (let [y (get b x b)]
+                              (or (and (not (identical? y b)) (same-form? x y)) (reduced false))))
+                          true a))
+    (uuid? a) (= a b)
+    :else false))
+
+(defn- plain?
+  "Whether no input is a collection, the rules at position at aside. Only
+   such inputs are kept and compared with those of the next call, since
+   an unchecked lazy sequence can equal a checked vector."
+  [inputs at]
+  (loop [xs (seq inputs) i 0]
+    (cond
+      (nil? xs) true
+      (and (not (== i at)) (coll? (first xs))) false
+      :else (recur (next xs) (inc i)))))
 
 (defn- plan-for [db query inputs]
   (let [schema (:schema db)
-        hit (.get compiled query)]
-    (if (and hit (identical? schema (aget hit 0)) (same-inputs? (aget hit 1) inputs (aget hit 3)))
-      (aget hit 2)
-      (let [plan (query/compile-query db query inputs)
-            at (:rules plan)
-            rules (when at (nth inputs at))]
-        ;; Key only a form that was immutable as given. Compare only scalars,
-        ;; since an unchecked lazy sequence can equal a checked vector. Rules
-        ;; are a collection: they are kept when they were immutable as given,
-        ;; which leaves them as the plan's own copy, and only the same object
-        ;; finds the plan again. A source in the schema is the same column
-        ;; wherever the schema is.
-        (when (and (identical? query (:query plan))
-                   (if (nil? at)
-                     (not-any? coll? inputs)
-                     (and (identical? rules (nth (:inputs plan) at))
-                          (every? true? (map-indexed #(or (== %1 at) (not (coll? %2))) inputs))))
-                   (every? #(contains? schema %) (:deps plan)))
-          (.set compiled query (array schema inputs plan at)))
-        plan))))
+        held (.get compiled query)
+        h (when (and (nil? held) (vector? query)) (form-hash query))
+        hit (or held
+                (when-some [found (when (some? h) (.get recent h))]
+                  (when (and (array? found) (same-form? (aget found 6) query))
+                    ;; What is found goes to the newest place, so that what
+                    ;; leaves at the bound is what was used longest ago.
+                    (.delete recent h)
+                    (.set recent h found)
+                    (.set compiled query found)
+                    found)))
+        at (when hit (aget hit 2))]
+    (or (when (and hit (identical? schema (aget hit 0))
+                   ;; The calls to rules were replaced by the clauses of these rules.
+                   (or (nil? at) (same-form? (aget hit 3) (nth inputs at nil))))
+          (if (and (aget hit 5) (= (aget hit 4) inputs))
+            (aget hit 5)
+            (when-some [plan (query/rebind db (aget hit 1) inputs)]
+              (when (plain? inputs at)
+                (aset hit 4 inputs)
+                (aset hit 5 plan))
+              plan)))
+        (let [plan (query/compile-query db query inputs)
+              at (:rules plan)
+              rules (when at (nth inputs at))]
+          ;; Keep only a form that was immutable as given, and rules that
+          ;; were, which leaves them as the plan's own copy. A source in
+          ;; the schema is the same column wherever the schema is.
+          (when (and (:rebind plan)
+                     (identical? query (:query plan))
+                     (or (nil? at) (identical? rules (nth (:inputs plan) at)))
+                     (every? #(contains? schema %) (:deps plan)))
+            ;; A plan for inputs that are no collections holds nothing that
+            ;; a caller could miss, and is kept as it is.
+            (let [plain (plain? inputs at)
+                  entry (array schema (if plain plan (query/unbound plan)) at rules
+                               (when plain inputs) (when plain plan) query)
+                  h (if (nil? h) (form-hash query) h)]
+              (.set compiled query entry)
+              ;; A query takes a place in `recent` when it is compiled, and
+              ;; its plan takes that place when it is compiled again. So a
+              ;; query that is built once, with a value in its text that no
+              ;; other call has, leaves no plan behind.
+              (if (.has recent h)
+                (.set recent h entry)
+                (do (when (<= most (.-size recent))
+                      (.delete recent (.-value (.next (.keys recent)))))
+                    (.set recent h true)))))
+          plan))))
 
 (defn q
   "Run a fresh Datalog query. Returns a set of rows, or what the form of

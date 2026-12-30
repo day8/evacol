@@ -457,9 +457,11 @@
         (is (= #{[1] [2]} (d/q q db :a rules)))
         (is (= #{[1] [5]} (d/q q db :a '[[(has ?p ?tag) [?p :tags :lead] [(= ?tag ?tag)]]])))))
     (testing "the rules are read once for the same query and the same rules"
+      ;; The query is written as no other in this suite, so that no plan
+      ;; is found for it by its value.
       (let [compile query/compile-query
             calls (volatile! 0)
-            q '[:find ?p :in $ % :where (chosen ?p)]]
+            q '[:find ?who :in $ % :where (chosen ?who)]]
         (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
           (dotimes [_ 3] (is (= #{[1] [5]} (d/q q db leads))))
           (is (= 1 @calls))
@@ -477,13 +479,17 @@
         (is (= #{[1] [5]} (d/q q db given)))
         (aset box 0 (first flags))
         (is (= #{[4] [5]} (d/q q db given)))))
-    (testing "a collection beside the rules is checked on each call, so the plan is not kept"
+    (testing "a collection beside the rules is read on each call, and the plan is kept"
       (let [compile query/compile-query
             calls (volatile! 0)
-            q '[:find ?p :in $ % [?d ...] :where [?p :dept ?d] (senior ?p)]]
+            q '[:find ?p :in $ % [?d ...] :where [?p :dept ?d] (senior ?p)]
+            box (to-array [:eng])]
         (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
           (dotimes [_ 3] (is (= #{[1] [2]} (d/q q db rules [:eng]))))
-          (is (= 3 @calls)))))
+          (is (= #{[1] [2]} (d/q q db rules (seq box))))
+          (aset box 0 :nowhere)
+          (is (= #{} (d/q q db rules (seq box))))
+          (is (= 1 @calls)))))
     (testing "a view keeps its own copy of a collection given beside the rules"
       (let [box (to-array [:eng])
             q '[:find ?p :in $ % [?d ...] :where [?p :dept ?d] (senior ?p)]
