@@ -574,7 +574,7 @@ const frames = [
   {ch: 4, title: 'A table is a sorted run of blocks',
     state: {gap: 'none'},
     controls: [{key: 'gap', label: 'Salary facts', options: [['none', 'Everyone has one'], ['one', 'Employee 700 has none']]}],
-    body: s => `<p>Real tables are long. Each one is cut into blocks of up to <b>512 rows</b>, in entity order. A persistent sorted map leads from a block's first ID to the block.</p>
+    body: s => `<p>Real tables are long. Each one is cut into blocks of up to <b>512 rows</b>, in entity order. An ordered list of first IDs leads to the block that holds an ID.</p>
       <p>To read employee 1200's salary, find the last block that starts at or before 1200, subtract, and read slot <code>1200 − 1057 = 143</code>.</p>
       ${s.gap === 'none' ? `<p>Here 1,400 consecutive employees fill three blocks, and none of them needs an ID array.</p>`
         : `<p>Retract one salary and <b>only that block</b> pays for the gap. Encodings and dictionaries are local to a block, so its neighbours are untouched and still shared with the previous database value.</p>`}`,
@@ -583,7 +583,7 @@ const frames = [
       const blocks = blocksOf(all).map(ids => s.gap === 'one' ? ids.filter(e => e !== 700) : ids)
       const nodes = [N('k-salary', 40, 46, 130, 40, ':salary', 'key'),
         N('tn', 40, 96, 150, 60, `<span>one EV table<br><b>${num(blocks.flat().length)} rows</b></span>`, 'lbl note l'),
-        N('smap', 214, 34, 746, 74, '', 'card'), N('smap-l', 230, 42, 400, 16, 'sorted map · first ID → block', 'head l'),
+        N('smap', 214, 34, 746, 74, '', 'card'), N('smap-l', 230, 42, 400, 16, 'block list · first ID → block', 'head l'),
         N('ask', 214, 448, 746, 50, '<span>Salary of employee <b>1200</b>? Last block starting at or before 1200 is <b>1057</b>. Read slot <b>143</b>.</span>', 'lbl l', {d: 600}),
         N('tot', 214, 506, 746, 30, `<span>Typed buffers for the table · <b>${num(blocks.reduce((n, ids) => n + ids.length * 4 + encodeE(ids).bytes, 0))} bytes</b></span>`, 'lbl note l')]
       const wires = []

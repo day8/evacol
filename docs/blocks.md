@@ -11,7 +11,7 @@ Blocks are also the unit of change. A transaction never alters a
 block. It writes new arrays for the blocks whose facts changed and
 shares every other block with the parent database.
 
-## A table is a sorted map of immutable blocks { #blocks }
+## A table is an ordered list of immutable blocks { #blocks }
 
 A block holds the rows of one EV table for a range of entity IDs. It
 has up to four parts.
@@ -26,16 +26,19 @@ as an `Int32Array` or a `Uint8Array`. The numeric parts of a block are
 typed arrays. Within a block, the E and V columns stay
 [paired by position](storage.md#paired-columns).
 
-The table keeps its blocks in a persistent sorted map, keyed by first
-entity ID. The blocks are in ID order, their ranges do not overlap,
-and all the rows of one entity are in the same block.
+The table keeps its blocks in a **block list**: the blocks in order of
+entity ID, with the first entity ID of each block in an array beside
+them. The blocks' ranges do not overlap, and all the rows of one
+entity are in the same block.
 [Lookup by entity ID](storage.md#lookup-by-entity-id) starts in the
-sorted map. The target is 512 rows a block unless the schema sets
+block list. The target is 512 rows a block unless the schema sets
 another [block size](#block-size).
 
-A block is never modified after it is written. The sorted map holds an
-opaque token for each block, and the arrays are reachable only through
-a table that is private to the library. No public function returns an
+A block is never modified after it is written, and neither is a block
+list. The table holds one opaque token for its block list, and the
+list, the blocks and their arrays are reachable only through a table
+that is private to the library. Two block lists are equal when they
+hold the same blocks in the same order. No public function returns an
 array that a caller could write to. `d/datoms` and `d/string-block`
 return ClojureScript values, never the arrays themselves.
 
@@ -292,7 +295,7 @@ that several of the databases share is counted once.
 | `:dictionary-entries` | The number of slots in the distinct dictionaries and direct string arrays. |
 
 `:bytes` leaves out the dictionaries, the direct string arrays and the
-text of every string. It also leaves out the sorted map, the objects
+text of every string. It also leaves out the block list, the objects
 that hold each block, the reverse index and the rest of the database.
 `:dictionary-entries` counts slots and not text. The same string can
 occupy a slot in several dictionaries, and the JavaScript engine
@@ -350,7 +353,8 @@ retains.
 
 A transaction never changes a block. For each block that holds a
 changed fact, it writes new arrays and puts a new block into a new
-sorted map. Every other block of that table, and every table that the
+block list, which is a copy of the old list with one pointer for each
+block. Every other block of that table, and every table that the
 transaction did not edit, is shared with the parent database. The
 parent keeps all of its arrays and stays
 [valid](values.md#database-values).
@@ -505,7 +509,8 @@ When no case applies, the engine packs the block again.
    additions in scratch space that belongs to the transaction, sorts
    them by entity ID and packs new arrays. The original arrays are not
    touched.
-3. It puts the new blocks into the sorted map in place of the old one.
+3. It writes a new block list that has the new blocks in place of the
+   old one.
 
 </details>
 
@@ -538,7 +543,7 @@ cases.
   transaction's only change to the table. Otherwise the full block is
   repacked with the new fact and split.
 * Blocks are never merged. A block that loses every row is dropped
-  from the sorted map, and a block that loses some stays as a smaller
+  from the block list, and a block that loses some stays as a smaller
   block. This favours sharing over compaction.
 
 For example, 2,000 salaries loaded in one transaction fill four blocks

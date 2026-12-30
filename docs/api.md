@@ -350,7 +350,7 @@ attribute that is not in the schema.
 Returns a map describing the table of one attribute: `:type`, `:rows`,
 `:blocks`, `:block-size`, `:bytes` and `:indexed?`. `:bytes` counts the
 typed arrays of the E and V columns. It leaves out dictionaries, the
-reverse index and the sorted map that holds the blocks.
+reverse index and the list that holds the blocks.
 
 ### `(d/retained-info dbs attr)` { #retained-info }
 
