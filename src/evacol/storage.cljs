@@ -950,16 +950,23 @@
     (if (or (nil? entry) (number? entry)) entry (first entry))))
 
 (defn- row-of
-  "The row at which block b holds the value v of e, or nil. The engine
-   searches from the first row of e: the numbers, or the dictionary for
-   the code of v and then the codes. In a block of distinct strings the
-   code is the row. A row past those of e is not a row of e."
+  "The row at which block b holds the value v of e, or nil. The search
+   starts at the first row of e, and a row past those of e is not a row of
+   e. The engine searches an array of numbers or of distinct strings.
+   Behind a dictionary the values of e are compared one by one, so that an
+   entity with a few rows reads a few entries of a dictionary that other
+   entities fill."
   [^Block b e v]
   (when-some [i (first-row b e)]
     (let [vs (.-vs b)
-          x (if-some [dict (.-dictionary b)] (code-for dict v) v)
-          j (if vs (.indexOf vs x i) x)]
-      (when (and (<= i j) (== e (entity-at b j))) j))))
+          dict (.-dictionary b)]
+      (if (and vs dict)
+        (let [n (alength vs)]
+          (loop [j i]
+            (when (and (< j n) (== e (entity-at b j)))
+              (if (= v (aget dict (aget vs j))) j (recur (inc j))))))
+        (let [j (.indexOf (or vs dict) v i)]
+          (when (and (<= i j) (== e (entity-at b j))) j))))))
 
 (defn lookup-few
   "The values of e as `lookup` gives them, or nil when e has more than
