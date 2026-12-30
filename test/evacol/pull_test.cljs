@@ -1,5 +1,5 @@
 (ns evacol.pull-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [evacol.core :as d]))
 
 (defn- fails-with? [message f]
@@ -423,6 +423,29 @@
     (let [grown (d/closure a :_boss :boss)]
       (is (= {:db/id 3 :name "Mary" :_boss #{2 1}} (d/pull grown pattern 3)))
       (is (= {:db/id 3 :name "Mary" :_boss #{4}} (d/pull a pattern 3))))))
+
+(deftest a-sorted-map-is-not-asked-for-the-keys-of-a-compiled-pattern
+  ;; A compiled pattern is found again by its hash and then compared with
+  ;; the new one. A whole number is its own hash, so a map keyed by the
+  ;; hash of :boss has the hash of a map keyed by :boss. When that map is
+  ;; sorted it cannot compare a keyword with its number, so it must not be
+  ;; asked whether it holds :boss.
+  (let [a (db)
+        kept [:name {:boss [:name]}]
+        twin [:name (sorted-map (hash :boss) [:name])]
+        want {:db/id 2 :name "Grace" :boss {:db/id 1 :name "Ada"}}]
+    (is (== (hash kept) (hash twin)))
+    (is (= want (d/pull a kept 2)))
+    (is (fails-with? "Unknown attribute" #(d/pull a twin 2)))
+    (is (fails-with? "Unknown attribute" #(d/pull-many a twin [2])))
+    (is (fails-with? "Unknown attribute"
+                     #(d/q [:find (list 'pull '?e twin) :where ['?e :name '_]] a)))
+    (testing "a sorted map of attributes is a pattern, before and after the map it equals"
+      (let [sorted [:name (sorted-map :boss [:name])]]
+        (is (= want (d/pull a kept 2)))
+        (is (= want (d/pull a sorted 2)))
+        (is (= want (d/pull a [:name (sorted-map :boss [:name])] 2)))
+        (is (= want (d/pull a kept 2)))))))
 
 (deftest a-derived-reference-can-be-followed
   (let [a (d/closure (db) :above :boss)]
