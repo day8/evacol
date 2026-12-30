@@ -236,7 +236,7 @@ Queries fall into three groups.
   closure. It does not evaluate arbitrary recursive rules.
 * **Needs its numbers checked.** EvaCol accumulates finite
   floating-point sums and averages exactly and
-  [rounds the result once](aggregates.md#numeric-behaviour). Ordered
+  [rounds the result once](aggregate-functions.md#numeric-behaviour). Ordered
   comparisons require numbers.
 
 An attribute that the schema does not declare is an error in an

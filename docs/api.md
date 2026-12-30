@@ -220,9 +220,8 @@ the query has a section or a clause form that
 
 Explained in [Patterns and results](query-patterns.md#running-a-query)
 and the lessons after it. The language is defined in the
-[query reference](queries.md#query-shape) and
-[Aggregates](aggregates.md). The evaluation is described in
-[How a query runs](execution.md#access-paths).
+[query reference](queries.md#query-shape). The evaluation is described
+in [How a query runs](execution.md#access-paths).
 
 ## Views { #views }
 
@@ -304,7 +303,7 @@ view.
 | `:form` | Present when the query asks for a [form other than rows](views.md#forms): `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. |
 | `:names` | Present with `:keys`, `:strs` or `:syms`. The key of each position. |
 | `:steps` | For a view defined by a query, one map per step: where it reads from (`:source`), its access path (`:access`) and the number of join keys it retains (`:left-keys`), among others. |
-| `:value-counts` | Present when the view is kept as a count per value. Holds the `:attribute` and the number of `:groups`. |
+| `:value-counts` | Present when the view is kept as [a count per value](maintain-aggregates.md#value-counts). Holds the `:attribute` and the number of `:groups`. |
 | `:order` | Present for a view with an order, a limit or an offset. Holds the order terms under `:by`, the `:offset`, the `:limit` when there is one, and the number of `:rows-in-order` that the view keeps. |
 | `:closure` | Present for a closure. Holds the source attribute. |
 | `:pulls` | Present for a view with a pulled column. One map per pull expression: its `:variable`, its `:pattern`, the number of `:entities` it holds a map for and the number of `:entities-read`. |

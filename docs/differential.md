@@ -90,7 +90,7 @@ three employees used across this guide.
 ```
 
 One kind of view does not run this pipeline. A view in the
-[value-count form](aggregates.md#value-counts) is built and updated
+[value-count form](maintain-aggregates.md#value-counts) is built and updated
 from one count for each value, so it keeps no index of its left input
 and reports `:left-keys` as 0.
 
@@ -458,7 +458,8 @@ of `[:engineering]` from 2 to 1, and the second lowers it from 1 to 0.
 An aggregate is computed from the same counts. The projection keeps
 them for the rows that feed each group and updates a group from the
 rows that entered or left it, as
-[Aggregates](aggregates.md#maintained-aggregates) describes.
+[Maintaining aggregates](maintain-aggregates.md#maintained-aggregates)
+describes.
 
 ## Negation compares existence before and after { #negation }
 

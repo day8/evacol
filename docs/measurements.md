@@ -146,7 +146,7 @@ the 16 counts took 0.097 ms.
 
 Each of 32 blocks contains all 16 strings. The grouped view counts 16,384
 byte codes and combines 512 block totals by string. It keeps 16 counts of
-1,024 each. This [value-count form](aggregates.md#value-counts) of a
+1,024 each. This [value-count form](maintain-aggregates.md#value-counts) of a
 view applies because each entity and team pair is unique. A join can
 produce several matches per person, so a query with one may need to
 track distinct contributions.

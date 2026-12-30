@@ -81,7 +81,7 @@ or is written in the relation or the collection form, or
 which row is the first.
 
 **No match gives `nil`, for an aggregate too.** An aggregate over
-[no matches has no row](aggregates.md#empty-input), so a count of
+[no matches has no row](aggregate-functions.md#empty-input), so a count of
 nothing in the scalar form is `nil` and not 0.
 
 ```clojure
