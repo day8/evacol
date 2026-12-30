@@ -117,15 +117,18 @@ ClojureScript build.
   a plain set of facts. The
   [block tests](https://github.com/day8/evacol/blob/main/test/evacol/blocks_test.cljs)
   run generated transactions over every stored type at three block
-  sizes, with the SIMD kernels off and on. After each transaction they
+  sizes, and at two of them with the SIMD kernels on as well. After
+  each transaction they
   ask every reader of storage, and the queries that one column
   answers, and compare each answer with one worked out from a plain
   map of the facts. Among those queries are a count, a least and a
   greatest of a column that holds both `0` and `-0`, and a value
   compared twice, as a range is. Every earlier database is asked
-  again at the end. The same tests pin when two tables are equal, and
-  that no typed array can be reached from a database value or from
-  the rows it hands out.
+  again at the end. The same tests pin when two tables are equal, that
+  a table hashed before an edit has a hash of its own after it, that
+  a count for each value comes in the same order beside two
+  comparisons as beside one, and that no typed array can be reached
+  from a database value or from the rows it hands out.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise

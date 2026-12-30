@@ -399,7 +399,7 @@ time.
 A **membership test** is a pattern whose only contribution to the
 query is whether an entity passes. Its entity position holds the same
 variable as the first pattern of `:where`, and its value position
-takes one of four forms.
+takes one of five forms.
 
 | Value position | Example | The entity passes when |
 | --- | --- | --- |
@@ -410,13 +410,13 @@ takes one of four forms.
 | A variable used only by the two predicates that follow | `[?e :salary ?pay] [(>= ?pay 90000)] [(< ?pay 120000)]` | It has a value that passes both predicates. |
 
 In the last two forms the predicates are part of the test, and each
-has to be **scannable**. A scannable predicate directly follows its
-pattern, or the one scannable predicate between them,
-names the pattern's variable first and compares it with a constant or
-an input, using an operator that the column can scan for. A pattern
-takes at most two predicates. A third predicate on the same variable
-is another clause that needs the value, so the pattern is not a
-membership test. `=` and
+has to be **scannable**. A scannable predicate comes directly after
+its pattern, or directly after the one scannable predicate that does.
+It names the pattern's variable first and compares it with a constant
+or an input, using an operator that the column can scan for. A
+pattern takes at most two predicates. A third predicate on the same
+variable is another clause that needs the value, so the pattern is
+not a membership test. `=` and
 `not=` are scanned on every type. `<`, `<=`, `>` and `>=` against a
 number are scanned on `:int`, `:long`, `:double` and `:ref`. The
 [text predicates](query-predicates.md#text-predicates) against a string are
