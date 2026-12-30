@@ -552,14 +552,16 @@ The figures are for an application with 147 subscriptions to live
 queries over 2,000 tasks, in Chromium on re-frame2's plain-atom
 adapter. Each is one synchronous dispatch and one read of every
 subscription, divided by the number of subscriptions, so it includes
-the transaction and re-frame2's own work. Reading a subscription when
-app-db has not changed at all costs 0.4 µs.
+the transaction and re-frame2's own work, which the subscriptions
+share. With 55 subscriptions the last row is between 6 µs and 7 µs.
+Reading a subscription when app-db has not changed at all costs
+0.4 µs.
 
-| Event | For each subscription |
+| Event | For each of 147 subscriptions |
 | --- | ---: |
 | Changes a value in app-db beside the database | 0.9 µs |
-| Edits an attribute that no query reads | 2.4 µs |
-| Edits one attribute of one task, or adds or removes a task, so that about three of the results change | 7.9 µs |
+| Edits an attribute that no query reads | 1.5 µs |
+| Edits one attribute of one task, or adds or removes a task, so that about three of the results change | 4.7 µs |
 
 ## `live/status` reports the work done for a reaction { #status }
 

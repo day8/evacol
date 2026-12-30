@@ -810,8 +810,8 @@
           (is (= 2 (readers same) (readers other)))
           (close-same!)
           (close-other!)
-          (is (not-any? transition/observed? [db child grandchild]))
-          (is (not-any? team-index [db child grandchild])))))
+          (is (= [false false false] (mapv transition/observed? [db child grandchild])))
+          (is (= [false false false] (mapv #(some? (team-index %)) [db child grandchild]))))))
     ;; A first read builds, and the build realises the sequence. A reaction
     ;; that this closes is left with no state, no place among the readers
     ;; and no index.
