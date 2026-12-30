@@ -4,8 +4,10 @@ EvaCol is checked in five ways. The `clojure` code blocks on the
 pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
 are run, and each printed result is compared with the real one. The
-examples on `datascript-benchmarks.md`, `start.md`, `re-frame2.md` and
-the four pages `live-*.md` are not run by that script. The storage
+examples on `datascript-benchmarks.md` and `start.md` are not run by
+that script. Those of `re-frame2.md` and the four pages `live-*.md`
+need re-frame2, and [the integration check](#live-pages) runs them.
+The storage
 and query engine are compared
 with simple reference models. Query results are compared with
 DataScript's. The re-frame2 integration is run against the re-frame2
@@ -24,7 +26,7 @@ The browser checks also need Chromium, which
 | Documentation examples | `npm run tutorial` | |
 | Engine against reference models | `npm test`, `npm run test:release` | |
 | Query results against DataScript | `npm test`, `npm run test:datascript` | Chromium for the second |
-| re-frame2 integration | `npm run test:integration` | The re-frame2 core sources |
+| re-frame2 integration, and the examples of the pages on live queries | `npm run test:integration` | The re-frame2 core sources |
 | Playground | `npm run build`, then `npm run test:browser` | Chromium |
 | Built site | `npm run site`, then `npm run test:site` | Chromium and uv |
 | Embedded WebAssembly | `node wasm/build.mjs --check` | Clang and LLD 23 |
@@ -78,9 +80,8 @@ The check establishes that the examples return the values shown, in a
 development build under Node. It does not cover a page that is missing
 from the script's list or a fence with another tag. Code that needs
 re-frame2 cannot run here. The
-[integration check](#re-frame2-integration) runs the registrations
-that the pages on live queries show and asserts how they behave. It
-does not read the values printed on those pages. The check compares
+[integration check](#live-pages) runs the pages on live queries and
+compares the values they show in the same way. The check compares
 values only. A statement in prose, a timing or a published benchmark figure
 is compared with nothing. The benchmark tables have one narrower
 check: `npm run docs:datascript -- --check` fails when the
@@ -556,7 +557,9 @@ The command needs a `re-frame2` checkout beside this repository. It
 reads the core sources from `../re-frame2/implementation/core/src`.
 The compiler and React come from this repository's development
 dependencies. The test prints `PASS re-frame2 subscriptions` followed
-by the behaviours it checked. Shadow may warn that the child project
+by the behaviours it checked, and then runs
+[the examples of the pages on live queries](#live-pages). Shadow may
+warn that the child project
 has no local compiler. The command uses the root installation and
 writes to `integration/.shadow-cljs`.
 
@@ -588,6 +591,64 @@ The check uses the plain-atom adapter, and CI runs it against one
 pinned revision of re-frame2. It does not establish how a UI adapter
 mounts and unmounts components. An application has to verify that with
 its own adapter.
+
+### The examples of the pages on live queries { #live-pages }
+
+The pages of the group [re-frame2](re-frame2.md) need re-frame2, so
+`npm run tutorial` cannot run their examples.
+`npm run test:integration` runs them, after the checks above.
+[scripts/live-pages.mjs](https://github.com/day8/evacol/blob/main/scripts/live-pages.mjs)
+reads the `cljs` code blocks of each page as the page tells a reader
+to type them into [the REPL of this project](#integration-repl).
+
+* **The project's forms are compared and not run.** The `ns` form,
+  each function and each registration that a page shows is compared
+  with the form of the same name in
+  [team.cljs](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
+  or in
+  [fanout.cljs](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
+  for a registration that the first file does not have. A page may
+  leave out comments, `^:private` and the docstring of `ns`. Any other
+  difference fails the check. A `def` that the file also defines, such
+  as `rules`, is compared in the same way, and is run as well, because
+  a reader types it.
+* **Every other form is run, in the order of the page.** A keyword
+  written `::earners` is read as `::team/earners`. Each page is a
+  namespace and a frame of its own, with the wrapped plain-atom
+  adapter installed.
+* **Each printed result is compared with the real one**, by the
+  comparison that the tutorial uses. A set or a map is compared as a
+  value, so the order in which its elements are printed is not
+  checked.
+
+A result that differs stops the run with the page, the line, the form
+and the two values. A form that differs from the project's stops it
+before anything is compiled, with the page's version and the file's
+where they part. A run with no fault ends with `PASS` and the number
+of examples.
+
+Nothing else checks these pages, so the check refuses what it would
+otherwise pass over without a word. Each of these stops it before
+anything is compiled, with the page and the line:
+
+* **A fence of code that it would not read.** It reads a fence that is
+  written with three backticks at the left margin and tagged exactly
+  `cljs`. A fence that is indented or written with `~~~` is refused,
+  and so is one whose tag holds `clj` or `clojure` and is anything but
+  `cljs`, such as `clojure` or `cljs title="…"`. A fence with another
+  tag, such as `sh`, or with none is not code of the page and is not
+  read.
+* **A value that it would not compare.** A value is written after
+  `;; =>`. A comment in a fence of code that holds `=>` in any other
+  form, such as `; =>`, is refused.
+* **A typed form that registers.** A form that is run is refused when
+  it holds a symbol whose name begins `reg-`, under any alias and at
+  any depth. It would put its handler in place of the project's for
+  the rest of the run.
+
+The check covers the five pages named in the script. Like the
+tutorial, it compares values only: a statement in prose or a timing is
+compared with nothing.
 
 ### Reproducing the pinned CI build { #pinned-ci-build }
 

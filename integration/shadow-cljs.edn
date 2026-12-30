@@ -1,4 +1,4 @@
-{:source-paths ["src" "../src"
+{:source-paths ["src" "../src" "../out/live-pages-src"
                 #shadow/env ["REFRAME2_SRC" "../../re-frame2/implementation/core/src"]]
  :builds
  {:smoke {:target :node-script
@@ -6,6 +6,12 @@
           :js-options {:js-provider :shadow
                        :js-package-dirs ["../node_modules"]}
           :main example.smoke/main}
+  ;; The pages on live queries, as scripts/live-pages.mjs writes them.
+  :pages {:target :node-script
+          :output-to ".shadow-cljs/pages.js"
+          :js-options {:js-provider :shadow
+                       :js-package-dirs ["../node_modules"]}
+          :main lesson.runner/main}
   :fanout {:target :node-script
            :output-to ".shadow-cljs/fanout.js"
            :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}

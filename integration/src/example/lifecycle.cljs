@@ -50,12 +50,25 @@
     (check (= both @members) "Wrong answer after falling behind")
     (check (= 2 (:builds (live/status members))) "An expired handoff needs a fresh build")))
 
+;; What a call logs about wrapping the adapter.
+(defn- advice [run!]
+  (let [said (volatile! [])
+        prior (.-warn js/console)]
+    (set! (.-warn js/console) (fn [& args] (vswap! said conj (str (first args)))))
+    (try
+      (run!)
+      (filterv #(re-find #"live/adapter" %) @said)
+      (finally (set! (.-warn js/console) prior)))))
+
 (defn- ownership! [frame]
   (let [opts {:frame frame}
         initial (rf/app-db-value frame)
         db (current frame)
         members [::team/members]]
-    (check (= eli (rf/compute-sub members initial)) "Incorrect pure read")
+    ;; rf/compute-sub calls the handler with no reaction, which is no sign of
+    ;; an adapter left unwrapped.
+    (check (empty? (advice #(check (= eli (rf/compute-sub members initial)) "Incorrect pure read")))
+           "A pure read under the wrapped adapter was told to wrap the adapter")
     (check (= 1 (rf/subscribe-once [::team/headcount] opts)) "Incorrect one-shot read")
     (check (not (observed? db)) "A one-shot read retained a reader")
     (let [a (rf/subscribe members opts)

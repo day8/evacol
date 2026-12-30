@@ -12,6 +12,11 @@
 (def ^:dynamic ^:private *owner* nil)
 (defonce ^:private owners (js/WeakMap.))
 (defonce ^:private adapters (js/WeakMap.))
+;; True once `adapter` has wrapped an adapter. Only a debug build writes or
+;; reads it. A handler that runs with no reaction has been left unmanaged by a
+;; program that wrapped no adapter, and is told so. Under a wrapped adapter it
+;; is a caller such as rf/compute-sub, which wants the fresh query it gets.
+(def ^:private ^boolean wrapped? false)
 
 ;; What a reaction keeps of one query. An owner holds nil before the first
 ;; read, a state while it follows a database, and ::closed afterwards.
@@ -241,7 +246,7 @@
               (nil? db) (do (when (and own? old) (release! owner nil)) (q/blank query-form))
               (not own?) (do
                            (when ^boolean goog.DEBUG
-                             (when (and (nil? owner) (not @warned?))
+                             (when (and (nil? owner) (not wrapped?) (not @warned?))
                                (vreset! warned? true)
                                (js/console.warn "live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
                            (apply d/q query-form db inputs))
@@ -283,6 +288,7 @@
   [{make :make-derived-value listen :add-on-dispose! dispose :dispose! :as base}]
   (when-not (every? fn? [make listen dispose])
     (throw (ex-info "Live queries require disposable derived values" {})))
+  (when ^boolean goog.DEBUG (set! wrapped? true))
   (or (.get adapters base)
       (let [wrapped (assoc base :make-derived-value
                            (fn [sources f]

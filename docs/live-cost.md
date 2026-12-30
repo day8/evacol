@@ -20,8 +20,9 @@ and `::pay` replaces it with the result of `d/db-with`. A call names
 the frame it means, here `frame`,
 [because re-frame2 has no default frame](re-frame2.md#adapter).
 
-The code needs re-frame2, so the documentation checker does not run
-it. It runs in
+The code needs re-frame2, so
+[the integration check](testing.md#live-pages) runs it and compares
+each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
@@ -91,8 +92,12 @@ query too. The table says what is particular to a live query.
   the original adapter creates it.
 * **Without the wrapper, results are still correct.** A `live/query`
   handler that runs outside a managed reaction runs a fresh `d/q` on
-  every evaluation. In a debug build, each such handler logs one
-  console warning the first time that happens.
+  every evaluation. In a debug build of a program that has wrapped no
+  adapter, each such handler logs one console warning the first time
+  that happens. Once a program has wrapped an adapter, nothing is
+  logged. `(live/status reaction)` then tells the two apart: after a
+  read that found a database at the path, it is a map for a managed
+  reaction and `nil` for any other.
 
 ## What the handler does with its path, its arguments and a missing database { #handler-rules }
 
@@ -387,10 +392,12 @@ covers what to review before connecting a sink or exporting a trace.
 `evacol.live` is checked against re-frame2's own subscription cache,
 in real frames, on re-frame2's plain-atom adapter, in ClojureScript
 under Node. CI runs the check at
-[one pinned revision of re-frame2](testing.md#pinned-ci-build), and
-the examples of this group were run against the same revision.
+[one pinned revision of re-frame2](testing.md#pinned-ci-build). The
+check also [runs the examples of this group](testing.md#live-pages):
+it compares each value shown with the one returned, and each function
+and registration shown with the one in the project's file.
 [How EvaCol is tested](testing.md#re-frame2-integration) lists what
-the check covers. It does not establish how the adapter of a user
+else the check covers. It does not establish how the adapter of a user
 interface mounts and unmounts components, which an application
 verifies with its own adapter.
 
@@ -403,7 +410,7 @@ logs and does not throw.
 | --- | --- | --- |
 | `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`, or holds something that is not a function under one of those keys. | [The rules of the adapter](#adapter-rules) |
 | `Expected a database path and a query vector` | `live/query` is given a path or a query that is not a vector. | [The rules of the handler](#handler-rules) |
-| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction of a wrapped adapter to own its view. Under a wrapped adapter `rf/compute-sub` is still such a run, because it calls the handler with no reaction. `rf/subscribe-once` makes a reaction and does not warn. | [The rules of the adapter](#adapter-rules) |
+| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and a fresh query is then what it should run. | [The rules of the adapter](#adapter-rules) |
 
 A handler made by `live/query` checks its query as `d/q` does and
 runs it, so it also gives

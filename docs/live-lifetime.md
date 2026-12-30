@@ -18,8 +18,9 @@ and `::pay` replaces it with the result of `d/db-with`. A call names
 the frame it means, here `frame`,
 [because re-frame2 has no default frame](re-frame2.md#adapter).
 
-The code needs re-frame2, so the documentation checker does not run
-it. It runs in
+The code needs re-frame2, so
+[the integration check](testing.md#live-pages) runs it and compares
+each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
