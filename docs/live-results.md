@@ -11,14 +11,22 @@ changed.**
 
 The examples are the registrations of the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
-in its namespace `example.team`. That project has its own database of
-two employees, separate from the three used on the other pages: Maya,
-ID 101, on $99,000 and Eli, ID 102, on $120,000. Its `::start` event
-stores the database in app-db at `[::team :current]`, and `::pay`
-replaces it with the result of `d/db-with`. Each read is made in
-`frame`, one running instance of the application. The code needs
-re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl).
+written in its namespace `example.team`. That project has its own
+database of two employees, separate from the three used on the other
+pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
+`::start` event stores the database in app-db at `[::team :current]`,
+and `::pay` replaces it with the result of `d/db-with`. A call names
+the frame it means, here `frame`,
+[because re-frame2 has no default frame](re-frame2.md#adapter).
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl). The
+forms given there load `example.team` under the alias `team`, install
+the wrapped adapter and leave the reader in the namespace `cljs.user`.
+The `ns` form, the functions and the registrations shown here belong
+to the project's files and are not typed. Every other form is typed,
+with a keyword written `::earners` here typed `::team/earners`.
 
 ```cljs
 (ns example.team
@@ -119,12 +127,12 @@ subscription is maintained as the query written out would be: an
 edit to a salary costs it what it costs
 [any live query](live-cost.md#event-cost) that reads salaries.
 
-A handler written this way gives the live query a new vector on every
-evaluation. The live query compares the arguments in it with the ones
-it holds and keeps its view when they are equal. `rules` is the same
-object each time, so the comparison ends at a glance. A subscription
-vector that reaches `live/query` as re-frame2 passed it is the same
-object on every evaluation, and its arguments are
+A handler written this way gives the live query a new vector each
+time re-frame2 runs it. The live query compares the arguments in it
+with the ones it holds and keeps its view when they are equal. `rules`
+is the same object each time, so the comparison ends at a glance. A
+subscription vector that reaches `live/query` as re-frame2 passed it
+is the same object every time, and its arguments are
 [compared once](live-cost.md#event-cost).
 
 A handler can call several functions that `live/query` returned, and

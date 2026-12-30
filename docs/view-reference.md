@@ -370,7 +370,7 @@ A live query is a view that belongs to a
 [re-frame2](re-frame2.md#live-query) subscription and not to the
 database. A component of the user interface reads the subscription
 while it is on screen, and the view is released
-[when the last reader leaves](live-lifetime.md#lifetime).
+[when the last reader leaves](live-lifetime.md#in-an-application).
 
 The three ways of getting a result take the same query. They differ
 in how long the result is kept and in who releases it.

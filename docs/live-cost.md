@@ -12,14 +12,22 @@ their figures, the limits and [every message](#messages) are here.
 
 The examples are the registrations of the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
-in its namespace `example.team`. That project has its own database of
-two employees, separate from the three used on the other pages: Maya,
-ID 101, on $99,000 and Eli, ID 102, on $120,000. Its `::start` event
-stores the database in app-db at `[::team :current]`, and `::pay`
-replaces it with the result of `d/db-with`. Each read is made in
-`frame`, one running instance of the application. The code needs
-re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl).
+written in its namespace `example.team`. That project has its own
+database of two employees, separate from the three used on the other
+pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
+`::start` event stores the database in app-db at `[::team :current]`,
+and `::pay` replaces it with the result of `d/db-with`. A call names
+the frame it means, here `frame`,
+[because re-frame2 has no default frame](re-frame2.md#adapter).
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl). The
+forms given there load `example.team` under the alias `team`, install
+the wrapped adapter and leave the reader in the namespace `cljs.user`.
+The `ns` form, the functions and the registrations shown here belong
+to the project's files and are not typed. Every other form is typed,
+with a keyword written `::earners` here typed `::team/earners`.
 
 ```cljs
 (ns example.team
@@ -309,7 +317,7 @@ result rows.
 
 | Key | Meaning |
 | --- | --- |
-| `:builds` | How many times the view was built from the facts: the first read and every rebuild. |
+| `:builds` | How many times the view was built from the facts: the first read and every time it was built again. |
 | `:advances` | How many times the view was advanced by changes to something the query reads. |
 | `:skips` | How many times a new database value arrived whose net changes touched nothing the query reads. |
 | `:last-batches` | The number of transactions covered by the most recent advance or skip. Absent after a build. |
@@ -322,7 +330,7 @@ looks nothing up by value, so it reads no arrangement.
 
 ```cljs
 (live/status earners)
-;; => {:builds 2 :advances 1 :skips 0 :last-batches 8 :last-work {:stage-deltas [2 0] :output-count 0} :indexes []}
+;; => {:builds 2 :advances 1 :skips 0 :last-work {:stage-deltas [2 0] :output-count 0} :last-batches 8 :indexes []}
 ```
 
 The next two events take Maya's salary down and back, and no read
@@ -358,9 +366,10 @@ views.
 
 Live queries are not part of what is kept. A snapshot lists no
 definition for one, and after a restored database is stored each live
-query [builds its view again](live-lifetime.md#missed-edits). Earlier
-database values and result rows that the application still holds stay
-in memory for as long as it holds them.
+query [builds its view again](live-lifetime.md#missed-edits). Neither
+undo nor a restored snapshot brings back a live query that was
+released. Earlier database values and result rows that the
+application still holds stay in memory for as long as it holds them.
 
 A database value or a query result can also reach a re-frame2 trace.
 The integration project classifies as sensitive the app-db path that
@@ -376,8 +385,10 @@ covers what to review before connecting a sink or exporting a trace.
 ## What the integration check establishes, and what it leaves to an application { #checked }
 
 `evacol.live` is checked against re-frame2's own subscription cache,
-in real frames, on re-frame2's plain-atom adapter under Node, and CI
-runs the check at one pinned revision of re-frame2.
+in real frames, on re-frame2's plain-atom adapter, in ClojureScript
+under Node. CI runs the check at
+[one pinned revision of re-frame2](testing.md#pinned-ci-build), and
+the examples of this group were run against the same revision.
 [How EvaCol is tested](testing.md#re-frame2-integration) lists what
 the check covers. It does not establish how the adapter of a user
 interface mounts and unmounts components, which an application
@@ -390,9 +401,9 @@ logs and does not throw.
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
-| `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`. | [The rules of the adapter](#adapter-rules) |
+| `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`, or holds something that is not a function under one of those keys. | [The rules of the adapter](#adapter-rules) |
 | `Expected a database path and a query vector` | `live/query` is given a path or a query that is not a vector. | [The rules of the handler](#handler-rules) |
-| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction of a wrapped adapter to own its view. | [The rules of the adapter](#adapter-rules) |
+| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction of a wrapped adapter to own its view. Under a wrapped adapter `rf/compute-sub` is still such a run, because it calls the handler with no reaction. `rf/subscribe-once` makes a reaction and does not warn. | [The rules of the adapter](#adapter-rules) |
 
 A handler made by `live/query` checks its query as `d/q` does and
 runs it, so it also gives
@@ -414,9 +425,10 @@ cause, with no `Updating view` before it, and the next evaluation
 builds the view again and throws again while the cause stands.
 
 **re-frame2 decides what a subscriber sees of a message.** The
-handler throws. At the revision that the integration check pins,
-re-frame2 catches the error, reports it as `:rf.error/sub-exception`
-with the message, and gives the subscription the value `nil`.
+handler throws. re-frame2, at
+[the revision these pages were checked against](#checked), catches the
+error, reports it as `:rf.error/sub-exception` with the message, and
+gives the subscription the value `nil`.
 
 ```cljs
 (try (live/adapter {}) (catch :default e (ex-message e)))

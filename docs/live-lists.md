@@ -6,19 +6,26 @@ The subscription's value is then a vector in order, which a list
 component renders as it is. **Keeping a page current costs little,
 and opening one costs the work of the whole list**, so a screen that
 moves between pages wants one longer window or a fresh query, and not
-a live query for each page. A list in an order that a query cannot
-give is sorted by a second subscription.
+a live query for each page.
 
 The examples are the registrations of the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
-in its namespace `example.team`. That project has its own database of
-two employees, separate from the three used on the other pages: Maya,
-ID 101, on $99,000 and Eli, ID 102, on $120,000. Its `::start` event
-stores the database in app-db at `[::team :current]`, and `::pay`
-replaces it with the result of `d/db-with`. Each read is made in
-`frame`, one running instance of the application. The code needs
-re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl).
+written in its namespace `example.team`. That project has its own
+database of two employees, separate from the three used on the other
+pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
+`::start` event stores the database in app-db at `[::team :current]`,
+and `::pay` replaces it with the result of `d/db-with`. A call names
+the frame it means, here `frame`,
+[because re-frame2 has no default frame](re-frame2.md#adapter).
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl). The
+forms given there load `example.team` under the alias `team`, install
+the wrapped adapter and leave the reader in the namespace `cljs.user`.
+The `ns` form, the functions and the registrations shown here belong
+to the project's files and are not typed. Every other form is typed,
+with a keyword written `::earners` here typed `::team/earners`.
 
 ```cljs
 (ns example.team
@@ -74,8 +81,8 @@ drops the last one. Only the people on the page are pulled, however
 long the list is.
 
 Below, Maya is given $100,000. She is the whole of the second page,
-and the first page is not touched. The raise stays for the rest of
-this page.
+and the first page is not touched. Maya keeps that salary in every
+example that follows.
 
 ```cljs
 (def shown @first-page)
@@ -105,9 +112,9 @@ query for each, and has two ways not to.
 
 **Keep one window that is longer than a page, and cut the page from
 it.** One live query with a limit of several pages is opened once. A
-second subscription takes it as its input and returns the part to
-show, so moving to another page builds nothing. The integration
-project registers one beside `::ranked`.
+second subscription takes it as its input, named under `:inputs`, and
+returns the part to show, so moving to another page builds nothing.
+The integration project registers one beside `::ranked`.
 
 ```cljs
 (rf/reg-sub ::ranked-page
@@ -122,11 +129,12 @@ project registers one beside `::ranked`.
 
 A map that stays in the window is the object it was, so a component
 that renders one line does no more work than it does for a page that
-the query cut. The window pulls every person in it, 400 here where a
-page pulls 20, so its length is a choice: long enough for the pages a
-user is likely to reach. The same subscription serves a screen that
-shows many pages of one list at once, where a live query for each
-page would keep all the rows in order once for each.
+the query cut. The window pulls every person in it, 400 here, where a
+live query for one page pulls that page alone. Its length is
+therefore a choice: long enough for the pages a user is likely to
+reach. The same subscription serves a screen that shows many pages of
+one list at once, where a live query for each page would keep all the
+rows in order once for each.
 
 **For a list that is paged through quickly, run a fresh query for
 each page.** A page that is on screen for a moment gains little from

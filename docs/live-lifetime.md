@@ -10,14 +10,22 @@ takes.
 
 The examples are the registrations of the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
-in its namespace `example.team`. That project has its own database of
-two employees, separate from the three used on the other pages: Maya,
-ID 101, on $99,000 and Eli, ID 102, on $120,000. Its `::start` event
-stores the database in app-db at `[::team :current]`, and `::pay`
-replaces it with the result of `d/db-with`. Each read is made in
-`frame`, one running instance of the application. The code needs
-re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl).
+written in its namespace `example.team`. That project has its own
+database of two employees, separate from the three used on the other
+pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
+`::start` event stores the database in app-db at `[::team :current]`,
+and `::pay` replaces it with the result of `d/db-with`. A call names
+the frame it means, here `frame`,
+[because re-frame2 has no default frame](re-frame2.md#adapter).
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl). The
+forms given there load `example.team` under the alias `team`, install
+the wrapped adapter and leave the reader in the namespace `cljs.user`.
+The `ns` form, the functions and the registrations shown here belong
+to the project's files and are not typed. Every other form is typed,
+with a keyword written `::earners` here typed `::team/earners`.
 
 ```cljs
 (ns example.team
@@ -36,20 +44,16 @@ re-frame2, so the documentation checker does not run it. It runs in
 (def opts {:frame frame})
 ```
 
-## Lifetime and sharing follow the reaction { #lifetime }
+## Sharing stops at the frame { #lifetime }
 
 A **frame** holds one running instance of an application: its app-db
-and its cache of subscriptions. Within a frame, re-frame2 keeps one
-reaction for each distinct subscription vector, however many
-components subscribe to it. A live query belongs to that reaction.
-
-* **Shared.** Subscribers in the same frame with the same subscription
-  vector share one reaction, one view and one result. A different
-  argument or a different frame means a different reaction with its
-  own view.
-* **Kept out of the database.** The view is not written into the
-  database value or into app-db. `d/snapshot` of the database lists no
-  definition for it.
+and its cache of subscriptions. The
+[one reaction for each subscription vector](re-frame2.md#sharing) is
+kept in that cache, so the same subscription vector in a second frame
+is a second reaction, with a view of its own. The view is in neither
+app-db nor the database value, and
+[`d/snapshot` of the database](live-cost.md#database-values-in-app-db)
+lists no definition for it.
 
 The subscription `::earners` is the IDs of everyone who earns at
 least a given amount. Below, two subscribers in `frame` and one in a
@@ -72,19 +76,17 @@ second frame ask for the same subscription vector.
 (identical? a c) ;; => false
 ```
 
-## The first read builds the view, and a new database value advances it { #built-and-advanced }
+## An advance is not a changed result { #built-and-advanced }
 
-* **Built on first read.** The first evaluation of the handler builds
-  the view from the facts in the database at that moment. With the
-  plain-atom adapter, that is the first dereference or the first
-  watch. Until then `live/status` returns `nil`.
-* **Advanced on change.** When the handler is next given a different
-  database value, the view is advanced by the changes that separate
-  the two databases. An event that changed nothing the query reads
-  [costs the live query very little](live-cost.md#event-cost).
-* **Stable when unchanged.** When an advance leaves the result as it
-  was, subscribers receive the same object as before, and a watch on
-  the reaction is not notified.
+The view is
+[built by the first read and advanced by each new database value](re-frame2.md#events).
+With the plain-atom adapter the first read is the first dereference or
+the first watch, and until then `live/status` returns `nil`. An event
+that changed nothing the query reads
+[costs the live query very little](live-cost.md#event-cost). **When an
+advance leaves the result as it was, subscribers receive
+[the same object](view-transactions.md#result-identity) as before, and
+a watch on the reaction is not notified.**
 
 Below, the first event gives Eli $125,000. He passed the threshold
 before the raise and passes it after.
@@ -104,17 +106,17 @@ before ;; => #{[102]}
 ;; => {:builds 1 :advances 1}
 ```
 
-An advance is not the same as a changed result. `:advances` is 1,
-because a salary changed and the view had to process the change. The
-result is the same object, so a watch would receive nothing. The
+`:advances` is 1, because a salary changed and the view had to
+process the change. The result is the same object, so a watch would
+receive nothing. The
 [lifecycle check](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)
 puts a watch on a subscription and raises Maya's salary twice, to
 $100,000 and then to $110,000. The view advances twice and the watch
 is notified once, for the raise that changed the result.
 
-The second event gives Maya $105,000, in `frame` alone. The frame
-`other` has an app-db of its own, and its live query a result of its
-own.
+The frame bounds an event as it bounds sharing. The second event
+gives Maya $105,000, in `frame` alone. The frame `other` has an app-db
+of its own, and its live query a result of its own.
 
 ```cljs
 (rf/dispatch-sync [::pay {:edits [[101 105000]]}] opts)
@@ -134,9 +136,8 @@ is being built or advanced.
 **The application matches each programmatic `rf/subscribe` with one
 `rf/unsubscribe`.** Removing a watch does not unsubscribe. A component
 takes and releases its subscriptions through the usual lifecycle of
-its adapter. The integration checks run on the plain-atom adapter in
-ClojureScript, so unmount behaviour under another adapter is for the
-application to verify.
+its adapter, which is
+[for the application to verify](live-cost.md#checked).
 
 ```cljs
 (rf/unsubscribe a)
@@ -196,10 +197,10 @@ them, EvaCol adds their changes together and advances the view once.
 Changes that cancel disappear, so a raise followed by its reversal
 leaves nothing to process, and no intermediate result is produced.
 
-A reader falls behind when nothing evaluates the handler between
+A reader falls behind when nothing runs the handler between
 transactions. With a watch on the reaction, the plain-atom adapter
-evaluates it on every change. Without a watch, evaluation waits for
-the next read, and several database values can pass in the meantime.
+runs it on every change. Without a watch, the handler waits for the
+next read, and several database values can pass in the meantime.
 
 Below, two events pass before `again` is read. `:last-batches` in the
 status map is the number of transactions that the most recent advance
@@ -238,7 +239,3 @@ back to $95,000, which leaves the result as it was.
 (select-keys (live/status again) [:builds :advances])
 ;; => {:builds 2 :advances 1}
 ```
-
-Neither undo nor a restored snapshot brings back a live query that
-was released. The reference says
-[what a database value in app-db is, and how it is saved](live-cost.md#database-values-in-app-db).

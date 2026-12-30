@@ -21,23 +21,25 @@ re-frame2 is optional. Everything in `evacol.core` runs in
 plain ClojureScript, and the library does not depend on re-frame2.
 The namespace `evacol.live` adds live queries through
 three functions, `live/adapter`, `live/query` and `live/status`.
-A program that does not use re-frame2 can skip the pages of this
-group.
 [Choosing between `d/q`, a view and a live query](view-reference.md#choosing)
 compares the three ways to get a result.
 
 The examples are the registrations of the
 [integration project](https://github.com/day8/evacol/blob/main/integration/src/example/team.cljs),
-in its namespace `example.team`. That project has its own database of
-two employees, separate from the three used on the other pages: Maya,
-ID 101, on $99,000 and Eli, ID 102, on $120,000. Its `::start` event
-stores the database in app-db at `[::team :current]`, and `::pay`
-replaces it with the result of `d/db-with`. Each read is made in
-`frame`, one running instance of the application. The code needs
-re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl),
-where the keywords written `::earners` and `::team` here are
-`::team/earners` and `::team/team`.
+written in its namespace `example.team`. That project has its own
+database of two employees, separate from the three used on the other
+pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
+`::start` event stores the database in app-db at `[::team :current]`,
+and `::pay` replaces it with the result of `d/db-with`.
+
+The code needs re-frame2, so the documentation checker does not run
+it. It runs in
+[a REPL in the integration project](testing.md#integration-repl). The
+forms given there load `example.team` under the alias `team`, install
+the wrapped adapter and leave the reader in the namespace `cljs.user`.
+The `ns` form, the functions and the registrations shown here belong
+to the project's files and are not typed. Every other form is typed,
+with a keyword written `::earners` here typed `::team/earners`.
 
 ```cljs
 (ns example.team
@@ -51,9 +53,6 @@ where the keywords written `::earners` and `::team` here are
                    :salary {:type :int}})
       (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
                   {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])))
-
-(def frame (rf/make-frame {:initial-events [[::start]]}))
-(def opts {:frame frame})
 ```
 
 ## `live/adapter` ties a view's lifetime to a reaction { #adapter }
@@ -67,19 +66,30 @@ a component dereferences it to read the value.
 `(live/adapter adapter)` returns an adapter that does one more thing.
 When it creates a reaction, it gives the reaction a private place to
 keep one live query, and it registers a callback that releases the
-live query when the reaction is disposed. The application installs the
-wrapped adapter in place of the original, once, at startup. The
-examples wrap re-frame2's plain-atom adapter, from the namespace
+live query when re-frame2 disposes of the reaction, as it does when
+the last subscriber leaves. The application installs the wrapped
+adapter in place of the original, once, at startup. The reference says
+[what `live/adapter` asks of an adapter and which reactions it manages](live-cost.md#adapter-rules).
+
+A **frame** is one running instance of the application, with an
+app-db of its own, and it is made after the adapter is installed.
+re-frame2 has no default frame. A call made where no frame is
+established raises `:rf.error/no-frame-context`, and none is
+established at the top level of a namespace or at a REPL, so each
+`rf/subscribe` and `rf/dispatch-sync` on these pages is given `opts`,
+which names the frame. A component under a frame boundary, and the
+body of `rf/with-frame`, have a frame established, and there the call
+with one argument is ordinary re-frame2.
+
+The examples wrap re-frame2's plain-atom adapter, from the namespace
 `re-frame.substrate.plain-atom`, which needs no user interface.
 
 ```cljs
 (rf/init! (live/adapter plain/adapter))
-```
 
-Without the wrapped adapter, a subscription made with `live/query`
-still has the right value. Its handler then runs a fresh query each
-time it is evaluated, and no view is kept. The reference says
-[what `live/adapter` asks of an adapter and which reactions it manages](live-cost.md#adapter-rules).
+(def frame (rf/make-frame {:initial-events [[::start]]}))
+(def opts {:frame frame})
+```
 
 ## `live/query` makes a query a subscription handler { #live-query }
 
@@ -113,11 +123,15 @@ The option `{:sensitive [[]]}` is re-frame2's and not the live
 query's: it keeps the subscription's value
 [out of traces](live-cost.md#database-values-in-app-db).
 
+Without the wrapped adapter, a subscription made with `live/query`
+still has the right value. Its handler then runs a fresh query each
+time re-frame2 runs it, and no view is kept.
+
 ## The first read builds the view, and each event advances it { #events }
 
-`rf/subscribe` takes a subscription vector and returns its reaction,
-and `@` reads the reaction's value. The first read builds the view
-from the facts in the database at that moment.
+`rf/subscribe` takes a subscription vector and the frame and returns
+the reaction, and `@` reads the reaction's value. The first read
+builds the view from the facts in the database at that moment.
 
 ```cljs
 (def earners (rf/subscribe [::earners 100000] opts))
@@ -131,7 +145,8 @@ An event handler computes the next database value with `d/db-with`
 and stores it at the path that the subscriptions read. For example,
 the handler of the integration project's
 [benchmark](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
-applies a transaction to the database at `:team`.
+applies a transaction to the database, which that project keeps at
+`:team`.
 
 ```cljs
 (rf/reg-event ::move (fn [{:keys [db]} [_ tx]] {:db (update db :team d/db-with tx)}))

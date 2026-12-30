@@ -408,7 +408,7 @@ and `:last-work` after an advance only. Returns `nil` before the first
 evaluation and after disposal. No facts, arguments or result rows are included.
 
 All three are explained in
-[Live queries in re-frame2](re-frame2.md#live-query), and
+[Live queries in re-frame2](re-frame2.md), and
 [the reference of that group](live-cost.md) has their exact rules.
 
 ## `evacol.simd` { #simd }

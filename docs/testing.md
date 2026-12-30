@@ -77,9 +77,11 @@ from one page to the pages that run after it.
 The check establishes that the examples return the values shown, in a
 development build under Node. It does not cover a page that is missing
 from the script's list or a fence with another tag. Code that needs
-re-frame2 cannot run here and is left to the
-[integration check](#re-frame2-integration). The check compares values
-only. A statement in prose, a timing or a published benchmark figure
+re-frame2 cannot run here. The
+[integration check](#re-frame2-integration) runs the registrations
+that the pages on live queries show and asserts how they behave. It
+does not read the values printed on those pages. The check compares
+values only. A statement in prose, a timing or a published benchmark figure
 is compared with nothing. The benchmark tables have one narrower
 check: `npm run docs:datascript -- --check` fails when the
 [DataScript comparison](datascript-benchmarks.md) page is out of step
