@@ -537,8 +537,9 @@ its rows. The engine takes this way for a block of numbers and for a
 block of direct strings. A block with codes is packed again.
 
 One value taken away, with nothing else written to the attribute, costs
-the same copy. The engine finds the row by a search of the block, also
-when the entity has other values there.
+the same copy, also when the entity keeps other values in the block.
+The engine finds the row by a search that starts at the first row of
+the entity.
 
 The transaction finds its changes in the same manner. For an entity
 with more than eight values it does not read them all. It asks the

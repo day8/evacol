@@ -161,7 +161,10 @@ ClojureScript build.
   another. A third test counts searches: a transaction of 320 writes
   to one entity searches its values eight times and then reads them
   once, and one that adds 300 values to an indexed attribute searches
-  them not at all. A table of one entity with many values that was
+  them not at all. An entity with eight values is read as a set and
+  searched not at all, and one with nine is searched once. A
+  transaction that gives an entity a value and takes another away must
+  report the one that went first. A table of one entity with many values that was
   hashed and then written to must have a hash of its own, whichever
   way the write took through storage.
 * **SIMD.** The
