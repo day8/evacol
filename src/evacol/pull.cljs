@@ -98,7 +98,9 @@
 
 (defn- same?
   "Is b the pattern a, which has been compiled? A list equals a vector of
-   the same entries and is no pattern, so equality alone cannot say."
+   the same entries and is no pattern, so equality alone cannot say. A
+   sorted map is taken for a new pattern: it throws when it is asked for a
+   key that it cannot compare with its own."
   [a b]
   (cond
     (identical? a b) true
@@ -108,6 +110,7 @@
                        (or (== i (count a))
                            (and (same? (nth a i) (nth b i)) (recur (inc i))))))
     (map? a) (and (map? b)
+                  (not (sorted? b))
                   (== (count a) (count b))
                   (reduce-kv (fn [_ k sub]
                                (or (and (contains? b k) (same? sub (get b k)))
