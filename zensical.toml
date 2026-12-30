@@ -72,8 +72,16 @@ nav = [
     { "WebAssembly SIMD" = "simd.md" },
   ] },
   { "How views are maintained" = [
-    { "Signed changes through the steps" = "differential.md" },
+    { "Signed changes" = "differential.md" },
+    { "Cancellation and support counts" = "maintain-cancellation.md" },
+    { "Joins and kept state" = "maintain-joins.md" },
+    { "Not, or and defaults" = "maintain-clauses.md" },
+    { "Inputs and views as sources" = "maintain-sources.md" },
     { "Maintaining aggregates" = "maintain-aggregates.md" },
+    { "Maintaining closure" = "maintain-closure.md" },
+    { "Maintaining pulled columns" = "maintain-pull.md" },
+    { "Maintaining windows" = "maintain-windows.md" },
+    { "Explain and work counts" = "explain.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
   { "Performance" = [

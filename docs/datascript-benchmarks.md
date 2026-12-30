@@ -297,8 +297,8 @@ changed facts alone.
 Each edit takes one person out of the result. The view rows time
 EvaCol alone, since DataScript has no maintained result, and its
 fresh query after the same edit is the row to set them against.
-[How a view maintains an `or`](differential.md#or) and
-[a collection input](differential.md#inputs) describes the work
+[How a view maintains an `or`](maintain-clauses.md#or) and
+[a collection input](maintain-sources.md#inputs) describes the work
 behind the last row of each group.
 
 ### Clauses named by a rule { #rules }
@@ -462,7 +462,7 @@ entity whose map read the changed fact and replaces the one row that
 shows it, so its time does not grow with the number of rows. The view
 rows time EvaCol alone, and each includes the transaction that makes
 the edit.
-[How a pulled column is maintained](differential.md#pulled-columns)
+[How a pulled column is maintained](maintain-pull.md#pulled-columns)
 describes the work behind them.
 
 ### A vector of values, one row or one value { #forms }
@@ -607,7 +607,7 @@ with the number of rows, from 56.25 µs at 2,000 people to 0.4562 ms
 at 20,000. Each view is built once, and a view with an order took
 62.6 ms to build where the plain view of the same rows in
 [the next section](#sorting-in-the-caller) took 53.1 ms.
-[How a window is maintained](differential.md#windows) describes the
+[How a window is maintained](maintain-windows.md#windows) describes the
 work behind these rows.
 
 ### An order that the caller sorts { #sorting-in-the-caller }

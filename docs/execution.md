@@ -283,7 +283,7 @@ stands and what its branch has bound so far. An input step reads no
 table either. Its access is `:given`: its rows came with the query,
 and it looks them up by the variables that are already bound.
 
-[`d/explain`](differential.md#explain) reports the access path of each
+[`d/explain`](explain.md#step-keys) reports the access path of each
 step of a view, under `:access`. A fresh query compiles to the same
 steps, so the function below materialises a query in a database value
 that is thrown away and returns its access paths. A step without one
@@ -335,7 +335,7 @@ entity ID and the input step follows it as a test.
 A view uses a step's access path when it is built, and afterwards only
 for the changed bindings that reach that step. Changes to the step's
 own source go through the
-[index of its left input](differential.md#what-a-step-retains). A
+[index of its left input](maintain-joins.md#what-a-step-retains). A
 fresh query uses the access path wherever it runs step by step. It
 often answers the leading clauses by one of the
 [column-at-a-time strategies](#strategies) instead.

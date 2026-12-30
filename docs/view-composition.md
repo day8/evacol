@@ -80,7 +80,7 @@ has its final rows for the transaction when the dependent view is
 brought up to date. Its changed rows are the only thing the dependent
 view receives from it, so a transaction that
 leaves the first view unchanged gives the dependent view
-[nothing to do](differential.md#views-on-views).
+[nothing to do](maintain-sources.md#views-on-views).
 
 For example, `:headcount` counts the rows of `:seniors` with the
 [aggregate](aggregates.md) `count`. Moving Bob to Sales removes his

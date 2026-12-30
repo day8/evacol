@@ -9,7 +9,7 @@ other members of the group are not read.
 
 The changes arrive as they do for any view.
 [Signed changes](differential.md#signed-changes) pass through the
-steps, and the [support counts](differential.md#support-counts) of the
+steps, and the [support counts](maintain-cancellation.md#support-counts) of the
 projection say which rows entered and which left. For a query with
 aggregates those rows are the distinct rows over the
 [basis](aggregates.md#basis), and each one edits the state of its
@@ -40,7 +40,7 @@ what lets a group move from its old value to its new one.
 
 | The view keeps | Used for |
 | --- | --- |
-| A [support count](differential.md#support-counts) for each basis row: the number of bindings that produce it | Deciding when a row joins its group and when it leaves |
+| A [support count](maintain-cancellation.md#support-counts) for each basis row: the number of bindings that produce it | Deciding when a row joins its group and when it leaves |
 | For each group, the number of rows | `count`, and the divisor of `avg` |
 | For each group, a running total for each variable under `sum` or `avg` | `sum` and `avg`. No copy of the values is kept. |
 | For each group, a frequency index for each variable under `min`, `max` or `count-distinct`: each value with the number of rows that hold it | `min`, `max` and `count-distinct`. The index is ordered only when `min` or `max` uses it, and aggregates on the same variable share one index. |
@@ -197,14 +197,6 @@ the transaction below Maya drops SQL and Nora gains it.
 Bob is counted under both of his skills. The count for `:sql` falls by
 one and rises by one, so no count changed and nothing is published.
 `:payroll` has two patterns and a sum, so it is an ordinary view of
-aggregates. So is a view whose query has any of the following.
-
-* A second clause of any kind: another pattern, a predicate, an
-  expression or a negation.
-* A constant, an input or `_` in the pattern, or one variable in both
-  of its positions.
-* A view clause that names a view made by `d/materialise`.
-* A `:find` without the value variable, such as
-  `[:find (count ?e) :where [?e :skill ?skill]]`.
-* A group key or an aggregate other than those named above, such as
-  `[:find ?e (count ?skill) …]` or a `sum`.
+aggregates.
+[Explain and work counts](explain.md#value-count-form) lists what else
+makes a view an ordinary one.

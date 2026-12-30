@@ -47,7 +47,7 @@ derived attributes and closures share one set of names.
 `d/drop-view` and a transaction each return a new database, and the
 one they were given keeps the views and the results it had.
 
-[`d/explain`](differential.md#explain) takes the arguments of `d/view`
+[`d/explain`](explain.md#explain-keys) takes the arguments of `d/view`
 and describes how the view reads its sources and what it keeps.
 
 ## What each part of a query may be in a view { #query-parts }
@@ -61,16 +61,16 @@ the account of how a view keeps that part current.
 | Part of a query | In a view | Taught in | Kept current by |
 | --- | --- | --- | --- |
 | Patterns, predicates and arithmetic | As in `d/q`. A predicate or an expression that throws for a row which a transaction brings [refuses the transaction](view-transactions.md#views-can-reject-a-transaction). | [`d/materialise`](views.md#materialise) | [Signed changes](differential.md#signed-changes) |
-| Inputs | Fixed when the view is registered. A collection, a tuple or a relation that is given as a sequence is copied into a vector then, and the view and [its snapshot](#snapshots) keep the copy. | [Fixed inputs](views.md#a-views-inputs-are-fixed) | [A source that never changes](differential.md#inputs) |
+| Inputs | Fixed when the view is registered. A collection, a tuple or a relation that is given as a sequence is copied into a vector then, and the view and [its snapshot](#snapshots) keep the copy. | [Fixed inputs](views.md#a-views-inputs-are-fixed) | [A source that never changes](maintain-sources.md#inputs) |
 | Rules | Fixed with the inputs. Each call is replaced by the clauses of its rule when the view is registered, so the view is that of the query written out and does the same work for a transaction. | [Fixed inputs](views.md#a-views-inputs-are-fixed) | The clauses of the rule |
-| Negation and `missing?` | As in `d/q`. | [Absent values](query-absence.md#negation) | [Negation](differential.md#negation) |
-| `or` and `or-join` | As in `d/q`. | [Or and or-join](query-or.md#or) | [`or`](differential.md#or) |
-| `get-else` | As in `d/q`. | [Absent values](query-absence.md#get-else) | [`get-else`](differential.md#get-else) |
+| Negation and `missing?` | As in `d/q`. | [Absent values](query-absence.md#negation) | [Negation](maintain-clauses.md#negation) |
+| `or` and `or-join` | As in `d/q`. | [Or and or-join](query-or.md#or) | [`or`](maintain-clauses.md#or) |
+| `get-else` | As in `d/q`. | [Absent values](query-absence.md#get-else) | [`get-else`](maintain-clauses.md#get-else) |
 | Aggregates and `:with` | As in `d/q`. A function that throws for a value which a transaction brings refuses the transaction. | [Aggregates](aggregates.md) | [A view of aggregates](maintain-aggregates.md#maintained-aggregates) |
-| View clause | Reads a view that was registered earlier. It cannot read a view with a pulled column, or one with an order, a limit or an offset. | [A view clause](view-composition.md#composing-views) | [Views that read views](differential.md#views-on-views) |
+| View clause | Reads a view that was registered earlier. It cannot read a view with a pulled column, or one with an order, a limit or an offset. | [A view clause](view-composition.md#composing-views) | [Views that read views](maintain-sources.md#views-on-views) |
 | The forms of `:find`, and `:keys`, `:strs` and `:syms` | Every form. [The table of forms](#form-table) says what each shows. | [Forms of a view](view-forms.md#forms) | The rows, as for any view |
-| Pull expression | Yes, within [five limits](#pulled-column-limits). | [Pulled columns](view-pull.md#pulled-columns) | [A pulled column](differential.md#pulled-columns) |
-| `:order-by`, `:limit` and `:offset` | Yes, on [five conditions](#window-conditions). | [Windows](view-windows.md#windows) | [An order](differential.md#windows) |
+| Pull expression | Yes, within [five limits](#pulled-column-limits). | [Pulled columns](view-pull.md#pulled-columns) | [A pulled column](maintain-pull.md#pulled-columns) |
+| `:order-by`, `:limit` and `:offset` | Yes, on [five conditions](#window-conditions). | [Windows](view-windows.md#windows) | [An order](maintain-windows.md#windows) |
 
 ## What `d/view` returns for each form, and what a change of rows keeps { #form-table }
 
@@ -180,12 +180,10 @@ where there is none. Nora has a manager when the view is registered.
   definition. A [live query](re-frame2.md#sorted-pages) takes the page
   as an argument of its subscription.
 * **Without a limit the window is every row from the offset on.**
-  Each transaction that changes the rows then builds a new vector of
-  all of them. Rows shown as maps under `:keys`, or with pulled maps,
-  have a second vector of the same length made beside the first, so
-  such a window costs two to two and a half times what its rows alone
-  cost. [How a window is maintained](differential.md#windows) gives
-  the figures.
+  Each transaction that changes the rows then
+  [reads all of them](maintain-windows.md#window-cost), and
+  [Measured costs](measurements.md#window-maintenance) gives the
+  figures.
 * **The order is the query's.** An order term is a term of `:find`,
   and values are compared in
   [one fixed order](queries.md#order-of-values), strings by code unit.
@@ -197,9 +195,11 @@ where there is none. Nora has a manager when the view is registered.
 * **`d/derive` refuses the query**, with `A derived attribute cannot
   have an order, a limit or an offset`.
 
-The tuple and the scalar form show the first row, so their view keeps
-a window of one row. With a pulled column the window is cut before
-anything is pulled. `:view-changes` lists the rows that entered and
+The tuple and the scalar form show the first row, so their view
+[keeps a window of one row](maintain-windows.md#window-forms). With a
+pulled column
+[the window is cut before anything is pulled](maintain-windows.md#window-pull).
+`:view-changes` lists the rows that entered and
 left the window, and not those that entered and left the rows outside
 it.
 
@@ -220,17 +220,13 @@ The limit of the view below arrives as an input.
 
 ## The order in which a transaction brings views up to date { #update-order }
 
-* **Views without a pulled column are brought up to date in the
-  order of their registration.** A view reads only views that were
-  registered before it, so each view finds the final rows of the
-  views it reads.
-* **A view with a pulled column comes after every other view**,
-  whenever it was registered. Its maps can show a
-  [derived attribute](derive.md), and they then show the value that
-  the same transaction gave it.
-* **A view is left alone when the transaction changed no attribute
-  and no view that it reads.** Its result is the object it was, and
-  the report has no entry for it.
+Views are brought up to date
+[in the order of their registration](maintain-sources.md#views-on-views),
+except that a view with a pulled column
+[comes after every other view](maintain-pull.md#pull-order), whenever
+it was registered. A view is
+[left alone](maintain-sources.md#views-on-views) when the transaction
+changed no attribute and no view that it reads.
 
 `d/snapshot` lists the views in this order. Below, `:cards` is
 registered first and listed last.
@@ -260,20 +256,10 @@ order they are the rows that entered and left
 the report. [A rules engine](rules.md) is built on it: a row that
 entered a view is a rule's cue to act.
 
-The entry of a view under `:work` depends on how the view is defined.
-All of its numbers are counts, not times.
-
-* **A view defined by a query** has `:stage-deltas`, one count for
-  each [step](differential.md#steps) of the query, and
-  `:output-count`, the number of rows that entered or left the
-  result. One replaced row counts twice.
-  [How a view is maintained](differential.md#stage-deltas) explains
-  how to read the counts.
-* **A view with a pulled column** adds
-  [`:entities-pulled`](differential.md#pulled-columns), the number of
-  entities whose map it pulled.
-* **A [transitive closure](recursion.md#how-closure-is-maintained)**
-  has `:roots-visited` and `:roots-recomputed`.
+The entry of a view under `:work` is a map of counts, not times.
+[Explain and work counts](explain.md#work-keys) lists its keys for
+each kind of view, and
+[says how to read them](explain.md#reading-the-counts).
 
 The view `:engineers` below reads `:dept` and `:name`. The first
 transaction moves Nora to Engineering and changes the result. The

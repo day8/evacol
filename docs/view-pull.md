@@ -94,7 +94,7 @@ both.
 
 The view pulls again only the entities whose maps read a changed
 fact, so the work of a transaction
-[follows the change and not the size of the view](differential.md#pulled-columns).
+[follows the change and not the size of the view](maintain-pull.md#pull-cost).
 
 ## A row that is not replaced is the same object { #row-identity }
 

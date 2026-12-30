@@ -87,8 +87,9 @@ a row enters, nothing changes, a row leaves.
 
 The four numbers are the view's
 [`:stage-deltas`](differential.md#stage-deltas), one for the step of
-each clause, and a zero among them does not mean that the step did no
-work.
+each clause, and
+[a zero among them](explain.md#reading-the-counts) does not mean that
+the step did no work.
 
 Because every database value is kept, an edit made from an earlier
 node does not disturb the databases that came after it. A transfer
@@ -117,7 +118,7 @@ the same selected database as the panels above.
 **Move Bob to Perth** lowers the Sydney count from 3 to 2 and raises
 the Perth count from 2 to 3. The `:seniors` query reads no `:office`
 fact, so the edit does
-[not advance that view](differential.md#views-on-views), and
+[not advance that view](maintain-sources.md#views-on-views), and
 **View query** shows no numbers for the resulting database.
 
 The display reads the block with `d/string-block`. The source is in

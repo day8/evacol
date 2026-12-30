@@ -72,7 +72,7 @@ The view's query is compiled into a pipeline of steps, one for each
 clause. A transaction enters the pipeline as signed changes: each fact
 with a **weight**, `-1` if the transaction removed it and `+1` if it
 added it. A pattern step is a join, and it
-[keeps an index](differential.md#what-a-step-retains) of the partial
+[keeps an index](maintain-joins.md#what-a-step-retains) of the partial
 matches that have reached it. A changed fact finds what it joins with
 in that index, and the earlier steps do not run again. What leaves the
 last step is the change to the view's result, signed in the same way.

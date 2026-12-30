@@ -398,6 +398,48 @@ loads. Apart from this row and the SIMD column under
 [Counts and page reads](#counts-and-page-reads), every timing on this
 page uses the default scalar setting.
 
+## Keeping a window current { #window-maintenance }
+
+A view with an order
+[reads its window again](maintain-windows.md#window-cost) only when a
+changed row sorts at or before the end of the window. A window with no
+limit is every row from the offset on, so each transaction that
+changes its rows reads them all. The figures below are for
+one transaction that moves one row to the top, and a read of the view
+after it. A view of the same rows with no order is beside them. They
+were timed in Node on a release build, and
+[the comparison](datascript-benchmarks.md#order-and-limit) records
+the first two sizes in a browser.
+
+| Rows in the view | No order | Window of 20 | No limit |
+| ---: | ---: | ---: | ---: |
+| 2,000 | 0.02 ms | 0.03 ms | 0.1 ms |
+| 20,000 | 0.02 ms | 0.03 ms | 1 ms |
+| 200,000 | 0.02 ms | 0.03 ms | 25 ms |
+
+Those figures are for rows. A window shown as maps under `:keys`, or
+with pulled maps, has a second vector to make beside the first, and
+the pass that pairs the two costs a little more than the pass that
+made the first. So a long window of maps costs two to two and a half
+times what the same window of rows does. In Chromium, for one row
+that enters at the top:
+
+| The window | As rows | As maps under `:keys` |
+| --- | ---: | ---: |
+| 2,000 rows of 20,000 | 0.09 ms | 0.19 ms |
+| Every row of 2,000 | 0.07 ms | 0.14 ms |
+| Every row of 20,000 | 0.66 ms | 1.6 ms |
+
+A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
+0.30 ms when those rows are also maps under `:keys`, which is a pass
+for each. A short window shows none of this: a window of 20 of the
+same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
+
+These two tables are later than the timings under Measurement
+conditions. The first was recorded on 29 December 2026 at
+[f145e86](https://github.com/day8/evacol/tree/f145e86) and the second
+on 30 December 2026.
+
 ## Arrangements shared between live queries { #sharing-live-indexes }
 
 Live queries that differ only in an argument

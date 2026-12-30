@@ -28,7 +28,7 @@ Maya, and Nora reports to Bob.
 ## A view with an order keeps a window of its rows current { #windows }
 
 The view keeps every row that the query finds
-[in order](differential.md#windows), and not only the rows of the
+[in order](maintain-windows.md#windows), and not only the rows of the
 window. The view below holds the two highest salaries.
 
 ```clojure
@@ -89,7 +89,7 @@ and reports nothing for the view.
 
 With a [pulled column](view-pull.md#pulled-columns), the window is
 cut first and
-[only its entities are pulled](differential.md#windows). The view
+[only its entities are pulled](maintain-windows.md#window-pull). The view
 follows the facts that the maps of the window read. An edit to an
 entity outside the window changes nothing in the result. When a map
 in the window changes, the row that shows it is replaced at its place
@@ -182,7 +182,7 @@ fresh query.
 **A view with no limit shows every row from its offset on.** With
 `:order-by` alone, or with a large limit, each transaction that
 changes the rows builds a new vector of all of them, at
-[a cost that grows with their number](differential.md#windows). A
+[a cost that grows with their number](maintain-windows.md#window-cost). A
 limit keeps that cost to the size of the window.
 
 **No view clause can read the view**, as none can read a view with a
