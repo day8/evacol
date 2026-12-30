@@ -50,12 +50,16 @@
                    (assoc stats :last-batches batches :last-work work))
                  :indexes (shared/describe (.-db state) (.-arrangements state))))))))
 
-(defn- release! [owner replacement]
+(defn- release!
+  "Let go of what the owner holds and leave replacement with it. An owner
+   that is closed stays closed."
+  [owner replacement]
   (let [^State state @owner]
-    (vreset! owner replacement)
-    (when (instance? State state)
-      (shared/release! (.-db state) (.-arrangements state))
-      (transition/release! (.-db state)))))
+    (when-not (= ::closed state)
+      (vreset! owner replacement)
+      (when (instance? State state)
+        (shared/release! (.-db state) (.-arrangements state))
+        (transition/release! (.-db state))))))
 
 (defn- rows [plan] (get-in plan [:projection :result]))
 
@@ -132,33 +136,54 @@
         (shared/release! db held)))
     (transition/release! db)))
 
+(defn- ^boolean current?
+  "Whether a state is still the one its owner holds, reading db."
+  [owner ^State state db]
+  (and (identical? state @owner) (identical? db (.-db state))))
+
 (defn- follow!
-  "Take a state to next-db by the changes handed to it. Nothing of the
-   state changes until the whole query has succeeded."
-  [^State state next-db handed]
-  (let [changes (transition/changes handed)
-        arrangements (.-arrangements state)]
+  "The answer for next-db by the changes handed to a state, which is taken
+   there with it. Nothing of the state changes until the whole query has
+   succeeded.
+
+   A value may be a map type of the caller's own, and reading one runs the
+   caller's code: when the batches of a handoff are added together, and
+   when an advance compares a changed value with an argument. That code can
+   close the reaction or read it again. So everything is read from the
+   state before any of it can run, and the state is written only if it is
+   then still as it was; otherwise the answer is given and nothing kept."
+  [owner ^State state next-db handed]
+  (let [db (.-db state)
+        arrangements (.-arrangements state)
+        plan (.-plan state)
+        shown (.-shown state)
+        changes (transition/changes handed)]
     (if (reads? (.-deps state) changes)
-      (let [before (assoc (.-db state) :arrangements arrangements)
+      (let [before (assoc db :arrangements arrangements)
             prepared (assoc next-db :arrangements arrangements)
             after (if (seq arrangements)
                     (let [reuse (shared/lookup next-db)]
                       (reduce-kv #(q/maintain %1 %2 %3 reuse) prepared changes))
                     prepared)
-            [next-plan _ work] (flow/advance before after (.-plan state) changes)]
-        (move! state next-db (:arrangements after))
-        (set! (.-plan state) next-plan)
-        (set! (.-shown state) (result next-plan))
-        (set! (.-advances state) (inc (.-advances state)))
-        (set! (.-work state) work)
-        ;; :last-work goes after :last-batches where a skip had left that alone.
-        (when (< (.-marks state) 2) (set! (.-marks state) (+ 2 (.-marks state)))))
-      (do (move! state next-db arrangements)
-          (set! (.-skips state) (inc (.-skips state)))
-          (set! (.-work state) nil)
-          (set! (.-marks state) 1)))
-    (set! (.-batches state) (transition/span handed))
-    (.-shown state)))
+            [next-plan _ work] (flow/advance before after plan changes)
+            shown (result next-plan)]
+        (when (current? owner state db)
+          (move! state next-db (:arrangements after))
+          (set! (.-plan state) next-plan)
+          (set! (.-shown state) shown)
+          (set! (.-advances state) (inc (.-advances state)))
+          (set! (.-work state) work)
+          ;; :last-work goes after :last-batches where a skip had left that alone.
+          (when (< (.-marks state) 2) (set! (.-marks state) (+ 2 (.-marks state))))
+          (set! (.-batches state) (transition/span handed)))
+        shown)
+      (do (when (current? owner state db)
+            (move! state next-db arrangements)
+            (set! (.-skips state) (inc (.-skips state)))
+            (set! (.-work state) nil)
+            (set! (.-marks state) 1)
+            (set! (.-batches state) (transition/span handed)))
+          shown))))
 
 (defn- evaluate!
   "The answer for db. state is what the owner held when this read began:
@@ -167,7 +192,7 @@
   (if (and state (identical? db (.-db state)))
     (.-shown state)
     (if-some [handed (when state (transition/handoff (.-db state) db))]
-      (follow! state db handed)
+      (follow! owner state db handed)
       ;; First read, undo, restore or an expired handoff.
       ;; Never guess a delta from an ID.
       (let [^State built (build db query inputs handler state)]
