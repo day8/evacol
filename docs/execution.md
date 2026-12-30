@@ -719,7 +719,7 @@ The fourth case is a range, such as
 that the upper bound turns away has passed the lower bound, so the
 difference of the two counts is the number of values between the
 bounds. When the bounds cross, nothing is counted and the answer is
-[the empty set](aggregates.md#empty-input). Any other pair of
+[the empty set](aggregate-functions.md#empty-input). Any other pair of
 predicates is counted as the length of the scan's array of IDs.
 
 The second and third cases read two tables by position. That is valid
