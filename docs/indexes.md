@@ -114,7 +114,7 @@ pattern supplies an exact value for an indexed attribute and leaves
 the entity open. Otherwise it reads the EV table. The value can be a
 constant in the pattern, a [query input](query-inputs.md#inputs), or a
 variable bound by an earlier pattern.
-[How a query runs](execution.md#access-paths) describes how each
+[Access paths and joins](execution-paths.md#access-paths) describes how each
 pattern gets its access path.
 
 The query below asks who works in Engineering. It runs unchanged
@@ -144,7 +144,7 @@ no entity.
 
 With the index, the second pattern is one lookup under the value of
 `?d`. Without it, the query finds the matching rows by a scan, or by
-building an [arrangement](execution.md#arrangements) for that step.
+building an [arrangement](execution-paths.md#arrangements) for that step.
 
 ## A reverse index answers exact matches, not ranges { #exact-values-only }
 
@@ -172,7 +172,7 @@ for a range of them.
 
 `exactly` is one lookup under `95000`. `at-least` does the same work
 against either database, a
-[vectorised scan](execution.md#vectorised-scans) of the three
+[vectorised scan](execution-scans.md#vectorised-scans) of the three
 salaries. The index on `:salary` plays no part in it. The
 [index benchmarks](reverse-indexes.md#exact-salaries-and-salary-ranges)
 time both kinds of query with the index on and off.
@@ -196,7 +196,7 @@ For example, the query below counts the engineers.
 ```
 
 Against `indexed`, the 2 is the size of `#{101 102}`. Against `plain`,
-the query [counts the matching codes](execution.md#fused-counts) in
+the query [counts the matching codes](execution-counts.md#fused-counts) in
 the column. A count for every
 department is read the same way, one set size for each value.
 
@@ -205,7 +205,7 @@ department is read the same way, one set size for each value.
 ;; => #{[:engineering 2] [:sales 1]}
 ```
 
-[Count shortcuts](execution.md#count-shortcuts) lists the counts that
+[Count shortcuts](execution-shortcuts.md#count-shortcuts) lists the counts that
 a query answers from set sizes.
 
 **Other attributes still need their tables.** The index holds IDs. A
@@ -229,7 +229,7 @@ table.
 row of the result. When tens of thousands of entities share a value,
 building those rows can cost more than finding the IDs did, and the
 index saves only the finding. The set also has no order. A query that
-[intersects](execution.md#id-intersection) it with the IDs from
+[intersects](execution-scans.md#id-intersection) it with the IDs from
 another clause first copies the IDs into a sorted array.
 
 ## What a transaction does to the index { #maintenance }

@@ -182,9 +182,9 @@ compiled, whatever the database holds. The type of an operand is no
 part of that check: it is tested each time a match reaches the
 clause.
 
-[How a query runs](execution.md#clause-order) says what the written
+[How a query runs](execution.md#order-costs) says what the written
 order costs. `d/q` can read the columns in another order, as in
-[late materialisation](execution.md#late-materialisation), and a
+[late materialisation](execution-results.md#late-materialisation), and a
 result never depends on that reordering.
 
 ## What `get-else` does with a bound output, and what it rejects { #get-else-refusals }
@@ -281,7 +281,7 @@ through when Maya, who is entity 101, is senior.
 
 **What is kept between calls.** `d/q` keeps the steps it compiled for
 a query and a set of rules, and
-[finds them again](execution.md#clause-order) at once when a later
+[finds them again](execution-reference.md#rules-kept) at once when a later
 call passes the same query and the same rules object. A set of rules
 that is built again for each call is compared with the one kept, item
 by item.

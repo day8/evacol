@@ -86,7 +86,7 @@ inside the rule is undisturbed.
 
 A program keeps its rules in a `def`: a later call that passes the
 same query and the same rules object
-[does less work](execution.md#clause-order).
+[does less work](execution-reference.md#rules-kept).
 
 ## A rule can have several definitions, and a call can stand wherever a clause can { #rule-definitions }
 

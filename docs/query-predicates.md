@@ -188,7 +188,7 @@ throws “Expected two strings”. A match on the whole string needs no
 predicate, because the pattern `[?e :name "Bob"]` already states it.
 
 A text predicate placed directly after the pattern that binds its
-string [costs less](execution.md#dictionary-scans) than one placed
+string [costs less](execution-scans.md#dictionary-scans) than one placed
 later.
 
 ## A clause can use only what earlier clauses bound { #bound-before-use }
@@ -217,6 +217,6 @@ The message is the one for any predicate or expression that is not
 well formed. It does not name the variable.
 
 The written order also decides how much work a query does, as
-[How a query runs](execution.md#clause-order) describes. The query
+[How a query runs](execution.md#order-costs) describes. The query
 reference lists
 [what each kind of clause needs bound and what it binds](queries.md#clause-order).

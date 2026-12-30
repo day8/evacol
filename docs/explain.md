@@ -108,7 +108,7 @@ the step is absent.
 | `:kind` | Every step. | `:pattern`, `:expression`, `:or` or `:input`. A predicate is an expression, and a negation is a pattern. | [Signed changes](differential.md#explain) |
 | `:source` | A pattern. | The attribute or view that the pattern reads. | [Signed changes](differential.md#explain) |
 | `:negative?` | A pattern. | Whether the pattern is negated. | [Negation](maintain-clauses.md#negation) |
-| `:access` | A pattern and an input step. | The pattern's access path, one of six keywords. An input step has `:given`. | [Access paths](execution.md#access-paths) |
+| `:access` | A pattern and an input step. | The pattern's access path, one of six keywords. An input step has `:given`. | [Access paths](execution-paths.md#access-paths) |
 | `:cols` | A pattern and an input step. | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. For an input step, the positions among its `:variables`. | |
 | `:left-keys` | Every step but an `or`. | The number of keys in the step's index of its left input. It is `0` for a predicate, an expression and an input step, which keep no index. | [The index of a step](maintain-joins.md#what-a-step-retains) |
 | `:retain` | A step at which a variable bound so far is no longer needed. | The variables that the step's output keeps. | [A variable in `:find`](maintain-cancellation.md#find-keeps-variables) |

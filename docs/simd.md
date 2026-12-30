@@ -8,7 +8,7 @@ with a number. A block keeps its integers side by side in an
 with the same threshold.
 
 SIMD is optional and off by default. With it off, the same
-[vectorised scans](execution.md#vectorised-scans) run as a JavaScript
+[vectorised scans](execution-scans.md#vectorised-scans) run as a JavaScript
 loop that compares one value at a time, the **scalar** path. A query
 returns the same result either way. Only the time differs.
 
@@ -88,12 +88,12 @@ are compared one at a time.
 * The **selector** returns the positions of the values that pass, in
   ascending order. It serves every scan of an `:int` column that needs
   to know which rows matched: a query that returns IDs or values, an
-  [ID intersection](execution.md#id-intersection) and a count for each
+  [ID intersection](execution-scans.md#id-intersection) and a count for each
   value of another attribute.
 * The **counter** returns how many values pass, and no positions. It
   keeps a running total in each of the four lanes and adds the four
   totals at the end. It serves a
-  [fused count](execution.md#fused-counts).
+  [fused count](execution-counts.md#fused-counts).
 
 The counter can apply a second test in the same pass, an exact value
 of a second attribute whose blocks cover the same consecutive IDs.
@@ -117,7 +117,7 @@ JavaScript does. The result of the query is the same in every case.
 | The module cannot load | `enable!` returns `false`. This happens when the host has no WebAssembly SIMD, when its byte order differs from WebAssembly's, or when the page's content security policy blocks compilation. |
 | The number is not a 32-bit integer | A fractional number such as `99999.5`, or one outside the signed 32-bit range, is compared in JavaScript so that it is not coerced. |
 | The column is not `:int` | `:long`, `:double` and `:ref` columns are scanned in JavaScript. So is a dictionary-encoded column on its own. |
-| A test compares the value twice, as a range does | The selector applies the first comparison, and the second is made in JavaScript at the positions that passed. A [count between two bounds](execution.md#fused-counts) runs the counter once for each bound. |
+| A test compares the value twice, as a range does | The selector applies the first comparison, and the second is made in JavaScript at the positions that passed. A [count between two bounds](execution-counts.md#range-counts) runs the counter once for each bound. |
 | The second test of a count has codes wider than one byte | That block is counted by the JavaScript loop. A block needs wider codes when it holds more than 256 distinct values. |
 | The two blocks of such a count do not line up | The query intersects sorted arrays of IDs instead. The integer scan inside that intersection still uses the selector. |
 | The query does not scan | A lookup by entity ID, a lookup in a reverse index and a transaction that carries a few signed changes through a view compare no column. |

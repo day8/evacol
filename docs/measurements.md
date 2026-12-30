@@ -48,7 +48,7 @@ team strings and 64 departments. Each employee has one department
 reference. The benchmark fixtures have their own attribute names: the
 team is a string under `:team` and the salary is `:pay`, where the
 other pages use a keyword under `:dept` and call the salary `:salary`.
-`d/q` [compiles each query once](execution.md#clause-order) and
+`d/q` [compiles each query once](execution.md#plan-reuse) and
 reuses the steps for the other calls of a sample, so a timing covers
 running the steps and constructing the result. The salary predicate
 tests for at least 110,000. Every run checks the returned counts or
@@ -56,7 +56,7 @@ records.
 
 Counting employees with both a team and a salary took **0.0033 ms**.
 Counting employees in one region took **0.0062 ms**. Each uses a
-[count shortcut](execution.md#count-shortcuts): the first reads how
+[count shortcut](execution-shortcuts.md#count-shortcuts): the first reads how
 many entities have each [field set](ea.md#field-sets), and the second,
 written with the department pattern first, adds the sizes of 16
 disjoint reverse-index entries.
@@ -127,7 +127,7 @@ attribute has a declared reverse index.
 
 A team prefix is tested against the 16 strings in each block's
 [dictionary](blocks.md#string-columns), and the scan
-[skips the codes](execution.md#dictionary-scans) when none of them
+[skips the codes](execution-scans.md#dictionary-scans) when none of them
 matches, while a profile prefix is tested against every path, even when
 it returns only one ID. An exact match is the cheaper query when the
 full path is known.
@@ -463,7 +463,7 @@ the application reads every active subscription.
 [re-frame2 integration setup](testing.md#re-frame2-integration).
 
 In the rows labelled “None (arrangement)”, the team attribute has no
-reverse index, and the [arrangement](execution.md#arrangements) that
+reverse index, and the [arrangement](execution-paths.md#arrangements) that
 the first reader builds contains 4,096 row memberships. The eight live
 queries keep eight separate results. Closing the last subscription
 releases the arrangement. A declared reverse index suits an application

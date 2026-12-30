@@ -194,12 +194,12 @@ kept in the database value or returned to a caller.
 ## A view keeps the arrangements its steps read { #arrangements-kept-by-a-view }
 
 A step does not keep its source. It reads the source from the database
-value by the [access path](execution.md#access-paths) chosen when the
+value by the [access path](execution-paths.md#access-paths) chosen when the
 query was compiled, for example by entity ID in the EV table or
 through a [reverse index](indexes.md#reverse-index). A pattern step
 that must find rows by something other than entity ID, where no
 reverse index exists, reads an
-[arrangement](execution.md#arrangements). A view builds its
+[arrangement](execution-paths.md#arrangements). A view builds its
 arrangements when it is registered, stores them in the database value
 and updates each one in every transaction that changes its source. An
 arrangement is part of what the view costs in memory, as the indexes
