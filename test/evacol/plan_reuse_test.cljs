@@ -323,7 +323,28 @@
         (d/q q db)
         (dotimes [i (+ most 1)] (d/q (make (+ 5000 i)) db))
         (is (= 0 (compiles #(d/q q db))))
-        (is (= 1 (compiles #(d/q (make -1) db))))))))
+        (is (= 1 (compiles #(d/q (make -1) db))))))
+    (testing "a plan that is found moves to the newest place, so the plan that goes is the one found longest ago"
+      (let [kept (fn [i] [:find '?e :where ['?e :age (+ 20000 i)]])]
+        (dotimes [i most] (dotimes [_ 2] (d/q (kept i) db)))
+        ;; The first of them is found, and is then the newest.
+        (is (= 0 (compiles #(d/q (kept 0) db))))
+        (dotimes [_ 2] (d/q (kept most) db))
+        (is (= 0 (compiles #(d/q (kept 0) db))))
+        (is (= 1 (compiles #(d/q (kept 1) db))))))))
+
+(deftest queries-that-are-seen-once-do-not-push-out-the-queries-in-use
+  ;; Thirty queries are written inline and used in turn, and each call is
+  ;; followed by a query that no other call makes. Each of the thirty is
+  ;; compiled twice, as any inline query is, and never again.
+  (let [db (first dbs)
+        hot (fn [k] [:find '?e :where ['?e :age (+ 30000 k)] ['?e :role :dev]])
+        once (fn [i] [:find '?e :where ['?e :age (+ 40000 i)]])
+        calls 12000]
+    (is (= (+ calls 60)
+           (compiles #(dotimes [i calls]
+                        (d/q (hot (mod i 30)) db)
+                        (d/q (once i) db)))))))
 
 (deftest a-refused-query-is-refused-again-in-the-same-words
   (let [db (first dbs)

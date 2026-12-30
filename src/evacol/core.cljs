@@ -67,7 +67,9 @@
 ;; A query object finds what is kept for it in `compiled`, and a query
 ;; that is built anew for each call finds it by value in `recent`, under
 ;; its hash. `recent` holds what it holds for as long as it holds it, so
-;; it has a bound, and at the bound the place that was taken first goes.
+;; it has a bound. A plan that is found by value moves to the newest
+;; place, and at the bound the oldest place goes: a plan that was found
+;; longest ago, or a query that was compiled once and not seen since.
 (defonce ^:private compiled (js/WeakMap.))
 (defonce ^:private recent (js/Map.))
 (def ^:private most 256)
@@ -146,6 +148,10 @@
         hit (or held
                 (when-some [found (when (some? h) (.get recent h))]
                   (when (and (array? found) (same-form? (aget found 6) query))
+                    ;; What is found goes to the newest place, so that what
+                    ;; leaves at the bound is what was used longest ago.
+                    (.delete recent h)
+                    (.set recent h found)
                     (.set compiled query found)
                     found)))
         at (when hit (aget hit 2))]
