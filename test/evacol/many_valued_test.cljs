@@ -605,7 +605,15 @@
     (let [after (try (d/db-with db tx) (finally (set! storage/held held)))]
       (is (= 8 @searches))
       (is (= (reduce disj (set (range (+ n 300))) (map #(* 7 %) (range 20)))
-             (set (map second (d/datoms after :vs))))))))
+             (set (map second (d/datoms after :vs))))))
+    ;; An entity with eight values is read as a set and asked nothing. One
+    ;; with nine is asked once about one new value.
+    (doseq [[held-values asked] [[8 0] [9 1]]]
+      (let [small (d/db-with (d/empty-db {:vs {:type :int :many? true}}) [{:db/id 50 :vs (vec (range held-values))}])]
+        (vreset! searches 0)
+        (set! storage/held (fn [t e v] (vswap! searches inc) (held t e v)))
+        (try (d/db-with small [[:db/add 50 :vs 100]]) (finally (set! storage/held held)))
+        (is (= asked @searches) (str held-values " values"))))))
 
 (deftest a-value-that-went-is-reported-before-the-value-that-came
   ;; The changes of an entity list what went and then what came. A
@@ -714,4 +722,11 @@
            (map second (d/datoms (:db-after report) :friend))))
     ;; Without the first four retractions nine values are left.
     (is (= (concat [19 20] (remove #{14 15} stored))
-           (map second (d/datoms (d/db-with db (subvec tx 4)) :friend))))))
+           (map second (d/datoms (d/db-with db (subvec tx 4)) :friend))))
+    ;; Without any retraction the transaction keeps what came and makes no
+    ;; set. The two are reported and stored in the order of the real IDs,
+    ;; though a hash map lists the temporary IDs the other way round.
+    (let [given (d/with db (subvec tx 6))]
+      (is (= {-1 19 -2 20} (:tempids given)))
+      (is (= [[[1 19] 1] [[1 20] 1]] (vec (get-in given [:changes :friend]))))
+      (is (= (concat [19 20] stored) (map second (d/datoms (:db-after given) :friend)))))))
