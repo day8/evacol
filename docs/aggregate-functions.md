@@ -8,8 +8,8 @@ therefore depends on what the basis keeps apart, and a function that
 only compares values does not.
 
 A group with no row does not exist, so an aggregate over nothing gives
-no row. It does not give a zero. `sum` and `avg` add without rounding
-error and round their answer once.
+no row, and not a zero. Where there are rows, `sum` and `avg` add them
+without rounding error and round the answer once.
 
 The examples use the staff table with two additions. Tess is a fourth
 employee who earns the same as Nora in the same department, and
@@ -64,7 +64,9 @@ The query below uses five of the six on each department.
 ```
 
 A function that is not in the table is rejected with “Invalid :find
-term or unbound variable”. There is no way to add a seventh.
+term or unbound variable”, and there is no way to add a seventh. The
+query reference lists
+[every list that is refused as an aggregate term](queries.md#aggregate-rules).
 
 ## `count`, `sum` and `avg` depend on the basis, and the other three do not { #functions-and-the-basis }
 
@@ -86,20 +88,20 @@ salary.
 equal values have collapsed into one row, so they are correct without
 the entity in the basis. `count`, `sum` and `avg` are not. The two
 queries below differ only in `:with ?e`. Nora and Tess, on the same
-salary, are one row in the first and two in the second. The count and
-the sum change, and the other three values do not.
+salary, are one row in the first and two in the second. The count,
+the sum and the average change, and the other three values do not.
 
 ```clojure
-(d/q '[:find (count ?pay) (sum ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
+(d/q '[:find (count ?pay) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
        :where [?e :salary ?pay]]
      db)
-;; => #{[3 320000 95000 120000 3]}
+;; => #{[3 320000 106666.66666666667 95000 120000 3]}
 
-(d/q '[:find (count ?pay) (sum ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
+(d/q '[:find (count ?pay) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
        :with ?e
        :where [?e :salary ?pay]]
      db)
-;; => #{[4 425000 95000 120000 3]}
+;; => #{[4 425000 106250 95000 120000 3]}
 ```
 
 ## Empty input gives the empty set { #empty-input }
@@ -140,7 +142,7 @@ integers.
 A JavaScript number is a 64-bit float, which holds most decimal
 fractions only approximately, and JavaScript's own `+` rounds to such
 a number after every addition. The difference shows even for 0.1, 0.2
-and 0.3.
+and 0.3, stored below as three readings of type `:double`.
 
 ```clojure
 (def readings
@@ -159,7 +161,8 @@ and 0.3.
 The sum rounds to `0.6` and the average to `0.2`. JavaScript rounds
 after the first addition and again after the second, and gives
 `0.6000000000000001`. Dividing the rounded sum by three gives
-`0.19999999999999998`.
+`0.19999999999999998`. The total is exact for the numbers as stored,
+and a stored 0.1 is not one tenth.
 
 The query reference says
 [how the total is kept](queries.md#aggregate-totals),

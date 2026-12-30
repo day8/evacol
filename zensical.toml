@@ -52,7 +52,7 @@ nav = [
   ] },
   { "How views are maintained" = [
     { "Signed changes through the steps" = "differential.md" },
-    { "Aggregates" = "maintain-aggregates.md" },
+    { "Maintaining aggregates" = "maintain-aggregates.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
   { "Performance" = [

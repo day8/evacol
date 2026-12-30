@@ -308,9 +308,9 @@ in the order written, so a call gives one argument for each:
 a call needs bound is
 [what the clauses of the body need](#clause-order), which in the rule
 below is `?least`, for its predicate. `?dept` stands in the vector
-too, and the call below leaves it unbound and binds it. The vector is
-the first item after the name, holds at least one variable, and is the
-only vector of the head.
+too, and the call below gives it a variable that nothing has bound.
+The call binds it. The vector is the first item after the name, holds
+at least one variable, and is the only vector of the head.
 
 ```clojure
 (d/q '[:find ?name ?dept
@@ -352,15 +352,14 @@ An [aggregate term](aggregates.md#groups) is a list of two items in
 [six functions](aggregate-functions.md#aggregate-functions), then a
 variable that `:in` or `:where` binds. A list of another shape is no
 aggregate term. A name outside the six, a constant or `_` in place of
-the variable, a variable that nothing binds, and a list of one item or
-of three are each refused when the query is compiled, with
-`Invalid :find term or unbound variable`.
+the variable, a variable that nothing binds, a list of one item, and a
+list of three that is no pull expression are each refused when the
+query is compiled, with `Invalid :find term or unbound variable`.
 
-**The basis.** The [basis](aggregates.md#basis) holds each of its
-variables once, in this order: the plain variables of `:find`, the
-argument of each aggregate, then the variables of
-[`:with`](aggregates.md#with). `:with` holds variables that `:in` or
-`:where` binds, and nothing else.
+**The basis.** The [basis](aggregates.md#basis) holds each of these
+variables once: the plain variables of `:find`, the argument of each
+aggregate, and the variables of [`:with`](aggregates.md#with). `:with`
+holds variables that `:in` or `:where` binds, and nothing else.
 
 **The values.** `count` and `count-distinct` take values of any type.
 The other four functions refuse a value that is not a finite number,
@@ -627,7 +626,7 @@ speak of a match or a row.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Expected at least one :find term` | `:find` names nothing to return. | [The result](query-patterns.md#results) |
-| `Invalid :find term or unbound variable` | A term of `:find` is a variable that `:where` does not bind, a list that is neither an aggregate term nor a pull expression, or something that is no term. | [The result](query-patterns.md#results) and [aggregate terms](#aggregate-rules) |
+| `Invalid :find term or unbound variable` | A term of `:find` is a variable that neither `:in` nor `:where` binds, a list that is neither an aggregate term nor a pull expression, or something that is no term. | [The result](query-patterns.md#results) and [aggregate terms](#aggregate-rules) |
 | `A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find` | A collection or a tuple form stands beside another term. | [Forms](query-forms.md#find-forms) |
 | `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, or something that is no term. | [Forms](query-forms.md#find-forms) |
 | `A dot ends the scalar form, which is one element and then the dot, as in [:find ?name . :where …]` | A dot stands in `:find` and does not end it. | [Forms](query-forms.md#find-forms) |

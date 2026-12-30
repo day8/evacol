@@ -37,14 +37,13 @@ in any order. The plain variables are the **group key**. Matches with
 the same values for the key belong to one group, and each group gives
 one row: the key, and one value for each aggregate, in `:find` order.
 
-The examples use four of the
-[six functions](aggregate-functions.md#aggregate-functions). `count`
-gives the number of rows in a group, `sum` adds a variable up over
-them, and `avg` is that sum divided by their number. `count-distinct`
-gives the number of different values of a variable among them.
-
 A `:find` with no plain variable has an empty key, so every match
 belongs to a single group and the result has one row.
+
+The examples use three of the
+[six functions](aggregate-functions.md#aggregate-functions). `count`
+gives the number of rows in a group, `sum` adds a variable up over
+them, and `avg` is that sum divided by their number.
 
 The first query below counts the employees of each department. The
 second has no group key and counts them all.
@@ -137,9 +136,9 @@ result. A `:with` variable is not a group key and does not appear in
 the rows. Its only effect is to keep apart matches that would
 otherwise collapse.
 
-The query below is the one of the sum and the average again, with
-`:with ?e`. Each employee is now a separate row, and the payroll for
-Sales is 210000.
+The query below is the query for the sum and the average again, now
+with `:with ?e`. Each employee is now a separate row, and the payroll
+for Sales is 210000.
 
 ```clojure
 (d/q '[:find ?dept (sum ?pay) (avg ?pay)
@@ -162,7 +161,8 @@ has no aggregate, `:with` changes nothing. The result is the set of
 The basis is the unit of counting, so choosing it means deciding what
 one row stands for. `:with ?e` makes a row stand for an entity. For a
 many-valued attribute, the entity and the value together stand for one
-fact. The query below counts over `:skill`, where Bob has two values.
+fact. The query below counts over `:skill`, where Bob has two values,
+and uses a fourth function, `count-distinct`.
 
 ```clojure
 (d/q '[:find (count ?e) (count-distinct ?e)

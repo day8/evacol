@@ -116,26 +116,26 @@ earlier database, and its view still holds `#{[1]}`.
 
 ## A total is exact, so a retraction undoes its addition { #exact-totals }
 
-A view keeps no copy of the values under `sum` or `avg`, so it cannot
-add a group up again when a value leaves. It subtracts the value from
-the running total. That is sound only for a total with no rounding
+A view keeps no copy of the values under `sum` or `avg`, so it has
+nothing to add up again when a value leaves. It subtracts the value
+from the running total. That is sound only for a total with no rounding
 error, and the total has none:
 [`sum` and `avg` add exactly](aggregate-functions.md#numeric-behaviour).
 The total is an ordinary number while the values and the total are
 safe integers, which are the whole numbers below 2⁵³ in size, and
-[a `BigInt` otherwise](queries.md#aggregate-totals). Subtracting a
-value from it cancels the addition of that value exactly, whatever was
-added in between.
+[a `BigInt`](queries.md#aggregate-totals), JavaScript's integer of any
+size, otherwise. Subtracting a value from it cancels the addition of
+that value exactly, whatever was added in between.
 
 The `BigInt` costs more arithmetic for each update than an ordinary
-number does. A total that comes back to a safe integer is kept as an
-ordinary number again.
+number does, which is why a total that comes back to a safe integer is
+not left as one.
 
 For example, the view below adds three readings. A fourth, of 1e16,
 enters and then leaves. No JavaScript number lies between 1e16 and
-1e16 + 2, so the sum beside the fourth reading is 1e16. The total
-still holds the 0.6, and the sum is 0.6 again once the fourth reading
-is retracted. The same addition and subtraction in JavaScript lose it.
+1e16 + 2, so while the fourth reading is in, the sum is 1e16. The
+total still holds the 0.6, and the sum is 0.6 again once the fourth
+reading is retracted. The same addition and subtraction in JavaScript lose it.
 
 ```clojure
 (def readings
@@ -201,7 +201,8 @@ aggregates. So is a view whose query has any of the following.
 
 * A second clause of any kind: another pattern, a predicate, an
   expression or a negation.
-* A constant, an input or `_` in the pattern.
+* A constant, an input or `_` in the pattern, or one variable in both
+  of its positions.
 * A view clause that names a view made by `d/materialise`.
 * A `:find` without the value variable, such as
   `[:find (count ?e) :where [?e :skill ?skill]]`.

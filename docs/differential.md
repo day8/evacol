@@ -458,7 +458,7 @@ of `[:engineering]` from 2 to 1, and the second lowers it from 1 to 0.
 An aggregate is computed from the same counts. The projection keeps
 them for the rows that feed each group and updates a group from the
 rows that entered or left it, as
-[the page on a view of aggregates](maintain-aggregates.md#maintained-aggregates)
+[Maintaining aggregates](maintain-aggregates.md#maintained-aggregates)
 describes.
 
 ## Negation compares existence before and after { #negation }
