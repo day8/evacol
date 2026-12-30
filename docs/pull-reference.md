@@ -207,8 +207,9 @@ pattern, so each is refused with `Unknown attribute`.
 
 The lessons show `Unknown attribute` for an attribute that is not
 declared, and `A nested pull needs a reference attribute`. The first
-call below is refused for an attribute option, and the others give six
-more of the messages.
+call below is refused for an attribute option, and the others give the
+seven other messages. The staff schema has no unique attribute, so the
+last call makes a database that has one.
 
 ```clojure
 (message (fn [] (d/pull db [[:skill :limit 2]] 102)))
@@ -225,4 +226,6 @@ more of the messages.
 ;; => "A lookup ref is a vector of an attribute and a value"
 (message (fn [] (d/pull db [:name] [:name "Bob"])))
 ;; => "A lookup ref needs a unique attribute"
+(message (fn [] (d/pull (d/empty-db {:email {:type :string :unique? true}}) [:email] [:email 7])))
+;; => "Value does not match the attribute type"
 ```
