@@ -271,6 +271,14 @@ references. The full history retains 81,920 such slots across distinct
 arrays. The team blocks share their dictionaries because these moves
 preserve the set of team strings.
 
+Each kept database also holds the [block list](blocks.md#blocks) that
+its edit made: one pointer for each block of the edited table, whatever
+the edit changed. The typed bytes above do not count it. A table of a
+few thousand rows has a handful of blocks. A table of two million rows,
+at 512 rows a block, has about 3,900, so a long history of edits to a
+table of that size keeps more memory in block lists than in the blocks
+that the edits copied.
+
 These counts exclude the memory occupied by the text, JavaScript objects,
 reverse indexes and the state of materialised views. A heap profiler
 measures the whole application.
