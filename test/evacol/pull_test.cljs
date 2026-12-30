@@ -472,6 +472,181 @@
     (is (identical? (first rows) (nth rows 2)))
     (is (= 7 (depth (d/pull a [{:boss 6}] 1))))))
 
+;; A set of more than eight maps asks each of them for its hash, and the
+;; hash of a map is made of the hashes of the maps inside it. The tests
+;; below put a chain of 20,000 entities inside one map of such a set. No
+;; map that deep is compared with another or printed here, since both
+;; descend it on the call stack. It is followed to its end by a loop.
+
+(def ^:private tree-schema
+  {:name {:type :string}
+   :children {:type :ref :many? true}
+   :parent {:type :ref}})
+
+(defn- tree
+  "Entity 1 with `wide` children, 2 to wide+1. Below each child in `heads`
+   hangs the one chain of `deep` entities, 101 to 100+deep, each the only
+   child of the one above it. :children points down and :parent up."
+  ([wide deep] (tree wide deep #{2}))
+  ([wide deep heads]
+   (d/db-with (d/empty-db tree-schema)
+              (concat
+               [{:db/id 1 :name "root" :children (vec (range 2 (+ 2 wide)))}]
+               (for [c (range 2 (+ 2 wide))]
+                 (cond-> {:db/id c :name (str "c" c) :parent 1}
+                   (and (heads c) (pos? deep)) (assoc :children [101])))
+               (for [i (range 1 (inc deep))]
+                 (let [id (+ 100 i)]
+                   (cond-> {:db/id id :name (str "n" i) :parent (if (== i 1) 2 (dec id))}
+                     (< i deep) (assoc :children [(inc id)]))))))))
+
+(defn- followed
+  "How many steps down a pulled map goes along a key, and the map at the
+   end. A set is left by a member that goes on, or by its first."
+  [m k]
+  (loop [m m steps 0]
+    (let [v (get m k)]
+      (cond
+        (nil? v) [steps m]
+        (map? v) (recur v (inc steps))
+        :else (recur (or (some #(when (some? (get % k)) %) v) (first v)) (inc steps))))))
+
+(defn- reached
+  "How many targets a pulled map has under a key, then what `followed`
+   finds below it."
+  [m k]
+  (into [(count (get m k))] (followed m k)))
+
+(def ^:private down-and-up
+  [[:children '[:name {:children ...}]]
+   [:_parent '[:name {:_parent ...}]]])
+
+(deftest a-set-of-more-than-eight-above-a-chain-of-twenty-thousand-is-pulled-whole
+  (let [deep 20000
+        end {:db/id (+ 100 deep) :name (str "n" deep)}]
+    (doseq [wide [9 12]
+            :let [a (tree wide deep)]
+            [k pattern] down-and-up]
+      (testing (str wide " targets along " k)
+        (testing "with d/pull"
+          (is (= [wide (inc deep) end] (reached (d/pull a pattern 1) k))))
+        (testing "with d/pull-many"
+          (is (= [wide (inc deep) end] (reached (first (d/pull-many a pattern [1])) k))))))))
+
+(deftest a-set-of-eight-above-a-chain-of-twenty-thousand-is-pulled-whole
+  ;; A set of eight or fewer asks no map for its hash as it is built.
+  (let [deep 20000
+        a (tree 8 deep)
+        end {:db/id (+ 100 deep) :name (str "n" deep)}]
+    (doseq [[k pattern] down-and-up]
+      (testing (str k)
+        (is (= [8 (inc deep) end] (reached (d/pull a pattern 1) k)))
+        (is (= [8 (inc deep) end] (reached (first (d/pull-many a pattern [1])) k)))))))
+
+(deftest more-than-eight-followed-entities-with-a-chain-of-twenty-thousand-above-one
+  ;; The set is made where a link is followed, and the chain is of maps
+  ;; that lie directly inside maps, with no set between them.
+  (let [deep 20000
+        a (d/db-with (d/empty-db tree-schema)
+                     (concat
+                      [{:db/id 1 :name "root" :children (vec (range 2 11))}]
+                      (for [c (range 2 11)]
+                        (cond-> {:db/id c :name (str "c" c)} (== c 2) (assoc :parent 101)))
+                      (for [i (range 1 (inc deep))]
+                        (cond-> {:db/id (+ 100 i) :name (str "n" i)}
+                          (< i deep) (assoc :parent (+ 101 i))))))
+        pattern '[:name {:children [:name {:parent ...}]}]
+        end {:db/id (+ 100 deep) :name (str "n" deep)}
+        above (fn [m]
+                (into [(count (:children m))]
+                      (followed (some #(when (:parent %) %) (:children m)) :parent)))]
+    (is (= [9 deep end] (above (d/pull a pattern 1))))
+    (is (= [9 deep end] (above (first (d/pull-many a pattern [1])))))))
+
+(deftest a-set-of-more-than-eight-above-a-chain-of-twenty-thousand-in-a-pattern-inside-another
+  (let [deep 20000
+        a (tree 9 deep)
+        end {:db/id (+ 100 deep) :name (str "n" deep)}]
+    (testing "a link leads to an entity whose pattern goes on by itself"
+      (is (= [9 (inc deep) end]
+             (reached (:parent (d/pull a '[:name {:parent [:name {:children ...}]}] 3)) :children))))
+    (testing "a pattern that goes on by itself has a link to one that does too"
+      (is (= [9 (inc deep) end]
+             (reached (:parent (d/pull a '[:name {:parent ... :children [:name {:children ...}]}] 3))
+                      :children))))))
+
+(def ^:private wide-schema
+  (into {:children {:type :ref :many? true}}
+        (map (fn [i] [(keyword (str "a" i)) {:type :int}]))
+        (range 1 9)))
+
+(deftest maps-of-nine-keys-in-a-chain-of-twenty-thousand-below-a-set-of-more-than-eight
+  ;; A map of nine keys or more is kept another way than a smaller one.
+  (let [deep 20000
+        facts (fn [id]
+                (into {:db/id id}
+                      (map (fn [i] [(keyword (str "a" i)) (+ (* 10 id) i)]))
+                      (range 1 9)))
+        a (d/db-with (d/empty-db wide-schema)
+                     (concat
+                      [(assoc (facts 1) :children (vec (range 2 11)))]
+                      (for [c (range 2 11)]
+                        (cond-> (facts c) (== c 2) (assoc :children [101])))
+                      (for [i (range 1 (inc deep))]
+                        (cond-> (facts (+ 100 i)) (< i deep) (assoc :children [(+ 101 i)])))))
+        end (facts (+ 100 deep))]
+    (is (== 9 (count end)))
+    (doseq [pattern ['[:a1 :a2 :a3 :a4 :a5 :a6 :a7 :a8 {:children ...}]
+                     '[* {:children ...}]]]
+      (testing (pr-str pattern)
+        (is (= [9 (inc deep) end] (reached (d/pull a pattern 1) :children)))
+        (is (= [9 (inc deep) end] (reached (first (d/pull-many a pattern [1])) :children)))))))
+
+(deftest two-of-more-than-eight-targets-lead-to-one-chain-of-twenty-thousand
+  (let [deep 20000
+        a (tree 9 deep #{2 3})
+        end {:db/id (+ 100 deep) :name (str "n" deep)}
+        both (fn [m]
+               (let [[x y] (filter :children (:children m))]
+                 (into [(count (:children m))
+                        (identical? (first (:children x)) (first (:children y)))]
+                       (concat (followed x :children) (followed y :children)))))]
+    (testing "the chain is built once, and both targets hold the one map"
+      (is (= [9 true deep end deep end] (both (d/pull a '[:name {:children ...}] 1))))
+      (is (= [9 true deep end deep end] (both (first (d/pull-many a '[:name {:children ...}] [1]))))))
+    (testing "a depth has the chain built for each target"
+      (is (= [9 deep end deep end]
+             (let [found (both (d/pull a '[:name {:children 30000}] 1))]
+               (into [(first found)] (drop 2 found))))))))
+
+(deftest a-set-of-more-than-eight-pulled-maps-is-the-set-of-its-maps
+  (let [a (tree 12 2)
+        leaves (for [c (range 3 14)] {:db/id c :name (str "c" c)})]
+    (doseq [[k pattern] down-and-up]
+      (testing (str k)
+        (let [head {:db/id 2 :name "c2" k #{{:db/id 101 :name "n1" k #{{:db/id 102 :name "n2"}}}}}
+              want {:db/id 1 :name "root" k (set (cons head leaves))}
+              m (d/pull a pattern 1)
+              s (get m k)]
+          (is (= want m))
+          (is (= m want))
+          (is (== (hash want) (hash m)))
+          (is (= [want] (d/pull-many a pattern [1])))
+          (is (== 12 (count s)))
+          (is (= s (set (seq s))))
+          (is (== (hash s) (hash (set (seq s)))))
+          (is (every? #(contains? s %) (cons head leaves)))
+          (is (not (contains? s {:db/id 3 :name "c2"}))))))))
+
+(deftest a-row-of-a-query-or-of-a-view-refuses-such-a-map-as-any-map-too-deep
+  ;; A row is hashed and compared, and a map this deep can be neither. The
+  ;; pull of a row leaves the map as it is, so the row is refused by name.
+  (let [a (tree 9 20000)
+        query '[:find (pull ?e [:name {:children ...}]) :where [?e :name "root"]]
+        said (fn [f] (str (try (f) nil (catch :default e (ex-message e)))))]
+    (is (re-find #"^A pulled map nests too deep for a row" (said #(d/q query a))))
+    (is (re-find #"^A pulled map nests too deep for a row" (said #(d/materialise a :deep query))))))
+
 (deftest a-larger-graph-in-any-request-order
   (let [n 600
         people (for [e (range 1 (inc n))]
