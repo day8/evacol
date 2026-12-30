@@ -407,11 +407,16 @@ takes one of four forms.
 | A constant or an `:in` input | `[?e :dept :engineering]` | It has that value. |
 | A variable that nothing else uses | `[?e :salary ?pay]` | It has a salary. |
 | A variable used only by the predicate that follows | `[?e :salary ?pay] [(>= ?pay 100000)]` | It has a value that passes the predicate. |
+| A variable used only by the two predicates that follow | `[?e :salary ?pay] [(>= ?pay 90000)] [(< ?pay 120000)]` | It has a value that passes both predicates. |
 
-In the last form the predicate is part of the test, and it has to be
-**scannable**. A scannable predicate directly follows its pattern,
+In the last two forms the predicates are part of the test, and each
+has to be **scannable**. A scannable predicate directly follows its
+pattern, or the one scannable predicate between them,
 names the pattern's variable first and compares it with a constant or
-an input, using an operator that the column can scan for. `=` and
+an input, using an operator that the column can scan for. A pattern
+takes at most two predicates. A third predicate on the same variable
+is another clause that needs the value, so the pattern is not a
+membership test. `=` and
 `not=` are scanned on every type. `<`, `<=`, `>` and `>=` against a
 number are scanned on `:int`, `:long`, `:double` and `:ref`. The
 [text predicates](query-predicates.md#text-predicates) against a string are
@@ -501,6 +506,10 @@ columns of a block are
 [paired by position](storage.md#paired-columns), so each position
 gives an entity ID without a search. The scan builds nothing for a
 value that fails and reads no other attribute.
+
+A membership test with two predicates, such as a range, is still one
+scan. The first predicate is applied to the whole block, and the
+second only to the values at the positions that passed.
 
 A scan evaluates a membership test that no reverse index can answer.
 It also serves a `:literal` step, and a `:scan` step followed by a
@@ -694,7 +703,7 @@ in the same loop. It produces a number. No array of IDs is written
 and no row is built on the way. Combining the two operations in one
 pass is called **operator fusion**.
 
-`d/q` fuses a count in three cases. The second and third are built on
+`d/q` fuses a count in four cases. The second and third are built on
 an **integer test**, a membership test that compares an `:int`
 attribute with a number.
 
@@ -703,6 +712,15 @@ attribute with a number.
 | One membership test on a single-valued attribute: a number column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
 | An integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
 | An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the code at that position. |
+| One membership test with two predicates on a single-valued number column: a lower bound, `>` or `>=`, and an upper bound, `<` or `<=`, each against a number | `(count ?e)` | Counts the values that pass the lower bound, counts the values that the upper bound turns away, and subtracts. Each count is a pass of the first case. |
+
+The fourth case is a range, such as
+`[?e :salary ?pay] [(>= ?pay 90000)] [(< ?pay 120000)]`. Every value
+that the upper bound turns away has passed the lower bound, so the
+difference of the two counts is the number of values between the
+bounds. When the bounds cross, nothing is counted and the answer is
+[the empty set](aggregates.md#empty-input). Any other pair of
+predicates is counted as the length of the scan's array of IDs.
 
 The second and third cases read two tables by position. That is valid
 only when the two tables line up: they have the same blocks, and each
@@ -918,7 +936,10 @@ The pass is used when all of these hold.
   are folded without the entity in the basis as well, because a
   repeated value does not change them.
 
-With no membership test, the pass reads the whole V column. With
+With no membership test, the pass reads the whole V column. When the
+terms are only counts, `min` and `max`, it is one loop over the typed
+array of each block, with no call for a value. A `sum` or an `avg`
+adds each value to the exact total as it is read. With
 membership tests, `d/q` [intersects their IDs](#id-intersection) and
 reads the value of each surviving ID.
 
