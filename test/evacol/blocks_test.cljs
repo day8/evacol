@@ -175,6 +175,8 @@
                [[:s [['not= "s1"] ['not= "s2"]]] [:s [['starts-with? "s1"] ['ends-with? "0"]]]
                 [:s [['includes? "1"] ['not= "s10"]]] [:u [['starts-with? "u10"] ['ends-with? ".1"]]]
                 [:k [['not= :k1] ['not= :k2]]] [:k [['= :k1] ['not= :k2]]] [:ks [['not= :m1] ['not= :m2]]]
+                ;; A reverse index answers the first of these and knows nothing of the second.
+                [:k [['= :k1] ['not= :k1]]] [:ks [['= :m1] ['not= :m1]]]
                 [:x [['not= 1] ['not= "1"]]] [:b [['= true] ['not= false]]]]))]
       (let [label (str label ", " a " " (pr-str tests))
             hits (filterv (fn [[_ v]] (every? (fn [[op k]] ((cmp/predicates op) v k)) tests)) (d/datoms db a))
@@ -332,6 +334,29 @@
             (doseq [[i [db model]] (map-indexed vector chain)]
               ;; An earlier value is asked one comparison at a time.
               (agrees (str "seed " seed " value " i " read at the end") r schema db model (when (zero? (mod i 6)) :once))))))
+      (finally (simd/disable!)))))
+
+(deftest a-range-beside-another-column-keeps-both-of-its-comparisons
+  ;; Every entity has both attributes, so the two tables line up block for
+  ;; block. A count of one comparison beside the other column is then made
+  ;; in one pass over the pair, and that pass takes one comparison only.
+  (doseq [kernels? [false true]]
+    (try
+      (when kernels? (simd/enable!))
+      (let [db (d/db-with (d/empty-db {:n {:type :int :block-size 16} :tag {:type :keyword :block-size 16}})
+                          (mapv (fn [i] {:db/id (+ 100 i) :n (mod (* 7 i) 50) :tag (nth [:a :b :c] (mod i 3))})
+                                (range 90)))
+            tag (into {} (d/datoms db :tag))
+            within (filterv (fn [[_ v]] (and (>= v 10) (< v 30))) (d/datoms db :n))
+            tagged (count (filter #(= :a (tag (first %))) within))]
+        (is (< 0 tagged (count within) 90))
+        (is (= #{[tagged]}
+               (d/q '[:find (count ?e) :where [?e :n ?v] [(>= ?v 10)] [(< ?v 30)] [?e :tag :a]] db)
+               (d/q '[:find (count ?e) :where [?e :tag :a] [?e :n ?v] [(>= ?v 10)] [(< ?v 30)]] db))
+            (str "kernels " kernels?))
+        (is (= (frequencies (map #(tag (first %)) within))
+               (into {} (d/q '[:find ?t (count ?e) :where [?e :n ?v] [(>= ?v 10)] [(< ?v 30)] [?e :tag ?t]] db)))
+            (str "kernels " kernels?)))
       (finally (simd/disable!)))))
 
 (defn- table [spec rows]
