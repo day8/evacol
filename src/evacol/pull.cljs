@@ -247,23 +247,129 @@
                       (< x id) (recur (inc mid) hi)
                       :else (recur lo (dec mid))))))))
 
+(defn overflow?
+  "Whether an error is the engine's own for a call stack that ran out.
+   V8 and JavaScriptCore name the call stack in it, and SpiderMonkey the
+   recursion."
+  [error]
+  (and (not (instance? ExceptionInfo error))
+       (some? (re-find #"(?i)call stack|recursion" (str (.-message error))))))
+
+(defn- unhashed?
+  "Whether a value is a map or a set that has not been asked for its hash.
+   One that has been asked keeps the answer, and by then every map and
+   set inside it has been asked too."
+  [v]
+  (cond
+    (instance? PersistentArrayMap v) (nil? (.-__hash ^PersistentArrayMap v))
+    (instance? PersistentHashMap v) (nil? (.-__hash ^PersistentHashMap v))
+    (instance? PersistentHashSet v) (nil? (.-__hash ^PersistentHashSet v))
+    :else false))
+
+(defn- push-unhashed!
+  "Push every second element of an array, from a start, that is a map or
+   a set with no hash yet."
+  [arr start stack]
+  (loop [i start]
+    (when (< i (alength arr))
+      (let [v (aget arr i)]
+        (when (unhashed? v) (.push stack v)))
+      (recur (+ i 2)))))
+
+(defn- push-inside!
+  "Push the maps and sets with no hash yet that are the values of a
+   pulled map or the members of a set. A set of more than eight asked
+   each member for its hash as it was built, so only a smaller set is
+   looked into."
+  [x stack]
+  (cond
+    (instance? PersistentArrayMap x)
+    (push-unhashed! (.-arr ^PersistentArrayMap x) 1 stack)
+    (instance? PersistentHashMap x)
+    (reduce-kv (fn [_ _ v] (when (unhashed? v) (.push stack v)) nil) nil x)
+    :else
+    (let [members (.-hash-map ^PersistentHashSet x)]
+      (when (instance? PersistentArrayMap members)
+        (push-unhashed! (.-arr ^PersistentArrayMap members) 0 stack)))))
+
+(defn- hash-inside!
+  "Ask each of these maps for its hash, and before it every map and set
+   inside it, the deepest first. The hash of a map descends on the call
+   stack through every map inside it that has none, and a chain of
+   references can be longer than the call stack is deep. Asked in this
+   order, each finds the hash of what it holds already there. The path
+   of the walk is kept in an array."
+  [maps]
+  (let [stack (array)
+        ;; Where in the stack each map or set of the current path is.
+        ;; What is inside it lies above it.
+        path (array)]
+    (dotimes [k (alength maps)]
+      (.push stack (aget maps k))
+      (loop []
+        (let [top (dec (alength stack))]
+          (when-not (neg? top)
+            (let [x (aget stack top)]
+              (cond
+                ;; Everything inside it has its hash.
+                (and (pos? (alength path)) (== top (aget path (dec (alength path)))))
+                (do (hash x) (.pop path) (.pop stack))
+                ;; Reached before by another way.
+                (not (unhashed? x))
+                (.pop stack)
+                :else
+                (do (push-inside! x stack)
+                    (if (== top (dec (alength stack)))
+                      (do (hash x) (.pop stack))
+                      (.push path top))))
+              (recur))))))))
+
 (defn- set-of
   "A set of maps for different IDs, so no two of them are equal and a
-   small set needs no comparison at all."
-  [maps]
+   small set needs no comparison at all. A set of more than eight asks
+   each map for its hash, which fails for a map that nests deeper than
+   the call stack. deep? says that the caller takes a map of any depth:
+   the set is then built again, with what is inside the maps asked
+   first. Few maps nest that deep, so the plain way is tried first and a
+   map that does not costs nothing more.
+
+   The second try can fail as the first did. A set compares maps that
+   may be equal, and two maps of more than eight keys can agree, key
+   after key and level after level, down a chain each of its own. No
+   hash ends that comparison, so the failure is told by name, with the
+   error of the engine as its cause. Any other error is thrown as it is.
+
+   A caller that puts the maps in the rows of a set or of a view leaves
+   deep? false. It refuses a map that nests too deep to compare by the
+   failure of its hash, and a hash that was there already would let such
+   a map in."
+  [maps deep?]
   (let [n (alength maps)]
-    (if (<= n (.-HASHMAP-THRESHOLD PersistentArrayMap))
+    (cond
+      (<= n (.-HASHMAP-THRESHOLD PersistentArrayMap))
       (let [kvs (js/Array. (* 2 n))]
         (dotimes [i n]
           (aset kvs (* 2 i) (aget maps i))
           (aset kvs (inc (* 2 i)) nil))
         (PersistentHashSet. nil (PersistentArrayMap. nil n kvs nil) nil))
-      (.fromArray PersistentHashSet maps true))))
+      deep?
+      (try (.fromArray PersistentHashSet maps true)
+           (catch :default error
+             (when-not (overflow? error) (throw error))
+             (hash-inside! maps)
+             (try (.fromArray PersistentHashSet maps true)
+                  (catch :default error
+                    (throw (if (overflow? error)
+                             (ex-info (str "A set of pulled maps nests too deep to compare. "
+                                           "Give the recursion a depth, as in {:manager 100}.")
+                                      {:maps n} error)
+                             error))))))
+      :else (.fromArray PersistentHashSet maps true))))
 
 (defn- follow!
   "Replace each reference in a link's column by the map it leads to, or
    by a set of them. Each target is read once, however many refer to it."
-  [db ^Join j col]
+  [db ^Join j col deep?]
   (let [n (alength col)]
     (if-some [level (.-level j)]
       (let [many? (.-many? j)
@@ -277,7 +383,7 @@
           ;; Sorting the targets finds the distinct ones and puts them in
           ;; the order that reads them fastest.
           (let [kids (ascending all)
-                maps (rows db level kids true)]
+                maps (rows db level kids true deep?)]
             (loop [i 0 at 0]
               (when (< i n)
                 (recur (inc i)
@@ -287,7 +393,7 @@
                                              (let [at (position kids (aget v k) at)]
                                                (aset v k (aget maps at))
                                                at))]
-                             (aset col i (set-of v))
+                             (aset col i (set-of v deep?))
                              at)
                            (let [at (position kids v at)]
                              (aset col i (aget maps at))
@@ -332,14 +438,14 @@
 (defn- fixed
   "Each ID's map without the loops of its level, or nil where the entity
    has no facts."
-  [db ^Level level ids]
+  [db ^Level level ids deep?]
   (let [n (alength ids)
         how (survey db ids)
         tables (:tables db)
         links (.-links level)
         followed (.map links (fn [j]
                                (let [col (references tables j ids how)]
-                                 (follow! db j col)
+                                 (follow! db j col deep?)
                                  col)))
         out (js/Array. n)]
     (if (.-all? level)
@@ -365,7 +471,7 @@
   "Rows of a level that repeats itself along its loops. Every entity the
    loops can reach is read in one batch. Each row is then assembled from
    those parts along its own path."
-  [db ^Level level ids stub?]
+  [db ^Level level ids stub? deep?]
   (let [loops (.-loops level)
         nl (alength loops)
         tables (:tables db)
@@ -396,7 +502,7 @@
         nodes (ascending found)
         n (alength nodes)
         _ (dotimes [i n] (.set at (aget nodes i) i))
-        base (fixed db level nodes)
+        base (fixed db level nodes deep?)
         how (survey db nodes)
         refs (.map loops #(references tables % nodes how))
         on-path (js/Uint8Array. n)
@@ -441,7 +547,7 @@
                       (let [^Join j (aget loops q)
                             acc (.-acc f)]
                         (set! (.-m f) (assoc (.-m f) (.-key j)
-                                             (if (.-many? j) (set-of acc) (aget acc 0))))
+                                             (if (.-many? j) (set-of acc deep?) (aget acc 0))))
                         (set! (.-ids f) nil)
                         (set! (.-q f) (inc q))
                         (recur))
@@ -480,11 +586,12 @@
 (defn- rows
   "The map of each ID under a level, in request order. An entity with no
    facts gives nil, or a map of its ID alone when stub? says that the
-   caller holds a reference to it."
-  [db ^Level level ids stub?]
+   caller holds a reference to it. deep? says that the caller takes a map
+   however deep it nests."
+  [db ^Level level ids stub? deep?]
   (if (pos? (alength (.-loops level)))
-    (grown db level ids stub?)
-    (let [out (fixed db level ids)]
+    (grown db level ids stub? deep?)
+    (let [out (fixed db level ids deep?)]
       (when stub?
         (dotimes [i (alength ids)]
           (when (nil? (aget out i)) (aset out i {:db/id (aget ids i)}))))
@@ -517,7 +624,7 @@
                  (reduced tables))))
            (when present {:db/id e}) (if all? present attrs))]
     (if (identical? m tables)
-      (aget (rows db (plan db attrs) #js [e] false) 0)
+      (aget (rows db (plan db attrs) #js [e] false true) 0)
       m)))
 
 (defn pull [db attrs e]
@@ -581,14 +688,18 @@
           (aset out i (pulled dir known (aget ids i) fields cols (alength fields) i)))
         (vec out))
       :else (do (dotimes [i n] (facts/check-id (aget ids i)))
-                (vec (rows db level ids false))))))
+                (vec (rows db level ids false true))))))
 
 (defn each
   "The map of each ID in an ascending array of distinct IDs, as an array.
    An ID with no facts gives a map of the ID alone, as a reference to it
-   does inside a pull: the caller found the entity and so refers to it."
-  [db attrs ids]
-  (rows db (plan db attrs) ids true))
+   does inside a pull: the caller found the entity and so refers to it.
+   deep? says that the caller hashes and compares none of the maps, so a
+   map may nest as deep as d/pull allows. Without it the maps are for the
+   rows of a set or of a view, which hash and compare them, so a map too
+   deep for that is not made ready for it."
+  ([db attrs ids] (each db attrs ids false))
+  ([db attrs ids deep?] (rows db (plan db attrs) ids true deep?)))
 
 (defn sources
   "What a pattern can read. :forward is the attributes whose facts about

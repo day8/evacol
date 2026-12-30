@@ -114,7 +114,9 @@ A reference that is not expanded always looks the same, then: a map
 holding `:db/id` and nothing else. That is also how
 [a target with no facts](pull-references.md#nested-many) comes back.
 
-A chain can be long. Along a single-valued reference such as
-`:manager`, `d/pull` returns a chain of 20,000 entities whole, which
-is the longest that the tests follow. The pull reference gives
+A chain can be long. `d/pull` and `d/pull-many` return a chain of
+20,000 entities whole, which is the longest that the tests follow:
+along a single-valued reference such as `:manager`, along a
+many-valued one, and along a reference read backwards. The pull
+reference gives
 [the rules for several recursive keys and for an entity reached along two paths](pull-reference.md#recursion-rules).

@@ -219,7 +219,18 @@ ClojureScript build.
   for an unrelated attribute under a pattern with a reverse reference.
   A stored `false` is checked as a value on each path that reads a
   `get-else`, and a chain of 20,000 references is checked to be
-  refused by name in a row. Other tests
+  refused by name in a row. The
+  [pull tests](https://github.com/day8/evacol/blob/main/test/evacol/pull_test.cljs)
+  follow a chain of 20,000 entities to its end by a loop, with `d/pull`
+  and with `d/pull-many`: along a single-valued reference, a
+  many-valued one and a reference read backwards, and below an entity
+  with eight, nine and twelve targets, since a set of more than eight
+  maps hashes them. A fresh query is checked to return the same map
+  in the scalar, the collection and the tuple form and in rows with an
+  order or a limit, and to refuse it by name in a set of rows, as a
+  view does in every form. Two maps of nine keys in one set, each
+  above such a chain of its own, are checked to be refused by name.
+  Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
   that is registered or dropped later.

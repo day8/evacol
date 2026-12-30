@@ -112,8 +112,7 @@
     (try
       (f)
       (catch :default error
-        (if (and (not (instance? ExceptionInfo error))
-                 (re-find #"(?i)call stack|recursion" (str (.-message error))))
+        (if (pull/overflow? error)
           (throw (ex-info (str "A pulled map nests too deep for a row, which is hashed and compared. "
                                "Give the recursion a depth, as in {:leader 100}, or read the entity "
                                "with d/pull. Pattern: " (pr-str (:attrs spec)))
@@ -122,10 +121,11 @@
     (f)))
 
 (defn- pull-all
-  "A JavaScript Map from each ID of a Set to its map, pulled in one batch."
-  [db attrs ids]
+  "A JavaScript Map from each ID of a Set to its map, pulled in one batch.
+   deep? says that the maps are neither hashed nor compared."
+  [db attrs ids deep?]
   (let [ids (pull/ascending (js/Array.from ids))
-        pulled (pull/each db attrs ids)
+        pulled (pull/each db attrs ids deep?)
         found (js/Map.)]
     (dotimes [i (alength ids)] (.set found (aget ids i) (aget pulled i)))
     found))
@@ -146,7 +146,9 @@
    of its entity. Each entity is pulled once, in one batch for each element.
    finish, when given, makes of each row what the result is to hold. The
    rows go into a set, or into the collection given as to: a vector takes
-   them in the order they are in, which is how a window is filled."
+   them in the order they are in, which is how a window is filled. A
+   vector hashes and compares none of its rows, so its maps may nest as
+   deep as d/pull allows."
   ([db pulls rows] (fill db pulls rows nil #{}))
   ([db pulls rows finish] (fill db pulls rows finish #{}))
   ([db pulls rows finish to]
@@ -164,7 +166,8 @@
                    (dotimes [i n]
                      (.add (aget wanted i) (root (nth pulls i) (nth row (aget positions i))))))
                  nil rows)
-         (let [maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i))) pulls))
+         (let [deep? (vector? to)
+               maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i) deep?)) pulls))
                find (fn [i id] (.get (aget maps i) id))
                lone? (and (== n 1) (== 1 (count (aget all 0))))]
            (loop [i 0 out (transient to)]
@@ -182,7 +185,7 @@
    this row alone."
   [db pulls row]
   (reduce (fn [row {:keys [pos attrs] :as spec}]
-            (assoc row pos (aget (pull/each db attrs (array (root spec (nth row pos)))) 0)))
+            (assoc row pos (aget (pull/each db attrs (array (root spec (nth row pos))) true) 0)))
           row pulls))
 
 (defn shaped
@@ -196,7 +199,7 @@
     :collection (let [spec (nth pulls 0)
                       ids (js/Set.)]
                   (reduce (fn [_ row] (.add ids (root spec (nth row 0))) nil) nil rows)
-                  (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)))))
+                  (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)) true)))
     :relation (fill db pulls rows #(shape/as-map names %))
     (when-some [row (first rows)]
       (shape/of-row kind (one db pulls row)))))

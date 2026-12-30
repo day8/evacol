@@ -376,7 +376,7 @@ live.
 
 A query that the language refuses is refused when it is compiled,
 whatever facts the database holds, and the query reference has
-[each of those messages](queries.md#messages). Six of the messages in
+[each of those messages](queries.md#messages). Seven of the messages in
 its table come later and depend on the facts. Four come while the
 steps run, from a value that a binding brings to a clause or to an
 aggregate: `Expected numeric operands`, `Expected two strings` and
@@ -385,11 +385,12 @@ aggregate: `Expected numeric operands`, `Expected two strings` and
 `Expected a finite aggregate number` from an
 [aggregate](queries.md#messages-find). Such a message depends on the
 bindings that reach the clause, and so on the facts and on the clauses
-before it. Two come after the last step, from a
+before it. Three come after the last step, from a
 [pulled column](queries.md#messages-pull):
 `A pulled variable must be bound to entity IDs`, when any row that the
-query found holds another value there, and
-`A pulled map nests too deep for a row`. The one error that is not a
+query found holds another value there,
+`A pulled map nests too deep for a row`, and
+`A set of pulled maps nests too deep to compare`. The one error that is not a
 message of EvaCol is the `RangeError` of [the deepest query](#limits).
 
 For example, the predicate below compares a name with a number. No
