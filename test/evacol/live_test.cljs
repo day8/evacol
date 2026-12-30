@@ -59,7 +59,29 @@
           (is (= initial (read! db)))
           (is (nil? (transition/between db (d/db-with db [{:db/id 1 :other true}])))))))))
 
-(deftest warn-once-for-unmanaged-queries-in-debug-builds
+;; Every test wraps its adapter when it runs, so no adapter is wrapped while
+;; the test namespaces load. This is the one place that sees what a handler
+;; does in an application that never called live/adapter.
+(def ^:private warned-before-any-adapter
+  (let [handler (live/query [] '[:find ?e :where [?e :team "B"]])
+        db (example)
+        calls (volatile! [])
+        prior (.-warn js/console)]
+    (try
+      (set! (.-warn js/console) (fn [msg] (vswap! calls conj msg)))
+      (dotimes [_ 2] (handler db [:team]))
+      @calls
+      (finally (set! (.-warn js/console) prior)))))
+
+(deftest warn-once-for-unmanaged-queries-while-no-adapter-is-wrapped
+  (if ^boolean goog.DEBUG
+    (do (is (= 1 (count warned-before-any-adapter)))
+        (is (re-find #"live/adapter" (str (first warned-before-any-adapter)))))
+    (is (empty? warned-before-any-adapter))))
+
+;; rf/compute-sub calls a handler with no reaction under any adapter. Once an
+;; adapter is wrapped, the advice to wrap one would be wrong.
+(deftest no-warning-for-unmanaged-queries-once-an-adapter-is-wrapped
   (let [handler (live/query [] '[:find ?e :where [?e :team "B"]])
         [read! close!] (reaction #(handler % [:team]))
         db (example)
@@ -69,11 +91,8 @@
       (set! (.-warn js/console) (fn [msg] (vswap! calls conj msg)))
       (is (= #{} (handler nil [:team])))
       (is (= #{[3]} (read! db)))
-      (is (empty? @calls))
       (dotimes [_ 2] (is (= #{[3]} (handler db [:team]))))
-      (if ^boolean goog.DEBUG
-        (do (is (= 1 (count @calls))) (is (re-find #"live/adapter" (first @calls))))
-        (is (empty? @calls)))
+      (is (empty? @calls))
       (finally (set! (.-warn js/console) prior) (close!)))))
 
 (deftest nested-computations-never-borrow-another-answer

@@ -92,8 +92,9 @@ query too. The table says what is particular to a live query.
   the original adapter creates it.
 * **Without the wrapper, results are still correct.** A `live/query`
   handler that runs outside a managed reaction runs a fresh `d/q` on
-  every evaluation. In a debug build, each such handler logs one
-  console warning the first time that happens.
+  every evaluation. In a debug build of a program that has wrapped no
+  adapter, each such handler logs one console warning the first time
+  that happens.
 
 ## What the handler does with its path, its arguments and a missing database { #handler-rules }
 
@@ -406,7 +407,7 @@ logs and does not throw.
 | --- | --- | --- |
 | `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`, or holds something that is not a function under one of those keys. | [The rules of the adapter](#adapter-rules) |
 | `Expected a database path and a query vector` | `live/query` is given a path or a query that is not a vector. | [The rules of the handler](#handler-rules) |
-| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction of a wrapped adapter to own its view. Under a wrapped adapter `rf/compute-sub` is still such a run, because it calls the handler with no reaction. `rf/subscribe-once` makes a reaction and does not warn. | [The rules of the adapter](#adapter-rules) |
+| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and a fresh query is then what it should run. | [The rules of the adapter](#adapter-rules) |
 
 A handler made by `live/query` checks its query as `d/q` does and
 runs it, so it also gives
