@@ -349,3 +349,25 @@
         (is (= (compiled-for (windowed) db [1.5]) (outcome #(d/q (windowed) db 1.5))))
         (is (= (compiled-for (windowed) db [nil]) (outcome #(d/q (windowed) db nil)))))
       (is (= 0 (compiles #(is (= [[1] [3] [5]] (d/q (windowed) db 3)))))))))
+
+(deftest queries-that-differ-in-a-number-have-plans-of-their-own
+  (let [db (first dbs)]
+    (testing "two numbers in each, where 31 times the first and the second give one sum"
+      ;; A hash that added its items up would give these two one place,
+      ;; and each would push the other out on every call.
+      (let [one (fn [] [:find '?e :where ['?e :age 34] ['?e :boss 1]])
+            other (fn [] [:find '?e :where ['?e :age 33] ['?e :boss 32]])]
+        (is (= (+ (* 31 34) 1) (+ (* 31 33) 32)))
+        (is (= 4 (compiles #(dotimes [_ 6]
+                              (is (= #{[2]} (d/q (one) db)))
+                              (is (= #{} (d/q (other) db)))))))))
+    (testing "two numbers that hash alike are told apart by the comparison"
+      ;; A whole number is its own hash, so the hash of 18.5 is a number
+      ;; that hashes as 18.5 does.
+      (let [alike (hash 18.5)
+            one (fn [] [:find '?e :where ['?e :score 18.5]])
+            other (fn [] [:find '?e :where ['?e :score alike]])]
+        (is (= (@#'d/form-hash (one)) (@#'d/form-hash (other))))
+        (dotimes [_ 4]
+          (is (= #{[2]} (d/q (one) db)))
+          (is (= #{} (d/q (other) db))))))))

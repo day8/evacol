@@ -76,19 +76,22 @@
   "A hash of a query for `recent`. It reads vectors, lists, maps, sets
    and scalars, and nothing that may have no end. Forms that are equal
    hash alike, so a list and a vector with the same items do, and
-   same-form? tells them apart."
+   same-form? tells them apart. The hashes of the items are combined and
+   not added up, since a whole number is its own hash, and two queries
+   that differ in two numbers would often add up to the same."
   [x]
   (cond
     ;; Most items of a query are symbols and keywords, which keep their hash.
     (or (symbol? x) (keyword? x)) (-hash x)
     (vector? x) (let [n (count x)]
                   (loop [i 0 h 1]
-                    (if (< i n) (recur (inc i) (bit-or (+ (imul 31 h) (form-hash (nth x i))) 0)) h)))
+                    (if (< i n) (recur (inc i) (hash-combine h (form-hash (nth x i)))) h)))
     (instance? List x) (loop [xs x h 1]
-                         (if (nil? xs) h (recur (next xs) (bit-or (+ (imul 31 h) (form-hash (first xs))) 0))))
+                         (if (nil? xs) h (recur (next xs) (hash-combine h (form-hash (first xs))))))
     (or (string? x) (number? x) (boolean? x)) (hash x)
-    (map? x) (reduce-kv (fn [h k v] (bit-or (+ h (imul 31 (form-hash k)) (form-hash v)) 0)) 1 x)
-    (set? x) (reduce (fn [h y] (bit-or (+ h (form-hash y)) 0)) 2 x)
+    ;; The entries of a map and the items of a set come in any order.
+    (map? x) (reduce-kv (fn [h k v] (bit-or (+ h (hash-combine (form-hash k) (form-hash v))) 0)) 1 x)
+    (set? x) (reduce (fn [h y] (bit-or (+ h (hash-combine 2 (form-hash y))) 0)) 2 x)
     (uuid? x) (hash x)
     :else 0))
 
