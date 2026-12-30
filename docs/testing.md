@@ -225,8 +225,12 @@ ClojureScript build.
   and with `d/pull-many`: along a single-valued reference, a
   many-valued one and a reference read backwards, and below an entity
   with eight, nine and twelve targets, since a set of more than eight
-  maps hashes them. The same map is checked to be refused by name in
-  the row of a query and of a view. Other tests
+  maps hashes them. A fresh query is checked to return the same map
+  in the scalar, the collection and the tuple form and in rows with an
+  order or a limit, and to refuse it by name in a set of rows, as a
+  view does in every form. Two maps of one set that differ only at
+  the ends of two such chains are checked to be refused by name.
+  Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
   that is registered or dropped later.

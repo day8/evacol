@@ -247,6 +247,14 @@
                       (< x id) (recur (inc mid) hi)
                       :else (recur lo (dec mid))))))))
 
+(defn overflow?
+  "Whether an error is the engine's own for a call stack that ran out.
+   V8 and JavaScriptCore name the call stack in it, and SpiderMonkey the
+   recursion."
+  [error]
+  (and (not (instance? ExceptionInfo error))
+       (some? (re-find #"(?i)call stack|recursion" (str (.-message error))))))
+
 (defn- unhashed?
   "Whether a value is a map or a set that has not been asked for its hash.
    One that has been asked keeps the answer, and by then every map and
@@ -325,6 +333,12 @@
    first. Few maps nest that deep, so the plain way is tried first and a
    map that does not costs nothing more.
 
+   The second try can fail as the first did. A set compares maps that
+   may be equal, and two maps of more than eight keys can agree, key
+   after key and level after level, down a chain each of its own. No
+   hash ends that comparison, so the failure is told by name, with the
+   error of the engine as its cause. Any other error is thrown as it is.
+
    A caller that puts the maps in the rows of a set or of a view leaves
    deep? false. It refuses a map that nests too deep to compare by the
    failure of its hash, and a hash that was there already would let such
@@ -340,9 +354,16 @@
         (PersistentHashSet. nil (PersistentArrayMap. nil n kvs nil) nil))
       deep?
       (try (.fromArray PersistentHashSet maps true)
-           (catch :default _
+           (catch :default error
+             (when-not (overflow? error) (throw error))
              (hash-inside! maps)
-             (.fromArray PersistentHashSet maps true)))
+             (try (.fromArray PersistentHashSet maps true)
+                  (catch :default error
+                    (throw (if (overflow? error)
+                             (ex-info (str "A set of pulled maps nests too deep to compare. "
+                                           "Give the recursion a depth, as in {:manager 100}.")
+                                      {:maps n} error)
+                             error))))))
       :else (.fromArray PersistentHashSet maps true))))
 
 (defn- follow!
@@ -673,10 +694,12 @@
   "The map of each ID in an ascending array of distinct IDs, as an array.
    An ID with no facts gives a map of the ID alone, as a reference to it
    does inside a pull: the caller found the entity and so refers to it.
-   The maps are for the rows of a query or of a view, which hash and
-   compare them, so a map too deep for that is not made ready for it."
-  [db attrs ids]
-  (rows db (plan db attrs) ids true false))
+   deep? says that the caller hashes and compares none of the maps, so a
+   map may nest as deep as d/pull allows. Without it the maps are for the
+   rows of a set or of a view, which hash and compare them, so a map too
+   deep for that is not made ready for it."
+  ([db attrs ids] (each db attrs ids false))
+  ([db attrs ids deep?] (rows db (plan db attrs) ids true deep?)))
 
 (defn sources
   "What a pattern can read. :forward is the attributes whose facts about
