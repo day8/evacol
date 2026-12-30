@@ -298,8 +298,16 @@
 (defn entries
   "Reducible and seqable [e v] rows in ascending entity order."
   [table]
-  (block-seq table
-             (fn [b] (eduction (map #(row-at b %)) (range (length b))))))
+  ;; A sequence over an eduction holds all that one input produced in an
+  ;; array, and a block can be long: an entity with many values has one
+  ;; of its own. So the inputs here are slices of a block, of 512 rows.
+  (eduction cat
+            (block-seq table
+                       (fn [b]
+                         (let [n (length b)]
+                           (map (fn [from]
+                                  (eduction (map #(row-at b %)) (range from (min n (+ from 512)))))
+                                (range 0 n 512)))))))
 
 (defn ids
   "Entity IDs in ascending order, one per entity regardless of cardinality."
