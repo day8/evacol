@@ -214,14 +214,14 @@ that order, or the first row.
 
 No result is kept between calls. Only the compiled steps of a query
 are remembered, as
-[How a query runs](execution.md#clause-order) describes. Throws when
+[How a query runs](execution.md#plan-reuse) describes. Throws when
 the query has a section or a clause form that
 [the language omits](queries.md#limits).
 
 Explained in [Patterns and results](query-patterns.md#running-a-query)
 and the lessons after it. The language is defined in the
 [query reference](queries.md#query-shape). The evaluation is described
-in [How a query runs](execution.md#access-paths).
+in [How a query runs](execution.md).
 
 ## Views { #views }
 

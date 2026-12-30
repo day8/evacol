@@ -122,7 +122,7 @@ also have a manager, so there are two.
 The counts say how many entities have each set of attributes, without
 any entry or any value being read. A count query that tests only
 whether attributes are present
-[is answered from them](execution.md#field-set-counts).
+[is answered from them](execution-shortcuts.md#field-set-counts).
 
 For example, the query below counts the employees who have both a
 department and a manager.

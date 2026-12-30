@@ -77,7 +77,7 @@ count.
 <!-- /results:salary -->
 
 Neither library has a reverse index on these attributes. In EvaCol
-the count [finishes in the salary column](execution.md#vectorised-scans).
+the count [finishes in the salary column](execution-counts.md#fused-counts).
 Returning IDs requires building 9,994 result rows. Including salaries
 gives each row another column. The last row supplies the same threshold
 through `:in`.
@@ -119,7 +119,7 @@ rows.
 ```
 
 EvaCol can check the two constant-valued patterns
-[before it reads surnames and ages](execution.md#late-materialisation),
+[before it reads surnames and ages](execution-results.md#late-materialisation),
 because each person has at most one of each. A person may have several
 aliases, so the alias queries take a
 [different path](https://github.com/day8/evacol/blob/main/DESIGN.md#returning-several-fields).
@@ -201,17 +201,17 @@ median went to EvaCol in five at 20,000 people and in four at 2,000.
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
 person 1, EvaCol has one surname to look for, and it
-[scans the surname column once](execution.md#arrangements). Pairing
+[scans the surname column once](execution-paths.md#arrangements). Pairing
 the Ivans of the same age costs far more. The join on age extends
 each of the 2,500 Ivans to all 200 people of that age, about 500,000
 candidate pairs. The test on the second name and the comparison of
 IDs then reduce them to 30,327. EvaCol groups the Ivans by age and
-[reads the age column once](execution.md#arrangements) to find those
+[reads the age column once](execution-paths.md#arrangements) to find those
 people, and it still creates a binding for every candidate. The query
 took 139.6 ms in EvaCol and 169.2 ms in DataScript, the longest in
 the table for both.
 
-[How a query runs](execution.md#joins) describes the access path that
+[Access paths and joins](execution-paths.md#joins) describes the access path that
 each direction of a join takes and what it costs.
 
 ### Choosing among values, and between clauses { #inputs-and-disjunction }
@@ -241,7 +241,7 @@ that says so.
 
 The first four rows give the collection to the value of the first
 pattern, where no index exists. EvaCol answers a short collection
-[once for each element](execution.md#strategies), each with the scan
+[once for each element](execution-reference.md#collection-input-runs), each with the scan
 that a constant would get, and adds the rows to one result. A count
 for each name comes from the number of matches and builds no rows.
 The row with eight pairs is a
@@ -387,11 +387,11 @@ person left out.
 
 The first row returns a row for every person, 15,000 of them with a
 salary and 5,000 with the default. EvaCol reads the salary as
-[one more output column](execution.md#late-materialisation) of the
+[one more output column](execution-results.md#late-materialisation) of the
 person, so each row costs about what a row costs when a plain pattern
 reads the salary. The count tests the defaulted
 value with a predicate, which a column cannot do, and runs
-[step by step](execution.md#clause-order). `missing?` is a negated
+[step by step](execution.md#bindings). `missing?` is a negated
 pattern and is timed as one.
 
 <!-- results:pulledRows -->
@@ -415,7 +415,7 @@ the leader. In the next two the query finds the 2,500 people named
 Ivan by scanning the names. When these figures were recorded, a query
 with a collection input was compiled on every call, and for 40 people
 that was most of EvaCol's time. Such a query is now
-[compiled once](execution.md#clause-order), which these figures do not
+[compiled once](execution.md#plan-reuse), which these figures do not
 show.
 
 The last row is the same result got the older way: a query for the
@@ -552,7 +552,7 @@ those of the [queries](#filtering-and-projecting-several-fields).
 <!-- /results:orderedQueries -->
 
 EvaCol [selects a short window without sorting the
-rows](execution.md#windows), and sorts all of them when the window is
+rows](execution-results.md#windows), and sorts all of them when the window is
 the whole result. It finds the rows first, as any query does, and for
 a short window that is most of the time: the 20 highest salaries took
 8.825 ms and every salary in order 14.3 ms. The last three rows are the window of 20 in
@@ -814,7 +814,7 @@ timer. The harness compares the complete answers separately.
 
 A count grouped by an indexed attribute needs no scan in EvaCol. It
 reads the sizes of the sets in that attribute's reverse index, which is
-one of the [count shortcuts](execution.md#count-shortcuts). A predicate
+one of the [count shortcuts](execution-shortcuts.md#count-shortcuts). A predicate
 on another attribute removes the shortcut, because the reverse index on
 department says nothing about salary. The query then has to test
 salaries and

@@ -260,7 +260,7 @@ beside a dictionary of two strings.
 The dictionary serves searches as well as space. A search tests each
 distinct string once and then compares codes, as the second half of
 the figure shows.
-[How a query runs](execution.md#dictionary-scans) describes those
+[Scans](execution-scans.md#dictionary-scans) describes those
 scans. The [playground](playground.md#string-columns) shows both kinds
 of block for six people, using `d/string-block`.
 

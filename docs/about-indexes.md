@@ -212,7 +212,7 @@ designs side by side.
 | Entity alone | Read a run of EAV | Read the entity directory, then each EV table it names |
 
 A query can also build an index of its own, an
-[arrangement](execution.md#arrangements), when a join needs one.
+[arrangement](execution-paths.md#arrangements), when a join needs one.
 
 ### An EV table gives the access of AEV { #ev-per-a }
 
@@ -226,7 +226,7 @@ To go from a value to an entity, EvaCol scans the V column and reads
 the ID at each matching position. A scan looks at every value of the
 attribute, so its cost grows with the table, where the cost of a
 sorted search hardly grows at all. EvaCol accepts that because
-[a scan of a typed column is cheap](execution.md#vectorised-scans).
+[a scan of a typed column is cheap](execution-scans.md#vectorised-scans).
 
 For example, the `:salary` table of the six facts holds the IDs
 `101 102 103` beside the salaries `120000 95000 105000`. Bob's salary

@@ -168,7 +168,7 @@ ClojureScript build.
   each `or`. The first of these is also checked for collections of 1
   to 130 elements over a numeric, a string, a keyword and an indexed
   column, so that each size on either side of every
-  [limit of the per-element strategy](execution.md#strategies) is
+  [limit of the per-element strategy](execution-reference.md#collection-input-runs) is
   covered.
 * **Rules.** The
   [rule tests](https://github.com/day8/evacol/blob/main/test/evacol/rules_test.cljs)
@@ -246,7 +246,7 @@ ClojureScript build.
   database. They check that one order holds over values of every
   type, with `=` values level and no others, and they compare a fresh
   window with a plain sort at sizes on either side of the point where
-  [selection gives way to a sort](execution.md#windows). Then they
+  [selection gives way to a sort](execution-results.md#windows). Then they
   apply generated changes of rows, a few rows at a time and hundreds
   at a time, to windows at the start of the order, far into it, past
   its end and with no limit. After each change the window must equal
@@ -337,7 +337,7 @@ ClojureScript build.
   [materialised view](views.md) are evaluated by different code. The
   tests require both to return the same rows for the same query, which
   checks each against the other. The two share the query compiler,
-  the row matcher, the [access-path](execution.md#access-paths) lookup
+  the row matcher, the [access-path](execution-paths.md#access-paths) lookup
   and the storage layer, so this comparison does not test those.
 * **Growth of a fresh query.** The
   [growth tests](https://github.com/day8/evacol/blob/main/test/evacol/growth_test.cljs)

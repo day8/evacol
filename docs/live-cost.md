@@ -234,7 +234,7 @@ another salary of $100,000 or more.
 ## Arrangements are shared across arguments { #shared-arrangements }
 
 An **arrangement** is
-[an index that a query builds for itself](execution.md#arrangements)
+[an index that a query builds for itself](execution-paths.md#arrangements)
 when it must find rows by something other than their entity ID. For
 an attribute it maps each value to the entities that have it.
 

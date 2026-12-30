@@ -100,7 +100,7 @@ of DB 0, and DB 1 to DB 3 remain as they were.
 
 The **String columns** section, below the history, displays one block
 of a string attribute as EvaCol stores it and runs a
-[prefix search](execution.md#dictionary-scans) against it. It reads
+[prefix search](execution-scans.md#dictionary-scans) against it. It reads
 the same selected database as the panels above.
 
 | Name on the page | What it shows or does |

@@ -77,7 +77,7 @@ a count of the members of each of the 16 teams.
 | 1,000,000 | 29 → 23.5 | 1.375 → 0.004 | 5.3 → 0.012 |
 
 With the index, both counts use a
-[count shortcut](execution.md#count-shortcuts). They read the sizes of
+[count shortcut](execution-shortcuts.md#count-shortcuts). They read the sizes of
 existing sets, one for a single team and 16 for the grouped count.
 Without it, both counts are taken from the codes inside each block.
 The grouped count tallies every code, and the count of one team counts

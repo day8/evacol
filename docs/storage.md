@@ -108,7 +108,7 @@ E at passing positions    101               103
 ```
 
 The names and departments of the three employees are never read.
-[How a query runs](execution.md#vectorised-scans) describes scans in
+[Scans](execution-scans.md#vectorised-scans) describes scans in
 full.
 
 The layout provides no order by value. Finding the entities that have
@@ -173,7 +173,7 @@ position is `102 − 101 = 1`, and position 1 of V holds `95000`.
 [`d/pull`](pull.md#pull) reads each value this way. A pattern whose
 entity is already known, as a constant or through a variable that an
 earlier clause bound, can be answered the same way.
-[How a query runs](execution.md#access-paths) lists the other ways a
+[Access paths and joins](execution-paths.md#access-paths) lists the other ways a
 pattern reaches its facts.
 
 The two queries below supply the entity and the attribute. An ID with
@@ -259,6 +259,6 @@ reference. The last example compares the pairs as a set because the
 order of Maya's two rows is unspecified.
 
 A query that combines two attributes therefore matches their rows by
-ID. A [fused count](execution.md#fused-counts) reads two tables by
+ID. A [fused count](execution-counts.md#lined-up-blocks) reads two tables by
 position only after it has checked that both blocks hold the same run
 of consecutive IDs.

@@ -75,7 +75,13 @@ nav = [
   ] },
   { "Query execution" = [
     { "How a query runs" = "execution.md" },
+    { "Access paths and joins" = "execution-paths.md" },
+    { "Scans" = "execution-scans.md" },
+    { "Counts and aggregates" = "execution-counts.md" },
+    { "Count shortcuts" = "execution-shortcuts.md" },
+    { "Building the result" = "execution-results.md" },
     { "WebAssembly SIMD" = "simd.md" },
+    { "Execution reference" = "execution-reference.md" },
   ] },
   { "How views are maintained" = [
     { "Signed changes" = "differential.md" },
