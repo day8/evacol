@@ -295,7 +295,27 @@ ClojureScript build.
   fresh query would not show a mistake in any of these, because the
   result is the same whether or not equal bindings were added
   together before the next step.
-* **Fresh queries and views.** A fresh query and a
+* **Live queries through a stream of events.** The
+  [stream test](https://github.com/day8/evacol/blob/main/test/evacol/live_stream_test.cljs)
+  keeps fourteen reactions over ten queries through 700 generated
+  events from each of two seeds. An event is a transaction, a return
+  to an older database, a transaction on an older one, a restored
+  snapshot, a reaction closed or opened, other arguments for a
+  reaction, a read with no database, or a call outside any reaction.
+  Some reactions read every database and some one in several, and one
+  falls further behind than
+  [a reader can catch up](re-frame2.md#missed-edits). Two are
+  composite handlers. Every read must equal its queries run fresh,
+  and a result equal to the one before must be the same object. The
+  test also keeps a record of the stream: for each read the result,
+  whether it was the same object and what `live/status` reported, and
+  for each event which recent databases had readers and which had a
+  shared arrangement. The record must be the one that the same stream
+  left before a live query's bookkeeping was last rewritten, so a
+  change to a count or to the moment a reader lets go shows even
+  where every result is right. A second test takes five live queries
+  through a thousand transactions, forces a collection and requires
+  that none of the databases they passed through is still reachable.
   [materialised view](views.md) are evaluated by different code. The
   tests require both to return the same rows for the same query, which
   checks each against the other. The two share the query compiler,
