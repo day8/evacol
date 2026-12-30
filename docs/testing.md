@@ -5,7 +5,8 @@ pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
 are run, and each printed result is compared with the real one. The
 examples on `datascript-benchmarks.md`, `start.md`, `re-frame2.md` and
-the four pages `live-*.md` are not run by that script. The storage and query engine are compared
+the four pages `live-*.md` are not run by that script. The storage
+and query engine are compared
 with simple reference models. Query results are compared with
 DataScript's. The re-frame2 integration is run against the re-frame2
 sources. The built site and the playground are driven in a browser.

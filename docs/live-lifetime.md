@@ -17,9 +17,7 @@ stores the database in app-db at `[::team :current]`, and `::pay`
 replaces it with the result of `d/db-with`. Each read is made in
 `frame`, one running instance of the application. The code needs
 re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl),
-where the keywords written `::earners` and `::team` here are
-`::team/earners` and `::team/team`.
+[a REPL in the integration project](testing.md#integration-repl).
 
 ```cljs
 (ns example.team
@@ -108,11 +106,7 @@ before ;; => #{[102]}
 
 An advance is not the same as a changed result. `:advances` is 1,
 because a salary changed and the view had to process the change. The
-result is the same object, so a watch would receive nothing. The
-[lifecycle check](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)
-puts a watch on a subscription and raises Maya's salary twice, to
-$100,000 and then to $110,000. The view advances twice and the watch
-is notified once, for the raise that changed the result.
+result is the same object, so a watch would receive nothing.
 
 The second event gives Maya $105,000, in `frame` alone. The frame
 `other` has an app-db of its own, and its live query a result of its
@@ -156,9 +150,9 @@ application to verify.
 ```
 
 The first `rf/unsubscribe` leaves one subscriber, and the view stays.
-The second disposes of the reaction and releases the view. The
-subscriber that comes afterwards is given another reaction, whose
-first read builds a view from the database as the two raises left it.
+The second releases it. The subscriber that comes afterwards is given
+another reaction, whose first read builds a view from the database as
+the two raises left it.
 
 **A dependent subscription holds its input.** An ordinary subscription
 can take a live query as its input. It holds that input until it is
@@ -216,29 +210,19 @@ covered.
 ;; => {:builds 1 :advances 1 :last-batches 2}
 ```
 
-The changes are added together only [up to a limit](live-cost.md#catch-up-limits).
-Past it, the next read builds the view again from the database it is
-given. The same happens when no chain of transactions leads from the
-database last read to the new one, as after an undo, a `d/restore` or
-a switch to an unrelated branch. The limit bounds an optimisation,
-not correctness. The result is right at any gap, and a view that is
-built again with a result equal to the previous one still hands
-subscribers the previous object.
+The changes are added together only
+[up to a limit](live-cost.md#catch-up-limits). Past it, the next read
+builds the view again from the database it is given. The same happens
+when no chain of transactions leads from the database last read to
+the new one, as after an undo, a `d/restore` or a switch to an
+unrelated branch. The limit bounds an optimisation, not correctness.
+The result is right at any gap, and a view that is built again with a
+result equal to the previous one still hands subscribers the previous
+object.
 
-## Database values in app-db are opaque { #database-values-in-app-db }
-
-A database value in app-db is not plain data. It holds references to
-private typed arrays, so a printed app-db or a JSON copy of it can't
-be turned back into a database. Persistence and server rendering go
-through [`d/snapshot` and `d/restore`](values.md#save-and-restore),
-which carry the stored facts and the definitions of the database's
-views.
-
-Undo is done by keeping the earlier database value. The integration
-project stores the current database and the previous one side by side,
-and its `::undo` event puts the previous one back. No transaction
-leads from the current database to the previous one, so a live query
-then builds its view again. Below, the undo takes Maya from $96,000
+Undo is such a case. The integration project stores the current
+database and the previous one side by side, and its `::undo` event
+puts the previous one back. Below, the undo takes Maya from $96,000
 back to $95,000, which leaves the result as it was.
 
 ```cljs
@@ -251,18 +235,6 @@ back to $95,000, which leaves the result as it was.
 ;; => {:builds 2 :advances 1}
 ```
 
-Live queries are not part of what is kept. Neither undo nor a restored
-snapshot brings back a live query that was released. Earlier database
-values and result rows that the application still holds stay in
-memory for as long as it holds them.
-
-A database value or a query result can also reach a re-frame2 trace.
-The integration project classifies the app-db path that holds both
-database values as sensitive. It also marks the edit batch on the pay
-event and the output of the live-query subscriptions, which is what
-`{:sensitive [[]]}` does in the registration of `::earners`. These
-declarations affect trace projection only. Subscription arguments can
-still appear in traces, and the handlers still receive the data.
-re-frame2's
-[guidance on trace classification](https://github.com/day8/re-frame2/blob/a76a8945390131f82093c926c37f70f356d59feb/docs/core/how-to/keep-secrets-out-of-traces.md)
-covers what to review before connecting a sink or exporting a trace.
+Neither undo nor a restored snapshot brings back a live query that
+was released. The reference says
+[what a database value in app-db is, and how it is saved](live-cost.md#database-values-in-app-db).

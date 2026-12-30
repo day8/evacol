@@ -111,7 +111,7 @@ The database value is at `[::team :current]` in app-db. The
 subscription vector `[::earners 100000]` binds `?minimum` to `100000`.
 The option `{:sensitive [[]]}` is re-frame2's and not the live
 query's: it keeps the subscription's value
-[out of traces](live-lifetime.md#database-values-in-app-db).
+[out of traces](live-cost.md#database-values-in-app-db).
 
 ## The first read builds the view, and each event advances it { #events }
 
@@ -135,7 +135,7 @@ lives with the reaction. The project's `::pay` event takes a batch of
 edits, each an ID and a salary, and stores what the function below
 returns. The function keeps the database it replaced beside the new
 one, which is how the project
-[undoes an edit](live-lifetime.md#database-values-in-app-db).
+[undoes an edit](live-lifetime.md#missed-edits).
 
 ```cljs
 (defn- apply-pay [db edits]

@@ -19,9 +19,7 @@ stores the database in app-db at `[::team :current]`, and `::pay`
 replaces it with the result of `d/db-with`. Each read is made in
 `frame`, one running instance of the application. The code needs
 re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl),
-where the keywords written `::earners` and `::team` here are
-`::team/earners` and `::team/team`.
+[a REPL in the integration project](testing.md#integration-repl).
 
 ```cljs
 (ns example.team
@@ -348,6 +346,32 @@ different arguments. Each reports `:readers 2`. A transaction then
 changes that attribute and one subscription reads the new database.
 Each now reports `:readers 1`, because the two are on different
 databases. When the second subscription reads, both report 2 again.
+
+## Database values in app-db are opaque { #database-values-in-app-db }
+
+A database value in app-db is not plain data. It holds references to
+private typed arrays, so a printed app-db or a JSON copy of it can't
+be turned back into a database. Persistence and server rendering go
+through [`d/snapshot` and `d/restore`](values.md#save-and-restore),
+which carry the stored facts and the definitions of the database's
+views.
+
+Live queries are not part of what is kept. A snapshot lists no
+definition for one, and after a restored database is stored each live
+query [builds its view again](live-lifetime.md#missed-edits). Earlier
+database values and result rows that the application still holds stay
+in memory for as long as it holds them.
+
+A database value or a query result can also reach a re-frame2 trace.
+The integration project classifies as sensitive the app-db path that
+holds the current database and the one it keeps for undo. It also
+marks the edit batch on the pay event and the output of the
+live-query subscriptions, which is what `{:sensitive [[]]}` does in
+the registration of `::earners`. These declarations affect trace
+projection only. Subscription arguments can still appear in traces,
+and the handlers still receive the data. re-frame2's
+[guidance on trace classification](https://github.com/day8/re-frame2/blob/a76a8945390131f82093c926c37f70f356d59feb/docs/core/how-to/keep-secrets-out-of-traces.md)
+covers what to review before connecting a sink or exporting a trace.
 
 ## What the integration check establishes, and what it leaves to an application { #checked }
 

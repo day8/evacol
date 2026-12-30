@@ -18,9 +18,7 @@ stores the database in app-db at `[::team :current]`, and `::pay`
 replaces it with the result of `d/db-with`. Each read is made in
 `frame`, one running instance of the application. The code needs
 re-frame2, so the documentation checker does not run it. It runs in
-[a REPL in the integration project](testing.md#integration-repl),
-where the keywords written `::cards` and `::team` here are
-`::team/cards` and `::team/team`.
+[a REPL in the integration project](testing.md#integration-repl).
 
 ```cljs
 (ns example.team
