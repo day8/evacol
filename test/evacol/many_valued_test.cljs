@@ -8,11 +8,11 @@
    attribute a map from an entity to its values in stored order. The
    second counts the work of one write to an entity with 20,000 values,
    and the next two the searches of one transaction with many writes. The
-   last five are single cases: a report that lists what went before what
-   came, a block of booleans, a block that shrinks to one row and to
-   none, the hash of a table after each kind of write, and a transaction
-   whose stored order depends on how many values are left. None reads a
-   clock."
+   last six are single cases: a report that lists what went before what
+   came, a value that two entities of one block share, a block of
+   booleans, a block that shrinks to one row and to none, the hash of a
+   table after each kind of write, and a transaction whose stored order
+   depends on how many values are left. None reads a clock."
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.set :as set]
             [evacol.core :as d]
@@ -626,6 +626,23 @@
                   report (d/with db [[:db/add 50 :vs x] [:db/retract 50 :vs y]])]]
       (is (= [[[50 y] -1] [[50 x] 1]] (vec (get-in report [:changes :vs]))) (str "add " x ", retract " y))
       (is (= (-> (set (range 20)) (disj y) (conj x)) (set (map second (d/datoms (:db-after report) :vs))))))))
+
+(deftest a-value-is-looked-for-among-the-rows-of-its-entity
+  ;; Two entities share a block and six of their values. A write to the
+  ;; second finds a shared value in its own rows, though the first holds
+  ;; it at an earlier row.
+  (doseq [spec [{:type :int :many? true} {:type :int :many? true :index? true} {:type :double :many? true}]]
+    (let [db (d/db-with (d/empty-db {:vs spec}) [{:db/id 1 :vs (vec (range 12))} {:db/id 2 :vs (vec (range 6 18))}])
+          of (fn [db e] (set (keep (fn [[id v]] (when (= id e) v)) (d/datoms db :vs))))
+          gone (d/with db [[:db/retract 2 :vs 7]])
+          again (d/with db [[:db/add 2 :vs 7]])]
+      (is (= 1 (:blocks (d/table-info db :vs))) (pr-str spec))
+      (is (= [[[2 7] -1]] (vec (get-in gone [:changes :vs]))) (pr-str spec))
+      (is (= (disj (set (range 6 18)) 7) (of (:db-after gone) 2)) (pr-str spec))
+      (is (= (set (range 12)) (of (:db-after gone) 1)) (pr-str spec))
+      ;; A value that the entity has is not added again.
+      (is (empty? (get-in again [:changes :vs])) (pr-str spec))
+      (is (= (vec (d/datoms db :vs)) (vec (d/datoms (:db-after again) :vs))) (pr-str spec)))))
 
 (deftest a-block-of-booleans-keeps-the-dictionary-of-its-type
   ;; Every block of booleans has the same two dictionary entries, also the

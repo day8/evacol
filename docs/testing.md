@@ -164,9 +164,11 @@ ClojureScript build.
   them not at all. An entity with eight values is read as a set and
   searched not at all, and one with nine is searched once. A
   transaction that gives an entity a value and takes another away must
-  report the one that went first. A table of one entity with many values that was
-  hashed and then written to must have a hash of its own, whichever
-  way the write took through storage.
+  report the one that went first. A value that two entities of one
+  block share must be found among the rows of the entity that is
+  written. A table of one entity with many values that was hashed and
+  then written to must have a hash of its own, whichever way the write
+  took through storage.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
