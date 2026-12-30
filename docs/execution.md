@@ -773,7 +773,7 @@ A **count shortcut** answers a count without testing a value or
 listing an ID. Most of them read a number that the database already
 keeps for another purpose. There are five, and each fits one shape of
 query. A count is never zero. When nothing matches, each of these
-queries returns [the empty set](aggregates.md#empty-input).
+queries returns [the empty set](aggregate-functions.md#empty-input).
 
 ### Row counts { #row-counts }
 
@@ -856,7 +856,7 @@ second reads two set sizes from the reverse index on `:manager`.
 Counting rows is the same as counting entities here because each
 `[entity value]` pair is stored once, also for a many-valued
 attribute. A view of this shape
-[keeps one count for each value](aggregates.md#value-counts).
+[keeps one count for each value](maintain-aggregates.md#value-counts).
 
 **Limits.** With membership tests added, the query has to find the
 entities that pass first, in a fused count when it can be. A join, a
@@ -900,7 +900,7 @@ besides the count.
 
 A query that aggregates one value and has no grouping variable is
 answered by one pass over that value's column. No binding is built.
-The pass keeps a row count, an [exact total](aggregates.md#numeric-behaviour),
+The pass keeps a row count, an [exact total](aggregate-functions.md#numeric-behaviour),
 a minimum and a maximum, and the single result row is made from them
 at the end.
 

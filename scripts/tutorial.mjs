@@ -4,10 +4,12 @@ const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
 const pages = ['eav', 'values', 'pull',
   'query-patterns', 'query-inputs', 'query-predicates', 'aggregates',
+  'aggregate-functions',
   'query-absence', 'query-or', 'query-rules', 'query-forms', 'query-pull',
   'query-order', 'queries',
   'storage', 'blocks', 'ea', 'indexes', 'execution', 'simd', 'views',
-  'differential', 'derive', 'recursion', 'rules', 'datascript',
+  'differential', 'maintain-aggregates', 'derive', 'recursion', 'rules',
+  'datascript',
 ].map(name => `docs/${name}.md`)
 // A namespace with a hyphen in its name is read from a file with an underscore.
 const emit = (name, source) =>

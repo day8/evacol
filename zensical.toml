@@ -18,6 +18,7 @@ nav = [
     { "Inputs" = "query-inputs.md" },
     { "Predicates and arithmetic" = "query-predicates.md" },
     { "Aggregates" = "aggregates.md" },
+    { "Aggregate functions" = "aggregate-functions.md" },
     { "Absent values" = "query-absence.md" },
     { "Or and or-join" = "query-or.md" },
     { "Rules" = "query-rules.md" },
@@ -51,6 +52,7 @@ nav = [
   ] },
   { "How views are maintained" = [
     { "Signed changes through the steps" = "differential.md" },
+    { "Aggregates" = "maintain-aggregates.md" },
     { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
   { "Performance" = [
