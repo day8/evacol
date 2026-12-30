@@ -596,23 +596,41 @@
         out)
       :else (cmp/select vs op k))))
 
+(defn- refined
+  "Those of the offsets, a private array, whose values pass a second
+   comparison as well."
+  [offsets b pred k]
+  (let [n (alength offsets)]
+    (loop [i 0 kept 0]
+      (if (== i n)
+        (if (array? offsets) (.slice offsets 0 kept) (.subarray offsets 0 kept))
+        (let [r (aget offsets i)]
+          (if (pred (value-at b r) k)
+            (do (aset offsets kept r) (recur (inc i) (inc kept)))
+            (recur (inc i) kept)))))))
+
 (defn reduce-matches
   "Pass one [E V] at a time as separate arguments. Only the current
-   block's offsets are live. An indexed equality already supplies E and V."
-  [{:keys [blocks index] :as table} op k f init]
-  (if (and index (= op '=))
-    (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
-    (let [pred (cmp/predicates op)
-          select-ints (int-selector table op k)]
-      (reduce-blocks
-       (fn [acc b]
-         (let [offsets (when op (matching-offsets b op k pred select-ints))
-               n (if offsets (alength offsets) (length b))]
-           (loop [i 0 out acc]
-             (if (== i n) out
-                 (let [r (if offsets (aget offsets i) i)]
-                   (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
-       init blocks))))
+   block's offsets are live. An indexed equality already supplies E and V.
+   A second comparison, as in a range, keeps the rows that pass both."
+  ([table op k f init] (reduce-matches table op k nil nil f init))
+  ([{:keys [blocks index] :as table} op k op2 k2 f init]
+   (if (and index (= op '=) (nil? op2))
+     (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
+     (let [pred (cmp/predicates op)
+           pred2 (cmp/predicates op2)
+           select-ints (int-selector table op k)]
+       (reduce-blocks
+        (fn [acc b]
+          (let [offsets (when op
+                          (cond-> (matching-offsets b op k pred select-ints)
+                            pred2 (refined b pred2 k2)))
+                n (if offsets (alength offsets) (length b))]
+            (loop [i 0 out acc]
+              (if (== i n) out
+                  (let [r (if offsets (aget offsets i) i)]
+                    (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
+        init blocks)))))
 
 (defn extremes!
   "Add a whole :int, :long or :double column to acc, an array that holds a
@@ -685,6 +703,24 @@
         (when (number? k)
           (total (fn [^Block b] (cmp/tally (.-vs b) op k))))
         nil))))
+
+(defn count-between
+  "Count the rows of one single-valued numeric column that pass two
+   comparisons, one a bound from below and one from above: the rows that
+   pass the lower bound, less those of them that the upper bound turns
+   away. Nil, for any other pair, asks for the ordinary ID scan."
+  [table op k op2 k2]
+  (let [lower? #{'> '>=}
+        [low a up b] (if (lower? op) [op k op2 k2] [op2 k2 op k])
+        ;; What an upper bound turns away is bounded from below as well.
+        past (case up < '>= <= '> nil)]
+    (when (and (lower? low) past (number? a) (number? b)
+               (#{:int :long :double :ref} (:type table)))
+      ;; Bounds that cross leave nothing, and bounds that meet leave one
+      ;; value only when both include it.
+      (if (or (> b a) (and (== b a) (= low '>=) (= past '>)))
+        (- (count-matches table low a) (count-matches table past b))
+        0))))
 
 (defn- aligned-fold
   "Use positions only if both sides prove the same consecutive IDs. Discard
@@ -768,29 +804,34 @@
           (dotimes [i n] (aset out (+ used i) (+ base i))))
         (+ used n)))))
 
-(defn- scan-ids [table op k]
+(defn- scan-ids [table op k op2 k2]
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
+        pred2 (get cmp/predicates op2)
         select-ints (int-selector table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
         (fn [used ^Block b]
-          (if (and op (.-dictionary b))
+          (if (and op (nil? pred2) (.-dictionary b))
             (emit-dict! out used true b op pred k scratch)
-            (emit-positions! out used b (when op (matching-offsets b op k pred select-ints)))))]
+            (emit-positions! out used b (when op
+                                          (cond-> (matching-offsets b op k pred select-ints)
+                                            pred2 (refined b pred2 k2))))))]
     (.subarray out 0 (reduce-blocks append 0 (:blocks table)))))
 
 (defn select-ids
   "Return a fresh ascending vector of matching IDs. No pair or binding objects
-   are needed when a filter's only output is entity membership."
-  [table op k]
-  (if (and (= '= op) (:index table))
-    (let [entry (get (:index table) k)
-          out (js/Uint32Array. (entry-count entry))]
-      (reduce-entry (fn [i e] (aset out i e) (inc i)) 0 entry)
-      (.sort out))
-    (scan-ids table op k)))
+   are needed when a filter's only output is entity membership. A second
+   comparison, as in a range, keeps the entities with a value that passes both."
+  ([table op k] (select-ids table op k nil nil))
+  ([table op k op2 k2]
+   (if (and (= '= op) (nil? op2) (:index table))
+     (let [entry (get (:index table) k)
+           out (js/Uint32Array. (entry-count entry))]
+       (reduce-entry (fn [i e] (aset out i e) (inc i)) 0 entry)
+       (.sort out))
+     (scan-ids table op k op2 k2))))
 
 (defn intersect-ids!
   "Intersect two ordered unique scratch vectors, reusing the left buffer."

@@ -810,7 +810,9 @@
 
 (defn- membership-prefix
   "Compile independent constraints on a common entity into ordered ID scans.
-   Stop as soon as any other variable has to survive a scan."
+   Stop as soon as any other variable has to survive a scan. A value may be
+   compared once, or twice as a range is, by the clauses that follow its
+   pattern, and the last of them has to be the last to read it."
   [db steps seed]
   (let [entity (first (:terms (first steps)))]
     (when (and (variable? entity) (not (contains? seed entity)))
@@ -820,7 +822,13 @@
               guard (get steps (inc i))
               [op x y] (:expr guard)
               k (resolve-term seed y)
+              after (get steps (+ i 2))
+              [op2 x2 y2] (:expr after)
+              k2 (resolve-term seed y2)
               kind (get-in db [:schema source :type])
+              fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
+              drops? (fn [step] (and (:retain step) (not (some #{v} (:retain step)))))
+              tested? (and (= x v) (fixed? y) (cmp/scannable? kind op k))
               scan (when (and (= e entity) (not negative?) (not= e v)
                               (contains? (:tables db) source))
                      (cond
@@ -828,23 +836,25 @@
                        (or (not (variable? v)) (contains? seed v))
                        [source '= (resolve-term seed v)]
                        (and retain (not (some #{v} retain))) [source nil nil]
-                       (and (= x v) (:retain guard)
-                            (not (some #{v} (:retain guard)))
-                            (or (not (variable? y)) (contains? seed y))
-                            (cmp/scannable? kind op k))
-                       [source op k]))]
+                       (and tested? (drops? guard)) [source op k]
+                       (and tested? (= x2 v) (fixed? y2) (drops? after)
+                            (cmp/scannable? kind op2 k2))
+                       [source op k op2 k2]))]
           (if scan
-            (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan)) 2 1))
+            ;; A scan with a comparison takes its guards with it.
+            (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan))
+                          (quot (inc (count scan)) 2)
+                          1))
                    (conj scans scan))
             (when (seq scans)
               {:entity entity :scans scans :tail (subvec steps i)})))))))
 
 (defn- matching-ids [db scans]
   (reduce
-   (fn [acc [a op k]]
+   (fn [acc [a op k op2 k2]]
      (if (and acc (zero? (alength acc)))
        (reduced acc)
-       (let [ids (storage/select-ids (get-in db [:tables a]) op k)]
+       (let [ids (storage/select-ids (get-in db [:tables a]) op k op2 k2)]
          (if acc (storage/intersect-ids! acc ids) ids))))
    nil scans))
 
@@ -1045,13 +1055,16 @@
                    0 pool)))))
 
 (defn- count-members [db scans]
-  (let [[[a op k] [b op2 v]] scans
+  (let [[[a op k again k2] [b op2 v twice]] scans
         tables (:tables db)]
     (cond
       (and (= 1 (count scans)) (not (get-in db [:schema a :many?])))
-      (storage/count-matches (get tables a) op k)
+      (if again
+        (storage/count-between (get tables a) op k again k2)
+        (storage/count-matches (get tables a) op k))
       (nil? op) (presence-count db scans)
-      (= 2 (count scans))
+      ;; A pair of columns is counted together only with one comparison each.
+      (and (= 2 (count scans)) (nil? again) (nil? twice))
       (cond
         (and (= op '=) (not= :int (:type (get tables a))))
         (storage/paired-count (get tables b) op2 v (get tables a) k)
@@ -1079,8 +1092,8 @@
 (defn- project-members [db scans terms count? seed]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
-  (let [[a op k] (first scans)
-        index (when (and (= 1 (count scans)) (= '= op)) (get-in db [:tables a :index]))
+  (let [[a op k again] (first scans)
+        index (when (and (= 1 (count scans)) (= '= op) (nil? again)) (get-in db [:tables a :index]))
         entry (when index (get index k))
         total (when count? (if index (storage/entry-count entry) (count-members db scans)))
         ids (when (and (nil? index) (nil? total)) (matching-ids db scans))]
@@ -1112,20 +1125,26 @@
                 free? (and (variable? v) (not (contains? seed v)))
                 [op x y] (:expr (get steps (inc i)))
                 k (resolve-term seed y)
-                guarded? (and free? (= x v)
-                              (or (not (variable? y)) (contains? seed y))
-                              (cmp/scannable? (:type table) op k))]
+                fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
+                guarded? (and free? (= x v) (fixed? y)
+                              (cmp/scannable? (:type table) op k))
+                ;; A second comparison of the same value, as in a range.
+                [op2 x2 y2] (:expr (get steps (+ i 2)))
+                k2 (resolve-term seed y2)
+                twice? (and guarded? (= x2 v) (fixed? y2)
+                            (cmp/scannable? (:type table) op2 k2))]
             (cond
               (and table (= entity e) (not negative?)
                    (not (get-in db [:schema source :many?]))
                    (not (contains? bound v)))
               (let [column (cond
+                             twice? [table op k v nil nil op2 k2]
                              guarded? [table op k v]
                              free? [table nil nil v]
                              (= '_ v) [table nil nil nil]
                              :else [table '= (resolve-term seed v) nil])
                     filter? (or guarded? (not free?))]
-                (recur (+ i (if guarded? 2 1)) (if free? (conj bound v) bound)
+                (recur (+ i (cond twice? 3 guarded? 2 :else 1)) (if free? (conj bound v) bound)
                        (if filter? (conj filters column) filters)
                        (if filter? fields (conj fields column))))
               ;; Only a step that reads no source of its own can be a get-else.
@@ -1143,13 +1162,16 @@
   [columns entity seed terms out]
   ;; Slots are private scratch for one result. Missing values eliminate a
   ;; row, including when the output omits that column. False is a value.
-  (let [[[table op k] & more] columns
+  (let [[[table op k _ _ _ op2 k2] & more] columns
         values (js/Array. (inc (count columns)))
-        readers (into-array (map (fn [[t op k _ default optional?]]
+        readers (into-array (map (fn [[t op k _ default optional? op2 k2]]
                                    (let [read (storage/column-reader t)
-                                         pred (cmp/predicates op)]
+                                         pred (cmp/predicates op)
+                                         pred2 (cmp/predicates op2)]
                                      (cond
                                        optional? (fn [e] (let [x (read e)] (if (some? x) x default)))
+                                       pred2 (fn [e] (let [x (read e)]
+                                                       (when (and (some? x) (pred x k) (pred2 x k2)) x)))
                                        pred (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
                                        :else read)))
                                  more))
@@ -1166,8 +1188,8 @@
                      (do (aset values (+ 2 i) x) (recur (inc i)))
                      out))))]
     (if out
-      (storage/reduce-matches table op k emit out)
-      (persistent! (storage/reduce-matches table op k emit (transient #{}))))))
+      (storage/reduce-matches table op k op2 k2 emit out)
+      (persistent! (storage/reduce-matches table op k op2 k2 emit (transient #{}))))))
 
 (defn- fold-column
   "Aggregate one numeric column without building a binding. With E and V in
@@ -1294,8 +1316,9 @@
       (let [all (into (or scans []) (:scans group))
             table (get-in db [:tables (:source group)])
             counts (when (= 1 (count all))
-                     (let [[a op k] (first all)]
-                       (storage/grouped-matches (get-in db [:tables a]) op k table)))]
+                     (let [[a op k again] (first all)]
+                       (when-not again
+                         (storage/grouped-matches (get-in db [:tables a]) op k table))))]
         (gather out (histogram/batch (or counts (storage/selected-counts table (matching-ids db all))) terms)))
 
       (and scans (empty? tail)

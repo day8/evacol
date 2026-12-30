@@ -122,8 +122,9 @@
 
 (defn- asks
   "Queries that one column answers, against answers worked out from the
-   rows that d/datoms gives."
-  [label db]
+   rows that d/datoms gives. Those with two comparisons are many, and are
+   asked when ranges? is set."
+  [label db ranges?]
   (let [truthy (into #{} (keep (fn [[e v]] (when v e))) (d/datoms db :b))]
     (doseq [a [:i :l :d :is]]
       (let [label (str label ", " a)
@@ -156,6 +157,44 @@
           (is (= (if (seq chosen) #{[(count chosen) (least chosen) (greatest chosen)]} #{})
                  (d/q [:find '(count ?e) '(min ?v) '(max ?v) :where ['?e :b true] ['?e a '?v]] db))
               label))))
+    ;; Two comparisons of one value, and a third, which a column leaves to
+    ;; the clause. Each is asked for rows, for entities and for a count.
+    (doseq [[a tests]
+            (when ranges?
+              (concat
+               (for [a [:i :l :d :is :r]
+                     :let [xs (vec (sort (map second (d/datoms db a))))]
+                     :when (seq xs)
+                     :let [lo (nth xs (quot (count xs) 4))
+                           hi (nth xs (quot (* 3 (count xs)) 4))]
+                     tests [[['>= lo] ['< hi]] [['> lo] ['<= hi]] [['< hi] ['>= lo]] [['<= hi] ['> lo]]
+                            [['>= hi] ['<= lo]] [['>= lo] ['<= lo]] [['> lo] ['< lo]] [['> lo] ['>= hi]]
+                            [['not= lo] ['<= hi]] [['= hi] ['> lo]] [['>= lo] ['< hi] ['not= hi]]]]
+                 [a tests])
+               [[:s [['not= "s1"] ['not= "s2"]]] [:s [['starts-with? "s1"] ['ends-with? "0"]]]
+                [:s [['includes? "1"] ['not= "s10"]]] [:u [['starts-with? "u10"] ['ends-with? ".1"]]]
+                [:k [['not= :k1] ['not= :k2]]] [:k [['= :k1] ['not= :k2]]] [:ks [['not= :m1] ['not= :m2]]]
+                [:x [['not= 1] ['not= "1"]]] [:b [['= true] ['not= false]]]]))]
+      (let [label (str label ", " a " " (pr-str tests))
+            hits (filterv (fn [[_ v]] (every? (fn [[op k]] ((cmp/predicates op) v k)) tests)) (d/datoms db a))
+            asked (fn [find] (d/q (into (conj find :where ['?e a '?v]) (map (fn [[op k]] [(list op '?v k)])) tests) db))
+            n (count (distinct (map first hits)))]
+        (is (= (set hits) (asked '[:find ?e ?v])) label)
+        (is (= (into #{} (map (comp vector first)) hits) (asked '[:find ?e])) label)
+        (is (= (if (pos? n) #{[n]} #{}) (asked '[:find (count ?e)])) label)))
+    ;; A range beside other columns, with its bounds as inputs.
+    (let [text (into {} (d/datoms db :s))
+          ds (into {} (d/datoms db :d))
+          within (filterv (fn [[_ v]] (and (>= v -40) (< v 30))) (d/datoms db :i))]
+      (is (= (into #{} (keep (fn [[e v]] (when-some [s (text e)] [e v s]))) within)
+             (d/q '[:find ?e ?v ?s :in $ ?lo ?hi :where [?e :s ?s] [?e :i ?v] [(>= ?v ?lo)] [(< ?v ?hi)]] db -40 30))
+          label)
+      (is (= (into #{} (keep (fn [[e v]] (when-some [w (ds e)] (when (and (> w -2) (<= w 3)) [e v w])))) within)
+             (d/q '[:find ?e ?v ?w :where [?e :i ?v] [(>= ?v -40)] [(< ?v 30)] [?e :d ?w] [(> ?w -2)] [(<= ?w 3)]] db))
+          label)
+      (is (= (frequencies (keep (fn [[e]] (text e)) within))
+             (into {} (d/q '[:find ?s (count ?e) :where [?e :i ?v] [(>= ?v -40)] [(< ?v 30)] [?e :s ?s]] db)))
+          label))
     ;; A column whose values are not all numbers is refused as it always was.
     (when (some #(not (number? (second %))) (d/datoms db :x))
       (is (thrown-with-msg? js/Error #"Expected a finite aggregate number"
@@ -164,7 +203,8 @@
 
 (defn- agrees
   "Every reader of storage against the model, for each attribute. The
-   readers that take a comparison are asked only when deep? is set."
+   readers that take a comparison are asked only when deep? is set, and
+   for two comparisons together only when it is true."
   [label r schema db model deep?]
   (doseq [a names]
     (let [label (str label ", " a)
@@ -216,7 +256,10 @@
           (is (js/Object.is (least (map second rows)) (aget acc 2)) label)
           (is (js/Object.is (greatest (map second rows)) (aget acc 3)) label)))
       ;; One comparison over the column.
-      (doseq [[op k] (when deep? (questions kind (mapv second rows) r))]
+      (doseq [:let [asked (when deep? (vec (questions kind (mapv second rows) r)))
+                    ;; One of them is asked again with each of several others.
+                    twice (when (true? deep?) (nth asked (+ 2 (r (- (count asked) 2)))))]
+              [op k :as question] asked]
         (let [label (str label " " (pr-str [op k]))
               hit? (if op #((cmp/predicates op) (second %) k) (constantly true))
               hits (filterv hit? rows)]
@@ -230,6 +273,21 @@
           (when-not (many? a)
             (when-some [n (s/count-matches t op k)]
               (is (= (count hits) n) label)))
+          ;; Two comparisons of one value. Those against the same number
+          ;; meet where a range closes on one value or on none.
+          (when (= question twice)
+            (doseq [[op2 k2] (concat (take-last 4 (questions kind (mapv second rows) r))
+                                     (when (number? k) (map #(vector % k) '[< <= > >=])))
+                    :when op2]
+              (let [label (str label " and " (pr-str [op2 k2]))
+                    both (filterv #((cmp/predicates op2) (second %) k2) hits)]
+                (is (= (frequencies both)
+                       (frequencies (s/reduce-matches t op k op2 k2 (fn [out e v] (conj out [e v])) [])))
+                    label)
+                (is (= (vec (dedupe (map first both))) (vec (s/select-ids t op k op2 k2))) label)
+                (when-not (many? a)
+                  (when-some [n (s/count-between t op k op2 k2)]
+                    (is (= (count both) n) label))))))
           ;; The comparison beside a value of another column, where both
           ;; columns hold the same entities in the same blocks.
           (when (and (= a :i) op (number? k))
@@ -259,7 +317,7 @@
                 {:keys [tx] next-model :model} (transaction r model top)
                 next-db (d/db-with db tx)]
             (agrees (str "seed " seed " step " step) r schema next-db next-model true)
-            (asks (str "seed " seed " step " step) next-db)
+            (asks (str "seed " seed " step " step) next-db (zero? (mod step 3)))
             ;; A table that no part of the transaction names is the table it was.
             (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
               (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
@@ -267,7 +325,8 @@
             (recur (inc step) next-db next-model (conj chain [next-db next-model])))
           ;; Every earlier database still answers as it did when it was made.
           (doseq [[i [db model]] (map-indexed vector chain)]
-            (agrees (str "seed " seed " value " i " read at the end") r schema db model (zero? (mod i 6)))))))))
+            ;; An earlier value is asked one comparison at a time.
+            (agrees (str "seed " seed " value " i " read at the end") r schema db model (when (zero? (mod i 6)) :once))))))))
 
 (defn- table [spec rows]
   (s/load-table (s/empty-table spec) (to-array rows)))
