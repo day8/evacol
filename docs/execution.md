@@ -106,8 +106,8 @@ Because a binding passes through every step before the next one is
 made, one call reaches from the first step to the last, and its depth
 follows the number of clauses. In Chromium 147 a query of 1,000
 expression clauses, each on the result of the one before, runs. One of
-2,000 such clauses exceeds the call stack of the JavaScript engine,
-which then throws a `RangeError`.
+a few thousand such clauses exceeds the call stack of the JavaScript
+engine, which then throws a `RangeError`.
 
 A [pull expression](queries.md#pull-in-find) is not a step. The steps
 and `:find` produce rows that hold an entity ID in its column. The

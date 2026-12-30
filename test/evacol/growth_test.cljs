@@ -81,13 +81,14 @@
 
 (deftest no-step-takes-its-rows-off-the-front-of-a-large-array
   (let [db (company 3000 schema)
-        ;; The same people with each column in one block, so that a column
-        ;; read as a sequence would wait in one array.
+        ;; The same people in blocks of 4,096 rows. A column with one value
+        ;; for each person is then a single block, so that read as a
+        ;; sequence it would wait in one array.
         wide (company 3000 (update-vals schema #(assoc % :block-size 4096)))
         ;; An entity with more values than a block holds gets a block of
         ;; its own, as long as its values are many.
         crowd (d/db-with (d/empty-db {:tags {:type :int :many? true}}) [{:db/id 1 :tags (vec (range 30000))}])]
-    (doseq [[blocks db] [["blocks of 512 rows" db] ["one block for each column" wide]]
+    (doseq [[blocks db] [["blocks of 512 rows" db] ["blocks of 4,096 rows" wide]]
             [label query & inputs] queries]
       (let [rows (volatile! nil)
             n (shifts #(vreset! rows (apply d/q query db inputs)))]
