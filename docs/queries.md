@@ -489,7 +489,7 @@ limit on depth does not apply to it: such a query returns the map that
 any form, since its result is a vector. Each of them throws what
 `d/pull` throws,
 `A set of pulled maps nests too deep to compare`, for
-[two maps of one set that differ only far down](pull-reference.md#recursion-rules).
+[two maps of nine keys or more in one set, each above a long chain](pull-reference.md#recursion-rules).
 A view keeps its rows as a set
 in every form, so the limit holds for a view in every form, at one row
 as at a thousand. A view with a window keeps the rows of the window
@@ -662,7 +662,7 @@ These messages call a term of `:find` an element.
 | `A pull pattern is a vector, or an :in variable that is given one` | The pattern is neither a vector nor an input that holds one. | [Pull in a query](query-pull.md#pull-in-find) |
 | `A pulled variable must be bound to entity IDs` | A row, inside the window or outside it, holds a value that is not an entity ID in a pulled column. | [Pulled IDs](query-pull.md#pulled-ids) and [every row](#pulled-ids-in-every-row) |
 | `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a set holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](#pulled-map-depth) |
-| `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A query in a form that takes a map of any depth pulled a set in which two maps differ only some thousands of levels down, as `d/pull` would. | [The depth of a pulled map](#pulled-map-depth) and [the rules of a recursive key](pull-reference.md#recursion-rules) |
+| `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A query in a form that takes a map of any depth pulled a set in which two maps of nine keys or more each hold a chain some thousands of levels deep, as `d/pull` would. | [The depth of a pulled map](#pulled-map-depth) and [the rules of a recursive key](pull-reference.md#recursion-rules) |
 
 A pull pattern that is wrong gets the message that
 [`d/pull`](pull-reference.md#messages) gives for it.

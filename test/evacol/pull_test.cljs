@@ -1,6 +1,7 @@
 (ns evacol.pull-test
   (:require [cljs.test :refer-macros [deftest is testing]]
-            [evacol.core :as d]))
+            [evacol.core :as d]
+            [evacol.pull]))
 
 (defn- fails-with? [message f]
   (try (f) false
@@ -638,6 +639,25 @@
           (is (every? #(contains? s %) (cons head leaves)))
           (is (not (contains? s {:db/id 3 :name "c2"}))))))))
 
+(deftest a-map-and-a-set-keep-their-hash-where-the-pull-reads-it
+  ;; The walk before a set of deep maps reads these fields of ClojureScript.
+  ;; Were one renamed, a map that has its hash would be looked into again
+  ;; along every path to it, and no other test would notice. The pull's own
+  ;; test of the field is asked too, before each hash is there and after.
+  (let [small (assoc {} :a 1)
+        wide (into {} (map (fn [i] [i i])) (range 9))
+        few (conj #{} :a)
+        unhashed? @#'evacol.pull/unhashed?]
+    (is (instance? PersistentHashMap wide))
+    (is (nil? (.-__hash ^PersistentArrayMap small)))
+    (is (= [true true true] (mapv unhashed? [small wide few])))
+    (is (== (hash small) (.-__hash ^PersistentArrayMap small)))
+    (is (== (hash wide) (.-__hash ^PersistentHashMap wide)))
+    (is (== (hash few) (.-__hash ^PersistentHashSet few)))
+    (is (= [false false false] (mapv unhashed? [small wide few])))
+    (is (= [:a 1] (vec (.-arr ^PersistentArrayMap small))))
+    (is (instance? PersistentArrayMap (.-hash-map ^PersistentHashSet few)))))
+
 (deftest two-maps-of-nine-keys-alike-down-two-chains-of-twenty-thousand-are-refused-by-name
   ;; A set of more than eight compares its first maps with each other, and
   ;; a map of nine keys or more is compared key by key in the order that
@@ -691,6 +711,7 @@
           (is (= [101 101]
                  (let [m (d/pull a (pattern before 100) 1)]
                    [(first (followed (item m 2) before)) (first (followed (item m 3) before))]))))))
+    (is (some? after) "one of the names is kept after :db/id")
     (when after
       (testing "with :db/id kept first, the two differ at once"
         (let [a (chains after deep)]
@@ -725,7 +746,9 @@
                        order (vec (keys (some #(when (== 3 (:db/id %)) %) (:children m))))]
                    (< (.indexOf order what) (.indexOf order :db/id))))
         what (first (filter first? [:what :note :v :any :w :x]))]
-    (is (some? direct))
+    (is (some? direct)
+        (str "= of a plain map and a sorted map that cannot order its key throws; "
+             "if it no longer does, this test needs another error"))
     (is (some? what) "one of the names is kept before :db/id")
     (when what
       (let [a (made what 1000 50 20000)

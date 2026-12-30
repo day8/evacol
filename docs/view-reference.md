@@ -146,8 +146,10 @@ one change of name.
   transaction that is refused is the one that writes the value,
   wherever its row stands in the order.
 * **A map nests only as deep as a row can be hashed.** The limit is
-  that of [a fresh query](queries.md#pulled-map-depth), which meets it
-  only in a set of more than eight rows. A view meets it at any size
+  that of [a fresh query](queries.md#pulled-map-depth) whose rows are
+  a set, which meets it in a set of more than eight rows, or in one
+  row whose map holds a set of more than eight maps above its deep
+  part. A view meets it at any size
   and in every form: `d/materialise` throws for a map that deep, and a
   transaction that would nest one that deep is refused.
 * **With a window, the depth of a map is tested when its row enters

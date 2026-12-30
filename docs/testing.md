@@ -228,8 +228,8 @@ ClojureScript build.
   maps hashes them. A fresh query is checked to return the same map
   in the scalar, the collection and the tuple form and in rows with an
   order or a limit, and to refuse it by name in a set of rows, as a
-  view does in every form. Two maps of one set that differ only at
-  the ends of two such chains are checked to be refused by name.
+  view does in every form. Two maps of nine keys in one set, each
+  above such a chain of its own, are checked to be refused by name.
   Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute

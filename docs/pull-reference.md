@@ -132,20 +132,22 @@ pattern of its map.
   its hash, the deepest first, from a list as well, and then build
   the set. The tests follow a
   chain of 20,000 entities with both functions, along a single-valued
-  reference, a many-valued one and a reference read backwards, below
-  an entity with eight, nine and twelve targets, and each comes back
-  whole. A query that puts such a map in a row has
+  reference, a many-valued one and a reference read backwards, and
+  below an entity with eight, nine and twelve targets, and each comes
+  back whole. A query that puts such a map in a row has
   [a limit on its depth](queries.md#pulled-map-depth).
-* **Two maps that differ only far down can be too deep to compare.**
-  A set of more than eight maps compares some of its maps with each
-  other. When two of them have nine keys or more, each stands above a
-  chain of its own some thousands of entities long, and the two
-  chains hold equal values level by level, the comparison can follow
-  both chains to their ends on the call stack. `d/pull` and
-  `d/pull-many` then throw
-  `A set of pulled maps nests too deep to compare`, with the engine's
-  error as the cause, and a depth, as in `{:manager 100}`, keeps the
-  maps shallow.
+* **Two maps of nine keys or more can be too deep to compare.** A set
+  of more than eight maps compares some of its maps with each other.
+  When two of them have nine keys or more and each holds, under a
+  single-valued reference, a chain some thousands of entities long
+  (or its own copy of one chain, which a depth makes), the comparison
+  can follow both chains to their ends on the call stack before it
+  meets a value that differs. Whether it does depends on the names of
+  the keys, which decide the order a map of that size is compared in,
+  so a pattern fails every time or never. `d/pull` and `d/pull-many`
+  then throw `A set of pulled maps nests too deep to compare`, with
+  the engine's error as the cause, and a depth, as in
+  `{:manager 100}`, keeps the maps shallow.
 
 The pull below is the pattern of the first rule, applied to Nora.
 
@@ -231,7 +233,7 @@ lookup ref of its collection.
 | `A lookup ref is a vector of an attribute and a value` | A vector stands for the entity and does not hold two items. | [Lookup refs](pull.md#lookup-refs) |
 | `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not declared with `:unique? true`. | [Lookup refs](pull.md#lookup-refs) |
 | `Value does not match the attribute type` | The value of a lookup ref is not of its attribute's type, such as a number for a string attribute. | [Lookup refs](pull.md#lookup-refs) |
-| `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A set of more than eight maps compared two maps of nine keys or more, each above a chain of its own some thousands of entities long, and the two chains hold equal values level by level. The cause of the exception is the engine's error for its call stack. | [The rules of a recursive key](#recursion-rules) |
+| `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A set of more than eight maps compared two maps of nine keys or more that each hold a chain some thousands of entities long, and met no value that differs before the chains. The cause of the exception is the engine's error for its call stack. | [The rules of a recursive key](#recursion-rules) |
 
 The attribute options of DataScript's pull, `:limit`, `:default`,
 `:as` and `:xform`, are written as a vector or a list inside the
