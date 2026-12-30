@@ -108,7 +108,7 @@ with two positions or four. A pattern that leaves the value out,
 `[?e :name]`, is written `[?e :name _]`.
 
 `nil` cannot appear in a pattern. An entity without a value for an
-attribute [has no fact for it](values.md#missing-values), and a
+attribute [has no fact for it](transactions.md#missing-values), and a
 [negation](query-absence.md#negation) is the way to ask for such
 entities.
 

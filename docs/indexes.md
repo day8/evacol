@@ -86,9 +86,9 @@ Its `:indexed?` entry says whether that attribute has a reverse index.
 Every attribute of type `:ref` and every attribute declared
 `:unique? true` has a reverse index. EvaCol needs these lookups for
 its own work. Each fact added to a
-[unique attribute](values.md#uniqueness) is checked by asking which
+[unique attribute](transaction-report.md#uniqueness) is checked by asking which
 entities have its value.
-[`[:db/retractEntity e]`](values.md#retraction) finds the references
+[`[:db/retractEntity e]`](transactions.md#retraction) finds the references
 to `e` by asking which entities have `e` as a value.
 [A pull that reads a reference backwards](pull-references.md#reverse), such as
 `:_manager`, asks the same question. For these attributes `:index?`
@@ -285,7 +285,7 @@ value. When all but one of the entities give the value up, the entry
 goes back to a single ID. The index of a unique attribute therefore
 holds no sets at all.
 
-A [snapshot](values.md#save-and-restore) doesn't contain the index.
+A [snapshot](transaction-reference.md#snapshot-keys) doesn't contain the index.
 `d/restore` builds it again, from the schema in the snapshot, as it
 loads the facts.
 

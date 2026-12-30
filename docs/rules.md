@@ -94,7 +94,7 @@ view's memory is immutable and belongs to the
 another one carries its own matches and leaves the other's alone.
 
 With the matching done, a rules engine on EvaCol is the loop and
-nothing more. [`d/with`](values.md#transaction-report) applies a
+nothing more. [`d/with`](transaction-report.md#transaction-report) applies a
 transaction and reports, for each view, the rows that entered and the
 rows that left. The engine passes those rows to the rules' actions and
 applies what they return, until a round returns nothing.
@@ -148,7 +148,7 @@ A rule is a map with up to four entries.
   [query](queries.md#query-shape). Each row of its result is one
   match.
 * **`:then`** is the action. It is a function of the database and one
-  match, and it returns [transaction operations](values.md#transactions).
+  match, and it returns [transaction operations](transactions.md#transactions).
   It changes nothing itself.
 * **`:undo`** is the action for a match that has gone. It is optional,
   and [`:undo` acts when a row leaves](#undo) describes it.
@@ -203,13 +203,13 @@ is an entity of its own, with the item it is for and a quantity.
 minimum, so `:reorder` starts with no rows.
 
 The action of `reorder` returns a map with no `:db/id`, which
-[creates a new entity](values.md#new-entities). The action of
+[creates a new entity](new-entities.md#new-entities). The action of
 `approve` returns a map that names the order it was given, which adds
 a fact to that order.
 
 ## The view reports each new match { #matching }
 
-[`d/with`](values.md#transaction-report) applies a transaction and
+[`d/with`](transaction-report.md#transaction-report) applies a transaction and
 returns a report. The report's `:view-changes` maps each view that
 changed to its changed rows, with `1` for a row that entered the
 result and `-1` for a row that left. A row that entered a rule's view
@@ -288,7 +288,7 @@ No view gained a row, so no rule has anything to do. The database has
 
 All the actions of a round go into one transaction. Each action in the
 round therefore reads the same database, and the round's facts
-[take effect together](values.md#order-and-atomicity). The order of
+[take effect together](transaction-report.md#order-and-atomicity). The order of
 the rules does not decide which of them act. It decides only the order
 of their operations within the round's transaction.
 
@@ -397,7 +397,7 @@ raising the minimum for nuts from 50 to 60 replaces one row of
 For each rule, `actions` takes the rows that left before the rows that
 entered. The operations of `:undo` therefore come first in the round's
 transaction, and those of `:then`
-[have the last word](values.md#order-and-atomicity).
+[have the last word](transaction-report.md#order-and-atomicity).
 
 `:undo` states what to take back. The engine does not work it out,
 because it keeps no record of which facts an action added.

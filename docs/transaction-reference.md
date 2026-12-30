@@ -1,0 +1,427 @@
+# Schema and edit reference: what may stand in each position, the exact rules and every message
+
+A schema declares the attributes of a database, and a transaction
+changes its facts with edits of five forms. A transaction can name an
+entity by an ID, by a temporary ID, by a lookup ref or by an upsert
+value. `d/with` reports what a transaction changed, the first batch of
+an empty database goes through a loader, and `d/snapshot` and
+`d/restore` turn a database into plain data and back.
+
+Each of these is taught on the page that its row in the table below
+links to. The exact rules,
+[every message that refuses a schema, a transaction or a snapshot](#messages)
+and
+[what the later parts of the site add to a database value](#beyond-the-facts)
+are here.
+
+| Form | Example | Taught in |
+| --- | --- | --- |
+| Schema | `{:email {:type :string :unique? true}}` | [The schema](values.md#schema), with the eight types and the five options |
+| Entity map | `{:db/id 102 :salary 99000}` | [Assertion](transactions.md#assertion) |
+| `:db/add` | `[:db/add 102 :skill :rust]` | [Assertion](transactions.md#assertion) and [replace or accumulate](transactions.md#replace-or-accumulate) |
+| Retraction | `[:db/retract 102 :skill :python]`, `[:db/retract 102 :skill]` | [Retraction](transactions.md#retraction) |
+| Retraction of an entity | `[:db/retractEntity 102]` | [Retraction](transactions.md#retraction) |
+| Map without `:db/id` | `{:name "Omar"}` | [New entities](new-entities.md#new-entities) and the [allocation mark](new-entities.md#allocation-mark) |
+| Temporary ID | `{:db/id -1 :name "Rae"}` | [Temporary IDs](new-entities.md#temporary-ids) |
+| Lookup ref | `[:email "bob@example.com"]` | [Lookup refs](lookup-refs.md#lookup-refs) |
+| Upsert value | `{:email "bob@example.com" :dept :sales}` | [Upsert](lookup-refs.md#upsert) |
+| Report | `(d/with db tx)` | [The report](transaction-report.md#transaction-report) |
+| Initial batch | `(d/db-with (d/empty-db schema) tx)` | [Loading the first facts](saving.md#load-an-initial-batch) |
+| Snapshot | `(d/restore (d/snapshot db))` | [What a snapshot holds](saving.md#snapshot) and [`d/restore`](saving.md#restore) |
+
+The examples use `team`, the three employees of the staff table with
+email addresses, skills and managers, and `directory`, two of them
+under a schema whose `:email` is an upsert attribute. `error-message`
+returns the message of the exception that a call throws.
+
+```clojure
+(require '[evacol.core :as d])
+
+(def schema
+  {:name    {:type :string}
+   :email   {:type :string :unique? true}
+   :dept    {:type :keyword :index? true}
+   :salary  {:type :int}
+   :active  {:type :boolean}
+   :skill   {:type :keyword :many? true}
+   :manager {:type :ref}})
+
+(def staff
+  (d/db-with (d/empty-db schema)
+    [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+     {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+     {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
+
+(def team
+  (d/db-with staff
+    [{:db/id 101 :email "maya@example.com" :skill [:sql]}
+     {:db/id 102 :email "bob@example.com" :skill [:sql :python] :manager 101}
+     [:db/add 103 :email "nora@example.com"]
+     [:db/add 103 :manager 102]
+     [:db/add 103 :active false]]))
+
+(def directory
+  (d/db-with (d/empty-db (assoc-in schema [:email :upsert?] true))
+             [{:db/id 101 :name "Maya" :email "maya@example.com" :dept :engineering}
+              {:db/id 102 :name "Bob" :email "bob@example.com" :dept :engineering}]))
+
+(defn error-message [f]
+  (try (f) (catch :default error (ex-message error))))
+```
+
+## What may stand in each position of an edit { #edit-positions }
+
+The transaction given to `d/db-with` or `d/with` must be sequential,
+and each of its elements a map or a vector. In a vector, the first
+element and the number of elements select the form.
+
+| Edit | `e` | `v` |
+| --- | --- | --- |
+| `{:db/id e :a v …}` | An entity ID, a temporary ID or a lookup ref. Absent or `nil` for a new entity. | A value of the attribute's type. For a many-valued attribute, a vector, a set or a list of such values. For a `:ref` attribute, also a temporary ID or a lookup ref. |
+| `[:db/add e a v]` | An entity ID, a temporary ID or a lookup ref. | One value of the attribute's type. For a `:ref` attribute, also a temporary ID or a lookup ref. |
+| `[:db/retract e a v]` | An entity ID or a lookup ref. | One value of the attribute's type. For a `:ref` attribute, also a lookup ref. |
+| `[:db/retract e a]` | An entity ID or a lookup ref. | |
+| `[:db/retractEntity e]` | An entity ID or a lookup ref. | |
+
+These rules hold in every form.
+
+* **`a` is a stored attribute of the schema.** A
+  [derived attribute](derive.md#read-only) is computed by a view and
+  is read-only, so an edit that names one throws.
+* **No value is `nil`.**
+* **`[:db/add e a v]` takes one value**, of a many-valued attribute
+  too. `[:db/add 102 :skill [:sql :rust]]` offers a vector where one
+  keyword belongs, and throws.
+* **An empty collection in a map asserts nothing.** A map that holds
+  nothing else gives a new entity no fact.
+* **A retraction that finds nothing changes nothing.** That covers a
+  fact the database does not hold and an ID with no facts. The
+  attribute and the value of the edit are checked all the same.
+* **An entity map as the value of a `:ref` attribute is refused.** The
+  value does not fit the type.
+
+The three calls below give a transaction that is no sequence, a vector
+that matches no form, and an edit that is neither a map nor a vector.
+
+```clojure
+(error-message #(d/db-with team {:db/id 102 :salary 99000}))
+;; => "Expected a sequence of operations"
+
+(error-message #(d/db-with team [[:db/add 102 :salary]]))
+;; => "Invalid transaction operation"
+
+(error-message #(d/db-with team [:db/retractEntity 102]))
+;; => "Expected a vector operation or entity map"
+```
+
+In the last call the brackets of the transaction are missing, so its
+first edit is the keyword `:db/retractEntity`. The messages call an
+edit an operation.
+
+## Where a temporary ID may stand { #temporary-id-rules }
+
+A temporary ID is a negative integer. It may be the `:db/id` of an
+entity map, the `e` of `[:db/add e a v]` and the value of a `:ref`
+attribute in either of those. Three uses throw.
+
+| Use | Message |
+| --- | --- |
+| A temporary ID that is the entity of no fact the transaction adds: one that stands only as a reference, or only as the `:db/id` of a map with no attributes. | `A new entity needs at least one fact` |
+| A temporary ID as the `e` of `:db/retract` or `:db/retractEntity`, or as the value of `[:db/retract e a v]` under a `:ref` attribute. A new entity has nothing to retract. | `A temporary ID cannot be retracted` |
+| A number where the entity goes that is neither an entity ID nor a negative integer: zero, a fraction, or a number above 4,294,967,295. A string and `nil` get the same message, since only a map may leave the ID out. | `Entity IDs must be positive uint32 integers` |
+
+```clojure
+(error-message #(d/with team [[:db/retractEntity -1]]))
+;; => "A temporary ID cannot be retracted"
+
+(error-message #(d/with team [{:db/id -1.5 :name "Tia"}]))
+;; => "Entity IDs must be positive uint32 integers"
+```
+
+## What a lookup ref does in each position { #lookup-ref-outcomes }
+
+| Position | An entity holds the value | No entity holds the value |
+| --- | --- | --- |
+| The `:db/id` of a map, or the `e` of `:db/add` | The edit is about that entity. | Throws `A lookup ref names no entity`. |
+| The `e` of `:db/retract` or `:db/retractEntity` | The edit retracts from that entity. | Changes nothing. The attribute and the value of the edit are still checked. |
+| The value of a `:ref` attribute, in a map, in `:db/add` or in `:db/retract` | The reference names that entity. | Throws `A lookup ref names no entity`. |
+| The argument of `d/entid` | Returns the ID. | Returns `nil`. |
+| The ID given to [`d/pull`](pull.md#lookup-refs), or one of the IDs given to [`d/pull-many`](pull-many.md#pull-many) | Returns the map of that entity. | Returns `nil`. The Pull reference lists [what stands for an entity with no facts](pull-reference.md#entities-without-facts). |
+
+In every position a lookup ref throws when it is not a vector of
+exactly two elements, when its attribute is not in the schema or is
+not `:unique?`, and when its value does not fit the type of its
+attribute.
+
+In an entity map, a many-valued `:ref` attribute takes a collection of
+IDs, temporary IDs and lookup refs. A vector of two elements that
+begins with a keyword is read there as one lookup ref, because no
+collection of references begins with a keyword.
+
+A unique attribute always has a
+[reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
+and a lookup ref is resolved by one lookup in it.
+
+## Which entity a name comes to stand for { #upsert-resolution }
+
+A temporary ID, or one map with no `:db/id`, is a **name**. A name
+begins by standing for a new entity of its own. An upsert value that
+another entity holds **resolves** the name to that entity, and the
+facts already given under the name go with it. The other entity can be
+a stored one or one that another name created earlier in the
+transaction, because an entity created earlier in the transaction
+counts as an entity.
+
+An upsert value is resolved as a
+[lookup ref](lookup-refs.md#lookup-ref-resolution) is, against the
+transaction so far. Two maps of one transaction that carry the same
+new value are therefore one new entity: the first map creates it and
+the second finds it.
+
+Once a name is resolved, an upsert value under it that any other
+entity holds makes the transaction throw. So does a map whose upsert
+values belong to two entities.
+
+A name that created a new entity is not resolved by creating it. A
+later upsert value can still resolve it to another entity, and the
+names that were resolved to its entity go with it.
+
+In the transaction below, `-1` creates Rae, and her address resolves
+`-2` to her. `-2` cannot then carry Bob's address.
+
+```clojure
+(error-message #(d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
+                                   {:db/id -2 :email "rae@example.com" :dept :sales}
+                                   [:db/add -2 :email "bob@example.com"]]))
+;; => "Upsert values name two entities"
+```
+
+## The six keys of a report { #report-keys }
+
+| Key | Holds | Exact rules |
+| --- | --- | --- |
+| `:db-before` | The parent database, as it was passed in. | |
+| `:db-after` | The result of the transaction. | The same object as `:db-before` when the transaction has no net change. |
+| `:changes` | For each attribute, a map from `[entity value]` to `1` or `-1`. | Only an attribute with a net change has an entry. A [derived attribute](derive.md#read-only) that changed is included, beside the stored facts that caused the change. |
+| `:view-changes` | For each view, a map from a row to `1` or `-1`. | `1` marks a row that entered the result and `-1` a row that left it. Only a view whose result changed has an entry. |
+| `:work` | For each view, counts of the work done to bring it up to date. | Every view that reads an attribute or a view that changed has an entry, whether or not its result changed. |
+| `:tempids` | A map from temporary ID to entity ID. | The ID is the one allocated, or the ID of the existing entity that an [upsert value](#upsert-resolution) resolved the temporary ID to. A map without `:db/id` has no entry. |
+
+The values under `:changes` and `:view-changes` are
+[signed changes](differential.md#signed-changes).
+
+The entry of a view under `:work` depends on how the view is defined.
+
+* **A view defined by a query** has `:stage-deltas`, one count for
+  each step of the query, and `:output-count`, the number of rows that
+  entered or left the result. One replaced row counts twice.
+  [How a view is maintained](differential.md#stage-deltas) explains
+  how to read the counts.
+* **A view with a [pulled column](differential.md#pulled-columns)**
+  adds `:entities-pulled`, the number of entities whose map it pulled.
+* **A [transitive closure](recursion.md#how-closure-is-maintained)**
+  has `:roots-visited` and `:roots-recomputed`.
+
+All of these are counts, not times.
+
+For example, [`d/materialise`](views.md#materialise) below registers
+the view `:engineers` on `team`. The transaction that follows moves
+Nora to Engineering.
+
+```clojure
+(def watched
+  (d/materialise team :engineers
+    '[:find ?e ?name
+      :where [?e :dept :engineering]
+             [?e :name ?name]]))
+
+(def report (d/with watched [{:db/id 103 :dept :engineering}]))
+
+(:view-changes report) ;; => {:engineers {[103 "Nora"] 1}}
+(:work report) ;; => {:engineers {:stage-deltas [1 1] :output-count 1}}
+```
+
+## When the loader takes a batch, and when it hands the batch on { #loader }
+
+`d/db-with` gives a transaction to the loader when three things hold:
+the database has no facts, the transaction is a sequential collection,
+and every edit is an entity map or `[:db/add e a v]`. `d/with` never
+uses the loader. `d/restore` loads the facts of a snapshot through it.
+
+The loader hands a batch on to the ordinary path when the result can
+depend on the order of the edits. The result is then the one the
+ordinary path gives, at the ordinary cost. Four things cause it.
+
+* **A lookup ref**, which can name an entity that an earlier edit of
+  the batch created.
+* **A unique value given to two entities**, which an upsert can show
+  to be one entity.
+* **An upsert value that a later edit replaces.**
+* **A batch that needs an ID above 4,294,967,295**, under a schema
+  with an upsert attribute. The loader counts a new entity for each
+  name, and an upsert can show two names to be one entity.
+
+A view gives the same result whichever path loaded the facts. Views
+and live queries that exist before the load still cost work. A view
+registered on the empty database receives the changes for the
+attributes it reads, and a [live query](re-frame2.md#live-query)
+already open on it needs the complete set of changes. Loading the data
+before registering views avoids building those changes.
+
+A lazy input can still occupy memory alongside the loader's staging
+maps. Splitting a load into several transactions can lower the peak,
+at the cost of extra work and intermediate databases, and only the
+first of them uses the loader. The time a load takes has been
+[measured](measurements.md#loading-facts).
+
+## The five keys of a snapshot { #snapshot-keys }
+
+| Key | Content |
+| --- | --- |
+| `:format` | The keyword `:evacol/v1`. |
+| `:max-id` | The [allocation mark](new-entities.md#allocation-mark): the highest entity ID that the database or one of its ancestors has used. |
+| `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
+| `:facts` | A map whose keys are exactly the attributes in `:schema`. Under each is the set of that attribute's `[entity value]` pairs, which is empty for an attribute with no facts. |
+| `:definitions` | A vector with one entry for each view, in the order the views were registered. An entry is `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. |
+
+A snapshot leaves out view results, derived facts, reverse indexes,
+blocks and compiled queries. `d/restore` computes each of them again,
+and reads no cached result and no generated code.
+
+A snapshot holds the definition of each
+[view](views.md#materialise) and none of its rows. `d/restore`
+registers the definitions in order, which runs every query in
+`:definitions` again. A large join or a transitive closure can produce
+a large result from a small definition, so a snapshot should come from
+a trusted source and be of bounded size. Two databases have the same
+views when the `:definitions` of their snapshots are equal.
+
+For example, `watched` is the database with the view `:engineers`
+from [the keys of a report](#report-keys).
+
+```clojure
+(def kept (d/snapshot watched))
+
+(get-in kept [:schema :manager]) ;; => {:type :ref :index? true}
+(:definitions kept)
+;; => [[:materialise :engineers [:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] []]]
+(d/view (d/restore kept) :engineers) ;; => #{[101 "Maya"] [102 "Bob"]}
+```
+
+The schema given to `d/empty-db` said nothing of an index on
+`:manager`. The definition holds the view's name, its query and its
+inputs, of which this view has none.
+[`d/view`](views.md#reading-a-view) reads the result that `d/restore`
+computed again.
+
+A snapshot with no `:max-id` is accepted. The mark of the restored
+database is then the highest ID among the facts.
+
+## Storage, views and derived attributes in a database value { #beyond-the-facts }
+
+* **Shared storage.** The facts of an attribute are stored in blocks,
+  and a new database shares with its parent every
+  [block](blocks.md#updating) that the transaction did not touch. A
+  database kept for undo keeps alive the blocks, index entries and
+  view results that later transactions replaced, so a long history has
+  a cost, which has been [measured](measurements.md#memory-for-undo).
+* **Encoding.** The `:type` of an attribute decides how a block
+  [encodes the values](blocks.md#v-encoding).
+* **Views.** A database value carries its
+  [materialised views](views.md#materialise), so each branch has
+  results of its own. A transaction is atomic over the views too:
+  when [a view rejects the result](views.md#views-can-reject-a-transaction),
+  the call throws and returns no database.
+* **Derived attributes.** The schema gains an attribute after the
+  database is created in one way only, as a
+  [derived attribute](derive.md#derive), whose facts a view computes.
+  `:db/retractEntity` does not edit derived attributes. Their views
+  compute them again from the facts that remain, and an entity for
+  which a view still derives a fact is still
+  [returned by `d/pull`](pull-reference.md#entities-without-facts).
+* **An undeclared attribute** throws in a transaction, in a
+  [pull](pull-reference.md#messages) and in a
+  [query](query-patterns.md#patterns).
+* **An absent value** is left out of the map that
+  [a pull returns](pull-reference.md#pattern-elements), is asked for
+  in a query with a [negation](query-absence.md#negation), and has
+  [no row in the storage layout](storage.md#missing-and-repeated-values).
+
+## Each message, its cause and where it is explained { #messages }
+
+A schema, a transaction or a snapshot that is refused throws an error.
+`ex-message` gives the text in the first column, and `ex-data` gives a
+map that identifies the fault: the attribute, the value, the ID, the
+lookup ref or the edit. For `Schema must be a map` and
+`Expected a sequence of operations` that map is empty. A call that
+throws returns no database.
+
+### The schema { #messages-schema }
+
+`d/empty-db` gives these, and so does `d/restore` for the `:schema` of
+a snapshot.
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Schema must be a map` | The schema is not a map. | [The schema](values.md#schema) |
+| `Invalid or duplicate attribute` | An attribute is not a keyword, or is `:db/id`. `d/derive` gives it for a name the schema already has. | [The schema](values.md#schema) |
+| `Invalid attribute specification` | A specification is not a map, its `:type` is missing or is not one of the eight, it has an option other than the five, or `:many?`, `:unique?`, `:upsert?` or `:index?` is not a boolean. | [The schema](values.md#schema) |
+| `An upsert attribute must be unique` | `:upsert?` is set on an attribute that is not `:unique?`. | [Upsert](lookup-refs.md#upsert) |
+| `Expected a positive block size` | `:block-size` is not a positive integer. | [The schema](values.md#schema) |
+
+### The transaction and its edits { #messages-edits }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected a sequence of operations` | The transaction is not a sequential collection: it is a map, a set or a single value. | [Positions of an edit](#edit-positions) |
+| `Expected a vector operation or entity map` | An edit is neither a map nor a vector. | [Positions of an edit](#edit-positions) |
+| `Invalid transaction operation` | A vector edit matches none of the forms: its first element is not `:db/add`, `:db/retract` or `:db/retractEntity`, or it has the wrong number of elements for that keyword. | [The five forms](transactions.md#transactions) |
+| `Unknown attribute` | An edit or a lookup ref names an attribute that is not in the schema. `d/datoms` gives the same message. | [The schema](values.md#schema) |
+| `Derived attributes are read-only` | An edit names a derived attribute. | [Derived attributes](derive.md#read-only) |
+| `Value does not match the attribute type` | A value does not fit the `:type` of its attribute. `nil` fits no type. Under a `:ref` attribute, the value is not an entity ID, a temporary ID or a lookup ref. The value of a lookup ref is checked in the same way. | [The eight types](values.md#schema) and [absent values](transactions.md#missing-values) |
+| `Many-valued map entries require a collection` | In an entity map, the value of a many-valued attribute is not a vector, a set or a list. | [Assertion](transactions.md#assertion) |
+| `Unique value already in use` | Two entities hold one value of a `:unique?` attribute when the transaction ends. A lookup ref or an upsert value that asks for a value while two entities hold it gets the same message. | [Uniqueness](transaction-report.md#uniqueness) and [how a lookup ref is resolved](lookup-refs.md#lookup-ref-resolution) |
+
+### Entity IDs, new entities and temporary IDs { #messages-entities }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Entity IDs must be positive uint32 integers` | The entity of an edit is not an integer from 1 to 4,294,967,295, a temporary ID or a lookup ref. `d/entid` gives the same message for an argument that is neither an entity ID nor a vector, and `d/restore` for a fact whose entity is not an entity ID. | [Entity IDs](values.md#entity-ids) and [temporary IDs](#temporary-id-rules) |
+| `A new entity needs at least one fact` | A map with no `:db/id` has no attributes or only empty collections, a temporary ID is the entity of no fact, or a later edit of the transaction took away every fact that an earlier one gave a new entity. | [New entities](new-entities.md#new-entities) and [temporary IDs](#temporary-id-rules) |
+| `A temporary ID cannot be retracted` | A temporary ID is the `e` of `:db/retract` or `:db/retractEntity`, or the value of `[:db/retract e a v]` under a `:ref` attribute. | [Temporary IDs](#temporary-id-rules) |
+| `No entity IDs are left` | A new entity would need an ID above 4,294,967,295. | [The allocation mark](new-entities.md#allocation-mark) |
+
+### Lookup refs and upsert values { #messages-lookup }
+
+A lookup ref given to `d/entid` gets the first two. So does one given
+to `d/pull` or `d/pull-many`, and the Pull reference lists
+[every message of a pull](pull-reference.md#messages).
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `A lookup ref is a vector of an attribute and a value` | A lookup ref has more or fewer than two elements. | [Lookup refs](lookup-refs.md#lookup-refs) |
+| `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not `:unique?`. | [Lookup refs](lookup-refs.md#lookup-refs) |
+| `A lookup ref names no entity` | No entity holds the value, and the lookup ref is the entity of an addition or the value of a `:ref` attribute. | [A lookup ref in each position](#lookup-ref-outcomes) |
+| `Upsert values name two entities` | A name that is already resolved carries an upsert value that another entity holds, or the upsert values of one map belong to two entities. | [Which entity a name stands for](#upsert-resolution) |
+
+### A database that has views { #messages-views }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Updating view :senior failed.` followed by the message of the cause | The view `:senior` could not be brought up to date with the facts of the transaction. | [A view can reject a transaction](views.md#views-can-reject-a-transaction) |
+| `Derived attribute produced multiple values`, after `Updating view` and the name of the attribute | The transaction would give a single-valued derived attribute two values for one entity. | [The spec of a derived attribute](derive.md#spec) |
+
+### Restoring a snapshot { #messages-restore }
+
+`d/restore` also gives the [messages of a schema](#messages-schema)
+for `:schema`, `Entity IDs must be positive uint32 integers` and
+`Value does not match the attribute type` for a fact,
+`Unique value already in use` for facts that give one value of a
+`:unique?` attribute to two entities, and the messages of
+`d/materialise`, `d/derive` and `d/closure` for a definition.
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is present and is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot table` | The facts of an attribute are not a set, an element of the set is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [The keys of a snapshot](#snapshot-keys) |

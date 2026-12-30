@@ -886,7 +886,7 @@ with that database and removes every odd ID. Times cover **all transactions
 in the row**. The interactive comparison also has the 128-person run.
 
 EvaCol had the shortest bulk load. Its
-[initial loader](values.md#load-an-initial-batch) packs the columns
+[initial loader](saving.md#load-an-initial-batch) packs the columns
 directly from the staged additions. These timings cover a vector loaded
 before any query is active. With separate transactions, each new
 database [must leave its parent intact](blocks.md#updating). Changing
@@ -921,8 +921,8 @@ measured.
 ### Creating entities whose IDs the database allocates { #new-entities }
 
 A transaction can leave the choice of an ID to the database, with a
-[map that has no `:db/id`](values.md#new-entities) or with a
-[temporary ID](values.md#temporary-ids). Both libraries accept the
+[map that has no `:db/id`](new-entities.md#new-entities) or with a
+[temporary ID](new-entities.md#temporary-ids). Both libraries accept the
 same transactions here and allocate the same IDs. The people are those
 of the write cases above, as entity maps of five facts each. In the
 last two rows each person also follows up to three others, named by
@@ -944,7 +944,7 @@ final facts of both libraries are compared before either is timed.
 
 EvaCol had the lower median in every row. The loads into an empty
 database go through its
-[initial loader](values.md#load-an-initial-batch), which packs each
+[initial loader](saving.md#load-an-initial-batch), which packs each
 column once, and DataScript took 17 to 18 times as long.
 With one transaction per person only the first transaction can use the
 loader, and DataScript took about a third longer. The last row is one ordinary
@@ -978,8 +978,8 @@ ID needs no lookup.
 ### Naming entities by a unique value { #lookup-refs-and-upserts }
 
 A transaction can name an entity by a value instead of an ID, with a
-[lookup ref](values.md#lookup-refs) or with an entity map that carries
-an [upsert value](values.md#upsert). In this suite each of the people
+[lookup ref](lookup-refs.md#lookup-refs) or with an entity map that carries
+an [upsert value](lookup-refs.md#upsert). In this suite each of the people
 of the write cases also has an email address, which is unique and
 upserts in EvaCol and is `:db.unique/identity` in DataScript. Each
 write case names every person once and gives them a new salary, in a
@@ -1012,7 +1012,7 @@ ordinary ordered path and finds the entity of each map with one
 lookup in the
 [reverse index](indexes.md#references-and-unique-attributes-are-always-indexed)
 of the email attribute. The load into an empty database goes through
-the [initial loader](values.md#load-an-initial-batch) and took a
+the [initial loader](saving.md#load-an-initial-batch) and took a
 seventeenth of DataScript's time. Fetching 1,024 people by lookup ref
 took a ninth.
 

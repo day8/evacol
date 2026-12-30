@@ -95,7 +95,7 @@ staging, packing the columns and publishing the database. Input
 parsing, constructing the transaction and declaring the schema happen
 outside the timer. No reverse index, view or live query needs
 maintenance here. Appending to populated tables is a different
-workload. [Loading an initial batch](values.md#load-an-initial-batch)
+workload. [Loading an initial batch](saving.md#load-an-initial-batch)
 describes the path this benchmark takes.
 
 **Chromium sampling.** The browser benchmark uses four warmups and 15 timed

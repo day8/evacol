@@ -228,7 +228,7 @@ this.
 
 A table never holds the same pair twice. A stored zero or `false` is a
 value and has a row.
-[Database values](values.md#missing-values) explains what absence
+[Transactions](transactions.md#missing-values) explains what absence
 means to a query.
 
 For example, the transaction below retracts Bob's salary and records

@@ -112,7 +112,7 @@ decide its content.
 
 * **A missing attribute is omitted.** The map has no key for an
   attribute the entity lacks, and no `nil` stands in for it.
-  [An absent value](values.md#missing-values) is the absence of a
+  [An absent value](transactions.md#missing-values) is the absence of a
   fact.
 * **A missing entity is `nil`.** An entity exists while at least one
   fact has it as its entity.
@@ -173,7 +173,7 @@ doesn't hold an empty set.
 
 The third argument of `d/pull` names an entity, and an entity can be
 named by a value as well as by its ID. A
-[lookup ref](values.md#lookup-refs) is a vector of a unique attribute
+[lookup ref](lookup-refs.md#lookup-refs) is a vector of a unique attribute
 and a value, such as `[:email "bob@example.com"]`. It stands for the
 entity that holds that value, and `d/pull` accepts one in place of the
 ID.

@@ -184,7 +184,7 @@ one. That shows which current facts came from the same update.
 DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
 
 EvaCol stores the current facts in each database value. The EV tables
-carry no transaction IDs. The [report](values.md#transaction-report)
+carry no transaction IDs. The [report](transaction-report.md#transaction-report)
 from `d/with` lists what a transaction changed, and keeping the
 earlier database value is how an edit is undone.
 

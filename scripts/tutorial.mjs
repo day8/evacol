@@ -2,7 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
-const pages = ['eav', 'values',
+const pages = ['eav', 'values', 'transactions', 'transaction-report',
+  'new-entities', 'lookup-refs', 'saving', 'transaction-reference',
   'pull', 'pull-references', 'pull-recursion', 'pull-many', 'pull-reference',
   'query-patterns', 'query-inputs', 'query-predicates', 'aggregates',
   'aggregate-functions',
