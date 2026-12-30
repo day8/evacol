@@ -43,7 +43,7 @@ Blocks are part of the database value. No file, connection or worker
 stands behind them. A database value that is still referenced keeps
 its blocks. When no database value and no read in progress refers to a
 block, its arrays become eligible for garbage collection. A
-[snapshot](values.md#save-and-restore) holds facts and not blocks, so
+[snapshot](transaction-reference.md#snapshot-keys) holds facts and not blocks, so
 `d/restore` packs every table again.
 
 The database below holds the three employees used throughout these
@@ -395,7 +395,7 @@ arrays.
 ;; => {:bytes 18 :buffers 3 :blocks 2 :dictionary-entries 0}
 ```
 
-The tables receive the net [changes](values.md#transaction-report) of
+The tables receive the net [changes](transaction-report.md#transaction-report) of
 a transaction. An edit that states a fact already present changes
 nothing, and the new database shares the whole table.
 
@@ -408,7 +408,7 @@ nothing, and the new database shares the whole table.
 
 Given a database with no entities and a transaction made only of
 additions, `d/db-with` takes a
-[shorter path](values.md#load-an-initial-batch). The loader packs each
+[shorter path](saving.md#load-an-initial-batch). The loader packs each
 table straight from the transaction. `d/with` does not take it.
 
 Outside the EV tables, a transaction

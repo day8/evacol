@@ -110,7 +110,7 @@ For example, the view below counts the employees who earn at least
 (d/view tracked :top-paid)         ;; => #{[1]}
 ```
 
-The [transaction report](values.md#transaction-report) shows the row
+The [transaction report](transaction-reference.md#report-keys) shows the row
 `[1]` leaving the view and nothing taking its place. `tracked` is the
 earlier database, and its view still holds `#{[1]}`.
 

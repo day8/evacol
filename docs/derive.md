@@ -102,7 +102,7 @@ employee whose salary changes.
 A derived attribute changes only when the facts its query reads
 change. A transaction that edits a source attribute updates the
 derived attribute in the same transaction. The
-[report](values.md#transaction-report) from `d/with` lists the derived
+[report](transaction-reference.md#report-keys) from `d/with` lists the derived
 rows in `:changes`, beside the stored facts that caused them, and
 again in `:view-changes`.
 
@@ -142,7 +142,7 @@ defined and whenever a later transaction adds one.
 * An entity can have only one value, unless the spec says
   `:many? true`.
 * With `:unique? true`, no two entities can have the same value. A
-  [lookup ref](values.md#lookup-refs) can then name an entity by it.
+  [lookup ref](lookup-refs.md#lookup-refs) can then name an entity by it.
 
 If a row fails at definition, `d/derive` throws. If a row fails later,
 the transaction that produced it is
@@ -244,6 +244,6 @@ in keeps the attribute.
 
 A derived attribute costs what a view costs, plus a second copy of its
 rows. The database holds them once as the view's result and once in
-the EV table. [`d/snapshot`](values.md#save-and-restore) saves the
+the EV table. [`d/snapshot`](transaction-reference.md#snapshot-keys) saves the
 definition without the derived facts, and `d/restore` computes them
 again.

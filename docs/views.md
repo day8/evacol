@@ -88,7 +88,7 @@ a rule is replaced by the clauses of the rule when the view is
 registered, so the view is maintained exactly as a view of the query
 written out would be, and it does the same work for a transaction.
 The view keeps the rules it was given, and a
-[snapshot](values.md#save-and-restore) saves them with the query.
+[snapshot](transaction-reference.md#snapshot-keys) saves them with the query.
 
 For example, the query below takes its threshold as the input
 `?minimum`. The view `:six-figures` is registered with 100000. A
@@ -195,7 +195,7 @@ set. [Cancellation](differential.md#cancellation) shows that case.
 <summary>Which rows did a transaction add or remove?</summary>
 
 `d/with` applies a transaction as `d/db-with` does and returns a
-[report](values.md#transaction-report) in place of the bare database.
+[report](transaction-report.md#transaction-report) in place of the bare database.
 The report's `:view-changes` maps each view that changed to its
 changed rows, with `1` for a row that entered the result and `-1` for
 a row that left. A view whose result kept its identity is absent.
@@ -406,7 +406,7 @@ and it grows with the length of the vector.
 
 A [derived attribute](derive.md#derive) stores rows of an entity and
 a value, and `d/derive` rejects a query in any other form. A
-[snapshot](values.md#save-and-restore) saves the query of a view, so
+[snapshot](transaction-reference.md#snapshot-keys) saves the query of a view, so
 a restored view shows the same form, though a tuple or a scalar with
 several rows to choose from can show another of them.
 
@@ -561,7 +561,7 @@ A row's place depends on its own values and nothing else. A row can
 therefore not move while staying the same row: an employee whose
 salary changes has a different row, which enters as the old one
 leaves. So a window changes only when a row enters or leaves it, and
-[`:view-changes`](values.md#transaction-report) reports all that
+[`:view-changes`](transaction-reference.md#report-keys) reports all that
 happened to it as rows with `1` and `-1`, as for any view.
 
 ```clojure
@@ -667,7 +667,7 @@ and the next one moves up when the first leaves.
 ;; => {:by [[?pay :desc]] :limit 1 :offset 0 :rows-in-order 3}
 ```
 
-[`:view-changes`](values.md#transaction-report) reports the rows that
+[`:view-changes`](transaction-reference.md#report-keys) reports the rows that
 entered and left the window as rows, whatever form the view shows.
 
 An order sets five conditions on a view.
@@ -726,7 +726,7 @@ For example, `:seniors` can't be dropped from `counted` while
 ```
 
 `:definitions` is the list of registered views in the plain data that
-[`d/snapshot`](values.md#save-and-restore) returns. It is empty for
+[`d/snapshot`](transaction-reference.md#snapshot-keys) returns. It is empty for
 `bare`. The facts remain, so a fresh query still finds both engineers,
 and `counted` still has both of its views.
 

@@ -299,8 +299,9 @@ the employee and every row would pair a name with itself.
 The editors above take a query vector. In ClojureScript the same
 vector is quoted, so that it is passed as data, and given to `d/q`
 with a database. `d/q` returns the set of rows.
-[Database values](values.md) describes the schema and the transactions
-used here to build the database.
+[Database values](values.md) describes the schema, and
+[Transactions](transactions.md) the edits used here to build the
+database.
 
 ```clojure
 (require '[evacol.core :as d])

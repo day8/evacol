@@ -178,7 +178,7 @@ the field set it had in `db`.
 In `promoted`, the field set with `:manager` has a count of 1. `staff`
 still reports 2, from its own counts.
 
-[`[:db/retractEntity e]`](values.md#retraction) removes every fact
+[`[:db/retractEntity e]`](transactions.md#retraction) removes every fact
 about an entity, and with them its entry.
 
 ```clojure
@@ -230,7 +230,7 @@ Code `0` marks an ID with no entity. The other codes index the page's
 own list, so a code has no meaning outside its page.
 
 The form is chosen when the database is first loaded. An
-[initial batch](values.md#load-an-initial-batch) of additions loaded
+[initial batch](saving.md#load-an-initial-batch) of additions loaded
 into an empty database builds pages when at least half of the occupied
 pages hold 32 or more entities. Otherwise it builds the persistent map.
 Later transactions edit whichever form the database has, so a database

@@ -460,15 +460,15 @@ checks record the [differences](datascript.md#shared-names) for
 selected pulls, references, missing IDs and undeclared attributes,
 and the [differences in a nested pull](datascript.md#nested-pull).
 Seven transactions that create entities, from maps with no ID and from
-[temporary IDs](values.md#temporary-ids), are applied to both
+[temporary IDs](new-entities.md#temporary-ids), are applied to both
 libraries. After each one the IDs reported and every stored fact must
 agree. A last check pins the
 [cases where the two part](datascript.md#temporary-ids): a new entity
 with no facts, an explicit ID that meets an allocated one, a reference
 above every entity ID and a string as a temporary ID.
 
-[Lookup refs](values.md#lookup-refs) and
-[upserts](values.md#upsert) are compared on 6,000 random transactions.
+[Lookup refs](lookup-refs.md#lookup-refs) and
+[upserts](lookup-refs.md#upsert) are compared on 6,000 random transactions.
 Each is a handful of edits over three people that mixes entity maps,
 temporary IDs, lookup refs, upsert values and retractions. The two
 libraries must leave the same facts and report the same temporary IDs,
@@ -478,7 +478,7 @@ one of the [documented differences](datascript.md#lookup-refs), and a
 further check pins each of those differences with a transaction of
 its own. The additions of the same random transactions are also
 loaded into an empty database twice, by the
-[loader](values.md#load-an-initial-batch) and by the ordered path, and
+[loader](saving.md#load-an-initial-batch) and by the ordered path, and
 the two results must agree.
 
 `npm run test:datascript` checks the native ClojureScript APIs in

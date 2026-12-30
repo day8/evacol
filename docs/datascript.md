@@ -29,13 +29,13 @@ language.
 | Call in EvaCol | How it differs from DataScript |
 | --- | --- |
 | `(d/empty-db schema)` | The [schema](values.md#schema) declares every attribute and its `:type` in advance. `:many?` allows several values, `:index?` adds a [reverse index](indexes.md#reverse-index) and `:unique?` rejects a value that another entity already holds. `:unique?` stands for `:db.unique/value`, and `:unique?` with `:upsert?` for `:db.unique/identity`. A transaction, a pull or a query that names an undeclared attribute throws. |
-| `(d/db-with db tx)` | A [transaction](values.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](values.md#new-entities) and a negative integer is a [temporary ID](values.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). A [lookup ref](values.md#lookup-refs) names an entity by a unique value and an [upsert attribute](values.md#upsert) lets a map name an existing entity, as in DataScript, and again [the edges differ](#lookup-refs). There are no string tempids, nested entity maps, transaction functions or `:db/current-tx`. |
-| `(d/with db tx)` | The [report](values.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. Its `:tempids` holds the negative temporary IDs and no `:db/current-tx`. |
+| `(d/db-with db tx)` | A [transaction](transactions.md#transactions) accepts entity maps, `:db/add`, `:db/retract` and `:db/retractEntity`, with positive integer IDs. An entity map without `:db/id` is a [new entity](new-entities.md#new-entities) and a negative integer is a [temporary ID](new-entities.md#temporary-ids), as in DataScript, though [the edges differ](#temporary-ids). A [lookup ref](lookup-refs.md#lookup-refs) names an entity by a unique value and an [upsert attribute](lookup-refs.md#upsert) lets a map name an existing entity, as in DataScript, and again [the edges differ](#lookup-refs). There are no string tempids, nested entity maps, transaction functions or `:db/current-tx`. |
+| `(d/with db tx)` | The [report](transaction-report.md#transaction-report) holds both databases, as `:db-before` and `:db-after`. It has no `:tx-data` or `:tx-meta`. It has `:changes`, the net signed changes for each attribute, together with `:view-changes` and `:work`. Its `:tempids` holds the negative temporary IDs and no `:db/current-tx`. |
 | `(d/q query db & inputs)` | The result is a set of rows, each a vector, or those rows in the [form that `:find` asks for](query-forms.md#find-forms). Rows are always a set, where DataScript returns [a sequence or a vector](#find-forms) for some queries. Only [part of the query language](#queries) is accepted. |
 | `(d/pull db attrs id)` | [`d/pull`](pull.md#pull) takes a vector of attributes, `*`, [maps that follow references](pull-references.md#nested), [references read backwards](pull-references.md#reverse) and [recursion](pull-recursion.md#recursion). It accepts [part of the pull grammar](#nested-pull). The result for an existing entity always includes `:db/id`. A reference comes back as an ID unless a map follows it, a many-valued attribute as a set and a missing entity as `nil`. The ID may be a [lookup ref](pull.md#lookup-refs). |
 | `(d/pull-many db attrs ids)` | [`d/pull-many`](pull-many.md#pull-many) applies the same pull to every ID. The result keeps the caller's order, repeats a repeated ID and holds `nil` for each missing entity. |
 | `(d/datoms db attr)` | A different operation. [`d/datoms`](storage.md#datoms) takes one attribute and returns its `[entity value]` pairs in entity ID order. A pair carries no transaction ID, and there is no choice among EAVT, AEVT and AVET. |
-| `(d/entid db id)` | Returns the ID that an ID or a [lookup ref](values.md#lookup-refs) names, and `nil` for a lookup ref that names no entity, as in DataScript. The lookup ref must be a vector, and its value is checked against the type of its attribute. |
+| `(d/entid db id)` | Returns the ID that an ID or a [lookup ref](lookup-refs.md#lookup-refs) names, and `nil` for a lookup ref that names no entity, as in DataScript. The lookup ref must be a vector, and its value is checked against the type of its attribute. |
 
 For example, the block below builds the three employees used across
 this site and gives Bob a reference to his manager. The schema names
@@ -132,7 +132,7 @@ version 1.8.1.
 | A temporary ID used only as a reference value | Throws. | Throws, with a different message. |
 | An explicit ID later in the transaction that equals an ID just allocated | Both edits land on one entity. | Cannot happen. Allocation starts above every explicit ID that the transaction names, in an addition or in a retraction. |
 | Two new entities, one of which refers to the other before either has another fact | Numbers the entity referred to first. In a map this depends on which entry DataScript reads first. | Numbers the entity that holds the reference first. |
-| A reference to an ID above every entity ID | Does not move the next ID, so a later new entity can take the ID that the reference names. | Raises the [allocation mark](values.md#new-entities), so a new entity never takes that ID. |
+| A reference to an ID above every entity ID | Does not move the next ID, so a later new entity can take the ID that the reference names. | Raises the [allocation mark](new-entities.md#allocation-mark), so a new entity never takes that ID. |
 
 ### Lookup refs and upserts differ at the edges { #lookup-refs }
 
@@ -160,7 +160,7 @@ version 1.8.1.
 | The form of a lookup ref | Any sequential collection of two elements. | A vector of two elements. |
 | A lookup ref whose value is `nil` or of another type than the attribute | Names no entity. | Throws. Every value is checked against the attribute's `:type`. |
 | A pair under a many-valued reference attribute in an entity map | One lookup ref when its attribute is `:db.unique/identity`. Otherwise two references. | One lookup ref whenever it is a vector of two elements that begins with a keyword. |
-| When a unique value is checked | As each edit is applied. A transaction in which two entities exchange their values throws. | Once, [on the result](values.md#uniqueness), so the exchange succeeds. |
+| When a unique value is checked | As each edit is applied. A transaction in which two entities exchange their values throws. | Once, [on the result](transaction-report.md#uniqueness), so the exchange succeeds. |
 | A lookup ref or an upsert value while two entities hold the value | Cannot happen. | Throws, because the value names neither entity. |
 | An explicit ID or a lookup ref given an identity value that another entity holds | Throws at that edit, as a conflicting upsert. | Throws when the transaction ends, as a value in use, unless a later edit takes the value from the other entity. |
 | A temporary ID that an upsert value resolved to another new entity after it had a fact of its own, when the temporary ID that created that entity is then resolved to an existing one | Throws, because the first temporary ID would be resolved a second time. | Both temporary IDs name the existing entity. |
@@ -325,7 +325,7 @@ The tests pin the differences below.
 | An attribute that no schema declares | Binds the default for every entity | Refused, as an undeclared attribute is in a pattern |
 | An entity bound to a string or a keyword | Refused when the query runs | Has no facts, so it gets the default |
 | An entity bound to a number that is no ID, such as 1.5 | Gets the default | Gets the default |
-| An entity bound to a [lookup ref](values.md#lookup-refs) | Resolved, and the value of the entity it names is bound | Read as a vector, which has no facts, so it gets the default. `d/entid` resolves the lookup ref before the query runs. |
+| An entity bound to a [lookup ref](lookup-refs.md#lookup-refs) | Resolved, and the value of the entity it names is bound | Read as a vector, which has no facts, so it gets the default. `d/entid` resolves the lookup ref before the query runs. |
 | A string under `missing?` | Kept, since it has no fact | Kept |
 | `get-else` or `missing?` inside `not` | Accepted | Refused with a message that says what `not` takes. The negation of `[(missing? $ ?e :a)]` is the pattern `[?e :a _]`, and the value of a `get-else` is tested by a predicate after it. |
 | `get-some` | Binds a pair of the first attribute found and its value | Refused by name. No clause binds a pair. |

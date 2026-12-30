@@ -1,7 +1,7 @@
 # Absent values in a query: `not`, `missing?` and `get-else`
 
 An entity without a value for an attribute
-[has no fact for it](values.md#missing-values). A pattern matches
+[has no fact for it](transactions.md#missing-values). A pattern matches
 facts, so it cannot find what is not there. `[?e :manager ?boss]`
 matches Bob and Nora and says nothing about Maya, who has no manager.
 

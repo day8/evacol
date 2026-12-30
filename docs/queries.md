@@ -206,7 +206,7 @@ manager counts as 101.
 
 The attribute can be a [derived attribute](derive.md). The entity can
 be any bound value, and one that is not an entity ID gets the default.
-A [lookup ref](values.md#lookup-refs) is such a value: the clause
+A [lookup ref](lookup-refs.md#lookup-refs) is such a value: the clause
 reads it as the vector it is and does not resolve it. `d/entid` turns
 a lookup ref into an ID before the query runs.
 
@@ -755,7 +755,7 @@ compares each salary with a list and matches nothing, and in an
 arithmetic expression the list throws “Expected numeric operands”
 when a match reaches it. A lookup ref such as `[:name "Bob"]`, in the
 entity position or passed as an input, is not resolved and matches
-nothing. [`d/entid`](values.md#lookup-refs) turns a lookup ref into an
+nothing. [`d/entid`](lookup-refs.md#lookup-refs) turns a lookup ref into an
 ID before the query runs.
 
 ```clojure

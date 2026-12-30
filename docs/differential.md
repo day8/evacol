@@ -109,7 +109,7 @@ the changed facts of its source as changes to its right input. It
 receives the changes that left the step before it as changes to its
 left input, where the rows are bindings. The changes that leave the
 projection are result rows with a weight of `+1` or `-1`. The
-[transaction report](values.md#transaction-report) that `d/with`
+[transaction report](transaction-reference.md#report-keys) that `d/with`
 returns shows the first under `:changes` and the last under
 `:view-changes`.
 
