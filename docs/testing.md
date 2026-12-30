@@ -4,8 +4,9 @@ EvaCol is checked in five ways. The `clojure` code blocks on the
 pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
 are run, and each printed result is compared with the real one. The
-examples on `datascript-benchmarks.md`, `re-frame2.md` and `start.md`
-are not run by that script. The storage and query engine are compared
+examples on `datascript-benchmarks.md`, `start.md`, `re-frame2.md` and
+the four pages `live-*.md` are not run by that script. The storage
+and query engine are compared
 with simple reference models. Query results are compared with
 DataScript's. The re-frame2 integration is run against the re-frame2
 sources. The built site and the playground are driven in a browser.
@@ -76,9 +77,11 @@ from one page to the pages that run after it.
 The check establishes that the examples return the values shown, in a
 development build under Node. It does not cover a page that is missing
 from the script's list or a fence with another tag. Code that needs
-re-frame2 cannot run here and is left to the
-[integration check](#re-frame2-integration). The check compares values
-only. A statement in prose, a timing or a published benchmark figure
+re-frame2 cannot run here. The
+[integration check](#re-frame2-integration) runs the registrations
+that the pages on live queries show and asserts how they behave. It
+does not read the values printed on those pages. The check compares
+values only. A statement in prose, a timing or a published benchmark figure
 is compared with nothing. The benchmark tables have one narrower
 check: `npm run docs:datascript -- --check` fails when the
 [DataScript comparison](datascript-benchmarks.md) page is out of step
@@ -318,7 +321,7 @@ ClojureScript build.
   reaction, a read with no database, or a call outside any reaction.
   Some reactions read every database and some one in several, and one
   falls further behind than
-  [a reader can catch up](re-frame2.md#missed-edits). Two are
+  [a reader can catch up](live-cost.md#catch-up-limits). Two are
   composite handlers. Every read must equal its queries run fresh,
   and a result equal to the one before must be the same object. The
   test also keeps a record of the stream: for each read the result,
@@ -566,10 +569,10 @@ count.
 Invalid pay in the second row of a batch leaves both the current
 database and the one kept for undo intact. A further 24 edits check
 the count and the membership together. A subscription with
-[an order and a limit](re-frame2.md#sorted-pages) shows two pages of
+[an order and a limit](live-lists.md#sorted-pages) shows two pages of
 maps, which must follow a raise and stay identical when no edit
 reaches them. The example ends with
-[a list sorted in a subscription](re-frame2.md#ordering): a
+[a list sorted in a subscription](live-lists.md#ordering): a
 subscription sorts the rows of a live query and takes a page, a second
 live query pulls the maps of that page, and a raise off the page must
 leave those maps identical.

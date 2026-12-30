@@ -616,7 +616,7 @@ An order term is a value of `:find`, compared in
 [one fixed order](queries.md#order-of-values). For any other order,
 such as one that ignores case or follows a language, the query leaves
 the three sections out and the [caller sorts](queries.md#limits).
-[A subscription](re-frame2.md#ordering) is where a re-frame2
+[A subscription](live-lists.md#ordering) is where a re-frame2
 application does it. The rows below time that work in EvaCol alone,
 on the people of the [optional values](#optional-values). Each
 changes one person's age, reads a row of age and ID for every person,
