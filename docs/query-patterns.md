@@ -47,7 +47,8 @@ single clause.
 
 `d/q` computes its answer from the database it is given and keeps
 nothing afterwards. A query is data and contains no code: nothing in
-it is evaluated as a function.
+it is evaluated as a function. The query reference lists
+[every section a query can have and every kind of clause](queries.md#query-shape).
 
 ## A pattern has three positions and a declared attribute { #patterns }
 

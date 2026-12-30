@@ -111,11 +111,11 @@ the sum beside it is wrong.
 ;; => #{[:engineering 215000 107500] [:sales 105000 105000]}
 ```
 
-The values of an input are not rows of the basis. A
-[collection input](query-inputs.md#collection-inputs) is read as a
-set, so one that repeats an element is the same input as one that
-names it once, for every aggregate as for the rows. The query below
-is given Engineering twice and counts its two employees once each.
+A [collection input](query-inputs.md#collection-inputs) is read as a
+set before any row is made, so one that repeats an element is the
+same input as one that names it once, for every aggregate as for the
+rows. The query below is given Engineering twice and counts its two
+employees once each.
 
 ```clojure
 (d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
