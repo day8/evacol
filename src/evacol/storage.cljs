@@ -976,7 +976,8 @@
     (let [start (first-row b e)]
       (cond
         (nil? start) #{}
-        (== e (entity-at b (+ start 8))) nil
+        ;; No row is read past the end of the block.
+        (and (< (+ start 8) (length b)) (== e (entity-at b (+ start 8)))) nil
         :else (run-values b start e)))
     #{}))
 
