@@ -42,7 +42,9 @@ of examples and the number of pages. The first result that differs
 stops the run with an error.
 
 The command needs no server, no browser and no checkout of re-frame2.
-Code that needs re-frame2 is not run by it.
+Code that needs re-frame2 is not run by it: the
+[integration check](testing.md#live-pages) runs the examples of the
+pages on live queries.
 
 ## A ClojureScript REPL in the repository { #start-a-clojurescript-repl }
 

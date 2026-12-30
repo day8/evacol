@@ -26,7 +26,7 @@ The browser checks also need Chromium, which
 | Documentation examples | `npm run tutorial` | |
 | Engine against reference models | `npm test`, `npm run test:release` | |
 | Query results against DataScript | `npm test`, `npm run test:datascript` | Chromium for the second |
-| re-frame2 integration | `npm run test:integration` | The re-frame2 core sources |
+| re-frame2 integration, and the examples of the pages on live queries | `npm run test:integration` | The re-frame2 core sources |
 | Playground | `npm run build`, then `npm run test:browser` | Chromium |
 | Built site | `npm run site`, then `npm run test:site` | Chromium and uv |
 | Embedded WebAssembly | `node wasm/build.mjs --check` | Clang and LLD 23 |
@@ -595,8 +595,8 @@ its own adapter.
 ### The examples of the pages on live queries { #live-pages }
 
 The pages of the group [re-frame2](re-frame2.md) need re-frame2, so
-`npm run tutorial` cannot run their examples. `npm run
-test:integration` runs them, after the checks above.
+`npm run tutorial` cannot run their examples.
+`npm run test:integration` runs them, after the checks above.
 [scripts/live-pages.mjs](https://github.com/day8/evacol/blob/main/scripts/live-pages.mjs)
 reads the `cljs` code blocks of each page as the page tells a reader
 to type them into [the REPL of this project](#integration-repl).
