@@ -55,10 +55,10 @@ of the rule before any step is made.
 `d/q` does not show its steps. A [materialised view](views.md)
 compiles its query with the same compiler, into the same steps, and
 [`d/explain`](explain.md#step-keys) describes each step of a view as a
-map. Its `:kind` is `:pattern`, `:expression`, `:or` or `:input`, and
-a predicate is an expression. The function below registers a query as
-a view in a database value that is thrown away, and returns the kind
-of each step.
+map. Its `:kind` is `:pattern`, `:expression`, `:or` or `:input`. A
+predicate is an expression, and a `get-else` is described as an `or`.
+The function below registers a query as a view in a database value
+that is thrown away, and returns the kind of each step.
 
 ```clojure
 (defn step-kinds [db query & inputs]
@@ -90,21 +90,23 @@ of each step.
 ;; => [:pattern :pattern :input :pattern]
 ```
 
-`engineers` has four clauses and four steps. The `or` is one step,
+`engineers` has four clauses and four steps, and the `or` is one step
 whatever its branches hold. The collection of departments is a step
 before the pattern that names `?dept`. In the last query `?e` is bound
-when the department pattern runs, so that pattern reads the department
-by entity ID and the input step follows it as a test.
+when that pattern runs, so the input step follows it as a test.
 
 ## A binding passes through the steps { #bindings }
 
 A **binding** holds one value for each variable that is bound so far.
-It is a [match](query-patterns.md#patterns) as it stands at one step.
+It is what the query lessons call a
+[match](query-patterns.md#patterns), as it stands at one step. On
+these pages the word never means an entry of `:in`, which
+[Inputs](query-inputs.md#inputs) also calls a binding.
+
 A query that is **run step by step** passes bindings through its steps
 one after another. It starts with a single binding, which holds the
-scalar and tuple [`:in` inputs](query-inputs.md#inputs) if the query
-has any, and each kind of step does one thing to the bindings that
-reach it.
+scalar and tuple inputs of `:in` if the query has any, and each kind
+of step does one thing to the bindings that reach it.
 
 * A pattern step extends each binding with every row that matches it,
   and drops a binding that matches none. A negated pattern keeps a
@@ -141,9 +143,9 @@ first two and the first three.
 ;; => #{[101 120000]}
 ```
 
-The department step finds Maya and Bob, the salary step reads a salary
-for each of them, the predicate drops Bob and the name step runs for
-Maya alone.
+Run step by step, the department step of `engineers` finds Maya and
+Bob, the salary step reads a salary for each of them, the predicate
+drops Bob and the name step runs for Maya alone.
 
 The bindings move through the steps one at a time. A step hands each
 binding on as it makes it, and the step after it takes that binding
@@ -169,7 +171,7 @@ The order of the clauses matters in three ways.
   [by entity ID, by value or by reading the whole table](execution-paths.md#access-paths).
 * It fixes how many bindings reach each step, so a clause that few
   entities satisfy belongs before a clause that many satisfy.
-* A comparison written directly after the pattern that binds its
+* A predicate written directly after the pattern that binds its
   variable can be
   [applied to the column](execution-scans.md#strategies), before any
   binding is built.
@@ -205,30 +207,31 @@ carries a binding for every employee through its first two steps.
 
 ## The plan is compiled once and reused { #plan-reuse }
 
-`d/q` keeps the plan of a query it has compiled and gives it the
-inputs of each call, so a query is compiled once and not once for each
-call. This works because the steps do not depend on the value of an
-input. They depend on which variables the inputs bind, and `:in` says
-that. The values go in when the steps run: a scalar or a tuple goes
-into the binding that every match starts from, and a collection or a
-relation fills its input step. Each call reads and checks its inputs
-as the first call did, so an input that is refused is refused in the
-same words whichever call brings it. A plan holds no facts and no
-result, so reusing it never changes a result.
+`d/q` gives the plan it kept the inputs of each call, so a query is
+compiled once and not once for each call. This works because the steps
+do not depend on the value of an input. They depend on which variables
+the inputs bind, and `:in` says that. The values go in when the steps
+run: a scalar or a tuple goes into the binding that every match starts
+from, and a collection or a relation fills its input step. Each call
+reads and checks its inputs as the first call did, so an input that is
+refused is refused in the same words whichever call brings it. A plan
+holds no facts and no result, so reusing it never changes a result.
 
 `d/q` finds the plan it kept in one of two ways. A query vector that
 the program holds, in a `def` for example, finds its plan by being the
 same object. A vector that is built anew for each call, as a quoted
 query inside a function is, finds its plan by its value, at the cost
-of two walks of the query. `d/q` keeps the plan of such a query the
-second time it compiles it, so a query that is built once and never
-seen again leaves no plan behind.
+of two walks of the query, a small part of what compiling it costs.
+`d/q` keeps the plan of such a query the second time it compiles it,
+so a query that is built once and never seen again leaves no plan
+behind.
 
-For example, each call below gets the name of its own entity from a
-plan that was compiled for another. The first expression holds its
-vector and compiles the query once. The second builds its vector anew
-for each call and compiles it twice: for the first call and for the
-second, whose plan the third call finds.
+For example, the first expression below holds its vector and compiles
+the query once. The second builds its vector anew for each call and
+compiles it twice: for the first call and for the second, whose plan
+the third call finds. The results show that a plan made for one call
+answers another. How often the query was compiled is stated and cannot
+be printed.
 
 ```clojure
 (def name-of '[:find ?name . :in $ ?e :where [?e :name ?name]])

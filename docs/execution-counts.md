@@ -56,7 +56,7 @@ dictionary.
 
 ## A count between two bounds is two counts, subtracted { #range-counts }
 
-The fourth case is a range, such as
+The last row of [the table](#fused-counts) is a range, such as
 `[?e :salary ?pay] [(>= ?pay 90000)] [(< ?pay 120000)]`. Every value
 that the upper bound turns away has passed the lower bound, so the
 difference of the two counts is the number of values between the
@@ -82,16 +82,19 @@ second cross.
 
 ## Two tables are read by position where their blocks line up { #lined-up-blocks }
 
-The second and third cases read two tables by position. That is valid
-only when the two tables **line up**: they have the same blocks, and
-each pair of blocks holds the same run of consecutive IDs. Position 1
-of one block is then the same entity as position 1 of the other. In
-the second case the exact value must be on a `:string`, `:keyword`,
-`:any` or `:boolean` attribute without a reverse index.
+The count of an integer test with an exact value, and the count for
+each value beside an integer test (the second and third rows of
+[the table](#fused-counts)), read two tables by position. That is
+valid only when the two tables **line up**: they have the same blocks,
+and each pair of blocks holds the same run of consecutive IDs.
+Position 1 of one block is then the same entity as position 1 of the
+other. For the count with an exact value, that value must be on a
+`:string`, `:keyword`, `:any` or `:boolean` attribute without a
+reverse index.
 
 For example, the first query below counts the engineers earning at
-least $100,000. The second is the third case, a count for each
-department of the employees who pass the salary test.
+least $100,000. The second counts, for each department, the employees
+who pass the salary test.
 
 ```clojure
 (def senior-engineers

@@ -3,16 +3,17 @@
 A **count shortcut** answers a count without testing a value or
 listing an ID. Most of them read a number that the database already
 keeps for another purpose: the length of a table, the number of
-entities in a field set, the size of a set in a reverse index. There
-are five, and each fits one shape of query.
+entities in a [field set](ea.md#field-sets), the size of a set in a
+reverse index. There are five, and each fits one shape of query.
 
-A count is never zero. When nothing matches, each of these queries
-returns [the empty set](aggregate-functions.md#empty-input).
+A count is never zero. When nothing matches, a query that a shortcut
+answers returns [the empty set](aggregate-functions.md#empty-input).
 
 The examples use three employees. The schema also declares `:manager`,
 a [reference](eav.md#references) to another employee. `staff` holds no
 `:manager` facts. In `unpaid`, Bob's salary has been retracted. In
-`org`, Bob reports to Maya and Nora reports to Bob.
+`org`, Bob reports to Maya and Nora reports to Bob. The examples print
+the counts. How each was reached is stated.
 
 ```clojure
 (require '[evacol.core :as d])

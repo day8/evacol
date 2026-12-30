@@ -93,9 +93,9 @@ with `get-else` and keeps him.
 ;; => #{[101 120000] [102 0]}
 ```
 
-**Limits.** Late materialisation is also not used when two patterns
-share a value variable, or when a clause is a negation, a
-`missing?`, an arithmetic expression or a predicate that is not
+**Limits.** Late materialisation is not used when two patterns share a
+value variable, or when a clause is a negation, a `missing?`, an
+arithmetic expression or a predicate that is not
 [scannable](execution-scans.md#strategies).
 
 ## A pulled column is filled in one batch { #pulled-columns }
@@ -110,16 +110,25 @@ there are.
 
 The pull pattern is compiled with the query, so a query whose
 [plan is reused](execution.md#plan-reuse) does not read its pattern
-again.
+again. A pattern given as an input is
+[the exception](execution-reference.md#compile-again).
 
 For example, the query below pairs Maya with everyone in her
-department. She stands in two rows, and she is pulled once.
+department. She stands in two rows, and both rows hold the one map
+that was pulled for her: the second expression asks whether the two
+maps are the same object.
 
 ```clojure
 (d/q '[:find ?a (pull ?b [:name])
        :where [?b :name "Maya"] [?b :dept ?d] [?a :dept ?d]]
      staff)
 ;; => #{[101 {:db/id 101 :name "Maya"}] [102 {:db/id 101 :name "Maya"}]}
+
+(let [[one other] (map second (d/q '[:find ?a (pull ?b [:name])
+                                     :where [?b :name "Maya"] [?b :dept ?d] [?a :dept ?d]]
+                                   staff))]
+  (identical? one other))
+;; => true
 ```
 
 ## A window is selected, or cut from a sort { #windows }
@@ -146,11 +155,15 @@ the values sort.
 
 A sort compares the same rows many times, and reading a value out of
 a row is most of the cost of a comparison. When the values that the
-first order term compares are all numbers or all strings, the sort
-reads them once into an array of their own and compares them there. It
-reads two rows again only when those values are equal. This makes the
-sort about three times as fast, which is why it wins sooner for such
-values.
+first order term compares are all numbers or all strings, a sort of
+[more than a few dozen rows](execution-reference.md#limits) reads them
+once into an array of their own and compares them there. It reads two
+rows again only when those values are equal. This makes the sort about
+three times as fast, which is why it wins sooner for such values.
+
+For example, the query below asks for the highest salary. It finds
+three rows, which is not many times one, so its window is cut from a
+sort.
 
 ```clojure
 (d/q '[:find ?pay ?name

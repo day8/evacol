@@ -27,9 +27,8 @@ facts.
 
 ## Clauses that only test one entity are answered a column at a time { #strategies }
 
-Before it runs any step, `d/q` looks at the start of `:where` for
-clauses that only decide which entities qualify. It can answer those
-one column at a time.
+`d/q` looks for those clauses at the start of `:where`, before it runs
+any step.
 
 A **membership test** is a pattern whose only contribution to the
 query is whether an entity passes. Its entity position holds the same
@@ -56,14 +55,17 @@ string are scanned on `:string`.
 
 `d/q` collects membership tests from the first clause onward and stops
 at the first clause that is not one. Each **strategy** is a way of
-answering the tests it collected from their columns. In the general
-one, every test gives the IDs that pass it, each ID that passes all of
-them starts one binding, and the clauses that remain run step by step
-from those bindings. Some shapes of query run no step at all, such as
-one whose `:find` asks for the tested entity alone, or for a count of
-it. The execution reference has
+answering the clauses at the start of `:where` from their columns, in
+place of running them as steps. In the general one, every test gives
+the IDs that pass it, each ID that passes all of them starts one
+binding, and the clauses that remain run step by step from those
+bindings. Some shapes of query run no step at all, such as one whose
+`:find` asks for the tested entity alone, or for a count of it. The
+execution reference has
 [the strategy for each shape of query](execution-reference.md#strategy-by-shape)
-and the patterns that are no membership test.
+and the patterns that are no membership test. A query that begins with
+a collection input can be answered
+[in the same ways, one element at a time](execution-reference.md#collection-input-runs).
 
 A strategy never changes the result. It changes which columns are
 read, how much of each and in what order. For example, the two queries
@@ -196,7 +198,9 @@ Several membership tests on one entity are evaluated independently.
 Each test runs over its own column and produces a sorted array of the
 matching entity IDs, without repeats. Two arrays are **intersected**
 by walking them together from the start and keeping the IDs that
-appear in both. This is how the general strategy combines its tests.
+appear in both. This is how `d/q` combines the tests it collected
+wherever it needs the IDs that pass them all: in the general strategy,
+and when `:find` asks for the tested entity alone, as below.
 
 For example, the query below has two membership tests and asks for the
 entity alone.

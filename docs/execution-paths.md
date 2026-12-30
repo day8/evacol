@@ -5,8 +5,7 @@ A pattern step has to find the rows of its attribute that match. An
 that has the entity reads its rows directly. A step that has only the
 value needs another way in: a reverse index, a scan of the column, or
 an index that the query builds for itself. The way a step finds its
-rows is its **access path**, and the compiler chooses it from what the
-step has when it runs.
+rows is its access path.
 
 A join is a pattern step that has one of its positions from an earlier
 clause. Which position that is depends on the direction in which the
@@ -112,8 +111,9 @@ binds a variable, only the single starting binding reaches the step,
 so a constant is found by one scan. Once a variable is bound, the step
 can run once for each of many bindings, and an index pays for itself.
 A value that arrives as an `:in` input is looked up in an arrangement
-even in the first clause, so that queries which differ only in that
-input can [share the arrangement](live-cost.md#shared-arrangements).
+even in the first clause, so that
+[live queries](live-cost.md#shared-arrangements) which differ only in
+that input can share one arrangement.
 
 ```clojure
 (access-paths staff '[:find ?e :where [?e :manager 101]])

@@ -4,12 +4,9 @@
 each pattern step an [access path](execution-paths.md#access-paths),
 answers the clauses at the start of `:where` from their columns where
 a [strategy](execution-scans.md#strategies) fits, and builds the
-result. The lessons of this group teach those one at a time.
-
-The sections below hold what is looked up: how long a plan is kept and
-which calls compile a query again, the access path of every kind of
-step, the strategy for each shape of query, every limit with its
-number, and what a query throws while it runs.
+result. The lessons of this group teach those one at a time. The exact
+rules, every limit with its number and what a query throws while it
+runs are here.
 
 The examples use three employees. The schema also declares `:manager`,
 a [reference](eav.md#references) to another employee. `staff` holds no
@@ -52,6 +49,11 @@ asked again. A query that a program keeps asking therefore stays for
 as long as fewer than 256 other queries come between two of its
 calls.
 
+A place is taken by the text of a query, whoever holds it. A query in
+a `def` takes one when it is compiled, so the first call of an inline
+query with the same text is the second compile of that text, and the
+calls after it find the plan.
+
 Beside its steps, a plan holds some of what a caller passed. The rules
 the query was compiled with are kept, since the steps were made from
 them. When no other input is a collection of any kind, a relation and
@@ -72,7 +74,7 @@ cases below.
 | A value in the text of the query changes. | A query built with another constant for each call is a new query each time. Each one also takes one of the 256 places until newer queries have pushed it out, and a program that makes many of them leaves fewer places for the queries it asks again. An input avoids both. |
 | More queries are found by value than there are places. | A query that is written where it is used loses its plan when 256 other queries have come since its last call. A program with that many queries in use at once keeps them in `def`s, where each keeps its plan whatever the count. |
 | The query had to be copied. | A query that holds a lazy sequence, as one whose clause was built with `map` does, is copied before it is read, and the plan belongs to the copy. Nothing is kept for such a query. |
-| The text of the query holds a sorted map or a sorted set, and the query is built anew for each call. | A sorted collection throws when it is asked for a key that it cannot compare with its own, so `d/q` never compares one with the query it kept, and such a query is never found by value. Held in a `def`, it is found by being the same object, as any query is. |
+| The text of the query holds a sorted map or a sorted set, and the query is built anew for each call. | A sorted collection throws when it is asked for a key that it cannot compare with its own, so `d/q` never compares one with the query it kept, and such a query is never found by value. Held in a `def`, it is found by being the same object, as any query is. Rules that hold a sorted map or a sorted set and arrive as another object for each call have their query compiled for each call, for the same reason. |
 | The query reads a view made by `d/materialise`. | Such a view belongs to one database and not to a schema. |
 | A [pull pattern](query-pull.md#pull-in-find) is an input. | The pattern is read into the plan, which then serves that pattern alone. |
 | A collection input is empty. | No match can start, so the query compiles to nothing that is worth keeping. |
@@ -81,7 +83,10 @@ cases below.
 
 For example, `all-names` is one vector that is used with two schemas
 in turn, and it is compiled for each of the three calls. The last line
-gives a query a collection with no element.
+gives a query a collection with no element. Here and in the next
+section the examples print results, which are the same however often a
+query is compiled. How often it was compiled is stated and cannot be
+printed.
 
 ```clojure
 (def interns
@@ -191,6 +196,11 @@ and `chain` a closure of `:manager`.
 ;; => [:reverse]
 ```
 
+The first two show an input step, before its pattern and after a
+pattern that reads the value by entity ID. The negated pattern has
+both positions known. The view clause has one of two columns known.
+The closure is read by its first column and then by its second.
+
 ## The strategy for each shape of query { #strategy-by-shape }
 
 A strategy starts from the
@@ -235,15 +245,15 @@ two employees.
 
 A query that begins with a
 [collection input](query-inputs.md#collection-inputs) can use the
-strategies of the table as well. When the clauses that follow the
-collection start with a membership test, `d/q` can run those clauses
-once for each element, with the element as a constant, and unite the
-answers. The other way is a single pass: the elements become bindings,
-and the first pattern joins them all at once, as any
-[step](execution.md#clause-order) does. The runs give each element a
-strategy of its own, and the single pass reads the pattern's column
-once however many elements there are. `d/q` chooses by what one run
-reads and what it builds.
+strategies of [the table of shapes](#strategy-by-shape) as well. When
+the clauses that follow the collection start with a membership test,
+`d/q` can run those clauses once for each element, with the element as
+a constant, and unite the answers. The other way is a single pass: the
+elements become bindings, and the first pattern joins them all at
+once, as any [step](execution.md#clause-order) does. The runs give
+each element a strategy of its own, and the single pass reads the
+pattern's column once however many elements there are. `d/q` chooses
+by what one run reads and what it builds.
 
 | What each run does | Elements that get a run each |
 | --- | --- |
@@ -255,11 +265,12 @@ reads and what it builds.
 | Scans a `:keyword` or `:any` column. | Up to 2. |
 
 The column in the table is the first one that the clauses test
-without a reverse index. A run that builds rows scans that column and
-reads the others only for the rows that match. A run that counts or
-returns IDs alone scans every column it tests, so its limit is divided
-by the number of those columns. A larger collection is answered by the
-single pass.
+without a reverse index, and a `:boolean` column has the limits of a
+numeric one. A run that builds rows scans that column and reads the
+others only for the rows that match. A run that counts or returns IDs
+alone scans every column it tests, so its limit is divided by the
+number of those columns, rounded down, and is never less than 1. A
+larger collection is answered by the single pass.
 
 The limits come from timing both ways in turn on 20,000 rows, with
 elements that match 10 rows each. The runs cost as much as the single
@@ -303,11 +314,13 @@ grouping term.
 | What is limited | The number | Past it | Taught in |
 | --- | --- | --- | --- |
 | The queries that `d/q` remembers for finding by value | 256 | The query that was found longest ago loses its plan, and its next call compiles it. | [How a plan is found again](#what-is-kept) |
+| The bindings that reach a step on the `:arranged` path of an attribute, for one read of the column to answer them | As many as the attribute has rows | The step builds an arrangement. A negated pattern builds one for any number of bindings above one. | [An arrangement](execution-paths.md#arrangements) |
 | The predicates of one membership test | 2 | The pattern is not a membership test. | [The strategy for each shape](#strategy-by-shape) |
-| The elements of a leading collection that get a run each | 2 to 64, by what a run reads and builds | The collection is answered by a single pass. | [A leading collection input](#collection-input-runs) |
+| The elements of a leading collection that get a run each | 1 to 64, by what a run reads and builds and by how many columns it scans | The collection is answered by a single pass. | [A leading collection input](#collection-input-runs) |
 | The field sets of a database, for a [field-set count](execution-shortcuts.md#field-set-counts) | 32, and beyond four only while no tested attribute has fewer rows than there are field sets | The query intersects sorted arrays of IDs. | [Field-set counts](execution-shortcuts.md#field-set-counts) |
-| The rows found, for a window to be [selected](execution-results.md#windows) | More than 32 times the rows up to the end of the window, for values that sort quickly, and more than 4 times for others | At or under that many, the window is cut from a sort of every row. | [A window](execution-results.md#windows) |
-| The clauses of `:where` that follow one another | A few thousand | The JavaScript engine throws a `RangeError`. | [A binding passes through the steps](execution.md#bindings) |
+| The rows up to the end of a window, for it to be [selected](execution-results.md#windows) | Fewer than a 32nd of the rows found, for values that sort quickly, and fewer than a quarter for others | The window is cut from a sort of every row. | [A window](execution-results.md#windows) |
+| The rows of a sort, for it to compare them as they are | 32 | The sort reads the values of its first order term once into an array of their own, when they are all numbers or all strings, and compares them there. | [A window](execution-results.md#windows) |
+| The clauses of `:where` that follow one another | A few thousand | The JavaScript engine throws a `RangeError`. | Under this table |
 
 The values that sort quickly are numbers and strings: the factor is 32
 when the first order term of the first row found compares a number or
@@ -362,18 +375,22 @@ live.
 ## What a query throws while it runs { #messages }
 
 A query that the language refuses is refused when it is compiled,
-whatever the database holds, and the query reference has
-[each of those messages](queries.md#messages). Four of the messages in
-its table come later, while the steps run, from a value that a binding
-brings to a clause:
-`Expected numeric operands`, `Expected two strings` and
+whatever facts the database holds, and the query reference has
+[each of those messages](queries.md#messages). Six of the messages in
+its table come later and depend on the facts. Four come while the
+steps run, from a value that a binding brings to a clause or to an
+aggregate: `Expected numeric operands`, `Expected two strings` and
 `Non-finite arithmetic result` from a
 [predicate or an expression](queries.md#messages-predicates), and
 `Expected a finite aggregate number` from an
 [aggregate](queries.md#messages-find). Such a message depends on the
 bindings that reach the clause, and so on the facts and on the clauses
-before it. The one error that is not a message of EvaCol is the
-`RangeError` of [the deepest query](#limits).
+before it. Two come after the last step, from a
+[pulled column](queries.md#messages-pull):
+`A pulled variable must be bound to entity IDs`, when any row that the
+query found holds another value there, and
+`A pulled map nests too deep for a row`. The one error that is not a
+message of EvaCol is the `RangeError` of [the deepest query](#limits).
 
 For example, the predicate below compares a name with a number. No
 employee is in the legal department, so no binding reaches the
