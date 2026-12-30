@@ -8,10 +8,11 @@
    attribute a map from an entity to its values in stored order. The
    second counts the work of one write to an entity with 20,000 values,
    and the next two the searches of one transaction with many writes. The
-   last four are single cases: a block of booleans, a block that shrinks
-   to one row and to none, the hash of a table after each kind of write,
-   and a transaction whose stored order depends on how many values are
-   left. None reads a clock."
+   last five are single cases: a report that lists what went before what
+   came, a block of booleans, a block that shrinks to one row and to
+   none, the hash of a table after each kind of write, and a transaction
+   whose stored order depends on how many values are left. None reads a
+   clock."
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.set :as set]
             [evacol.core :as d]
@@ -605,6 +606,18 @@
       (is (= 8 @searches))
       (is (= (reduce disj (set (range (+ n 300))) (map #(* 7 %) (range 20)))
              (set (map second (d/datoms after :vs))))))))
+
+(deftest a-value-that-went-is-reported-before-the-value-that-came
+  ;; The changes of an entity list what went and then what came. A
+  ;; transaction that gives an entity with twenty values one more and then
+  ;; takes another away reports the two in that order, whichever of them
+  ;; a hash map of the two would list first.
+  (let [db (d/db-with (d/empty-db {:vs {:type :int :many? true}}) [{:db/id 50 :vs (vec (range 20))}])]
+    (doseq [x (range 128 160)
+            :let [y (mod x 20)
+                  report (d/with db [[:db/add 50 :vs x] [:db/retract 50 :vs y]])]]
+      (is (= [[[50 y] -1] [[50 x] 1]] (vec (get-in report [:changes :vs]))) (str "add " x ", retract " y))
+      (is (= (-> (set (range 20)) (disj y) (conj x)) (set (map second (d/datoms (:db-after report) :vs))))))))
 
 (deftest a-block-of-booleans-keeps-the-dictionary-of-its-type
   ;; Every block of booleans has the same two dictionary entries, also the
