@@ -107,7 +107,14 @@ ClojureScript build.
   entity IDs, numeric comparisons, block sharing across branches and
   retained parents. A deterministic test compares transactions with a
   plain set of pairs, both with and without a
-  [reverse index](indexes.md#reverse-index).
+  [reverse index](indexes.md#reverse-index). The
+  [removal tests](https://github.com/day8/evacol/blob/main/test/evacol/trim_test.cljs)
+  take rows out of blocks of numbers, keywords and strings, of one
+  value and of many, and pin
+  [which arrays the shorter block shares](blocks.md#updating): the
+  dictionary while every entry is in use, and for strings while one
+  repeats. Generated removals at three block sizes are compared with
+  a plain set of facts.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
@@ -257,6 +264,37 @@ ClojureScript build.
   [aggregation tests](https://github.com/day8/evacol/blob/main/test/evacol/project_test.cljs)
   compare incremental and full group results across every transition
   of a small set.
+* **Every kind of view on one database.** The
+  [differential test](https://github.com/day8/evacol/blob/main/test/evacol/differential_test.cljs)
+  registers 71 views on one database: filters, joins through
+  arrangements and reverse indexes, negation, `or`, `get-else`,
+  collection inputs, rules, aggregates, value counts, views that read
+  views, pulled columns, the forms of `:find`, and orders with and
+  without a window. It applies 130 generated transactions from each
+  of three seeds, each seed at a block size of its own. A transaction
+  adds, replaces
+  and retracts facts and retracts entities. One step in five applies
+  two transactions to the same value, so the history branches, and
+  some steps go back to an older value. After every transaction
+  each view must equal its query run fresh, the change it reported
+  must be the difference from its result before, and a view whose
+  result did not change must show the same object. Live queries of
+  the same queries read some values and skip others, close and open
+  again, and must agree with the fresh query whenever they read.
+  Values saved along the way must be unchanged at the end, and a
+  snapshot must restore the same facts and the same views. The
+  [step tests](https://github.com/day8/evacol/blob/main/test/evacol/flow_test.cljs)
+  pin [`:stage-deltas`](differential.md#stage-deltas) in each case
+  where one step can produce the same binding twice: a wildcard
+  while only one input of its step changes, a variable that is
+  dropped, both inputs of a join changing in one transaction, and
+  two branches of an `or`. Two more pin the count of the last step:
+  where it passes on exactly what `:find` shows, so that the
+  projection adds the equal rows, and where `:with` keeps a variable
+  that `:find` does not show, so that the step adds for itself. The
+  fresh query would not show a mistake in any of these, because the
+  result is the same whether or not equal bindings were added
+  together before the next step.
 * **Fresh queries and views.** A fresh query and a
   [materialised view](views.md) are evaluated by different code. The
   tests require both to return the same rows for the same query, which

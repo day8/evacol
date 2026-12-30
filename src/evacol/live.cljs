@@ -56,7 +56,21 @@
                 (update :builds inc)
                 (dissoc :last-work :last-batches))}))
 
-(defn- step [{:keys [db plan arrangements] :as old} next-db changes]
+(defn- settled?
+  "Whether the arrangements that a reaction reads are held for next-db just
+   as they are for db: each indexes a table or a view that is the same
+   object in both, and the database keeps the same arrangements of its own
+   for it. Taking them for next-db and letting them go for db would then
+   raise and lower the same count."
+  [db next-db arrangements]
+  (reduce-kv (fn [_ source _]
+               (if (and (identical? (shared/relation db source) (shared/relation next-db source))
+                        (identical? (get (:arrangements db) source) (get (:arrangements next-db) source)))
+                 true
+                 (reduced false)))
+             true arrangements))
+
+(defn- step [{:keys [db plan arrangements stats] :as old} next-db changes span]
   (if (some #(contains? changes %) (:deps plan))
     (let [before (assoc db :arrangements arrangements)
           prepared (assoc next-db :arrangements arrangements)
@@ -65,29 +79,37 @@
                     (reduce-kv #(q/maintain %1 %2 %3 reuse) prepared changes))
                   prepared)
           [next-plan _ work] (flow/advance before after plan changes)]
-      (-> old
-          (assoc :db next-db :plan next-plan :arrangements (:arrangements after))
-          (update-in [:stats :advances] inc)
-          (assoc-in [:stats :last-work] work)))
-    (-> old (assoc :db next-db)
-        (update-in [:stats :skips] inc)
-        (update :stats dissoc :last-work))))
+      (assoc old :db next-db :plan next-plan :arrangements (:arrangements after)
+             :stats (assoc stats :advances (inc (:advances stats)) :last-work work :last-batches span)))
+    (assoc old :db next-db
+           :stats (-> stats
+                      (assoc :skips (inc (:skips stats)) :last-batches span)
+                      (dissoc :last-work)))))
 
 (defn- evaluate! [owner db query inputs handler]
   (let [old @owner
         previous (:db old)]
     (if (identical? db previous)
       (result (:plan old))
-      (let [next-state (if-let [{:keys [changes span]} (and previous (transition/handoff previous db))]
-                         (assoc-in (step old db changes) [:stats :last-batches] span)
+      (let [handed (and previous (transition/handoff previous db))
+            next-state (if handed
+                         (step old db (:changes handed) (:span handed))
                          ;; First read, undo, restore or an expired handoff.
                          ;; Never guess a delta from an ID.
                          (assoc (build db query inputs old) :handler handler :inputs inputs))]
-        ;; Publish only after the whole query succeeds. Take the new
-        ;; references first since unchanged columns may be shared across edits.
-        (let [indexes (shared/retain! db (:arrangements next-state))]
-          (transition/observe! db)
-          (release! owner (assoc next-state :arrangements indexes)))
+        ;; Publish only after the whole query succeeds.
+        (if (and handed
+                 (identical? (:arrangements next-state) (:arrangements old))
+                 (settled? previous db (:arrangements old)))
+          ;; Nothing the arrangements index has changed, so they are held as before.
+          (do (transition/observe! db)
+              (vreset! owner next-state)
+              (transition/release! previous))
+          ;; Take the new references first since unchanged columns may be
+          ;; shared across edits.
+          (let [indexes (shared/retain! db (:arrangements next-state))]
+            (transition/observe! db)
+            (release! owner (assoc next-state :arrangements indexes))))
         (result (:plan next-state))))))
 
 (defn query

@@ -133,6 +133,70 @@
         (close-a!)
         (is (nil? (team-index left)))))))
 
+(deftest reader-counts-follow-a-stream-and-return-to-zero
+  ;; Three live queries read one index of :team. A transaction that leaves
+  ;; :team as it is moves none of them to another index, and one that
+  ;; changes it moves each as it reads. An index is counted once for each
+  ;; reader on its value of the attribute, and no value keeps an index
+  ;; once its last reader has closed.
+  (let [counts #(select-keys (live/status %) [:builds :advances :skips])
+        d0 (example)
+        [a close-a!] (on-team "A")
+        [b close-b!] (on-team "B")
+        [c close-c!] (on-team "A")]
+    (is (= #{[1] [2]} (a d0) (c d0)))
+    (is (= #{[3]} (b d0)))
+    (is (= 3 (readers a) (readers b) (readers c)))
+    ;; Each transaction is made after a reader has seen the value before
+    ;; it, so that the reader is handed the changes and builds nothing.
+    (let [first-index (team-index d0)
+          d1 (d/db-with d0 [{:db/id 1 :other true}])
+          shown (a d1)
+          _ (is (= #{[3]} (b d1)))
+          d2 (d/db-with d1 [{:db/id 3 :salary 55}])]
+      ;; :team is untouched, so a and b stay on the index they hold while
+      ;; c still reads the first value.
+      (is (identical? shown (a d2)))
+      (is (= #{[3]} (b d2)))
+      (is (= 3 (readers a) (readers b) (readers c)))
+      (is (identical? first-index (team-index d2)))
+      (is (= {:builds 1 :advances 0 :skips 2} (counts a) (counts b)))
+      ;; :team changes. Each reader moves when it reads.
+      (let [d3 (d/db-with d2 [{:db/id 1 :team "B"}])]
+        (is (= #{[2]} (a d3)))
+        (is (= 1 (readers a)))
+        (is (= 2 (readers b) (readers c)))
+        (is (= #{[1] [3]} (b d3)))
+        (is (= 2 (readers a) (readers b)))
+        (is (= 1 (readers c)))
+        (is (identical? first-index (team-index d0)))
+        ;; c catches up over three transactions and lets the first index go.
+        (is (= #{[2]} (c d3)))
+        (is (= {:builds 1 :advances 1 :skips 0} (counts c)))
+        (is (= 3 (readers a) (readers b) (readers c)))
+        (is (every? nil? (map team-index [d0 d1 d2])))
+        (let [d4 (d/db-with d3 [{:db/id 2 :other true} {:db/id 2 :salary 45}])]
+          (is (= #{[2]} (a d4) (c d4)))
+          (is (= #{[1] [3]} (b d4)))
+          (is (= 3 (readers a) (readers b) (readers c)))
+          (close-b!)
+          (is (= 2 (readers a) (readers c)))
+          (let [[b close-b!] (on-team "B")
+                _ (is (= #{[1] [3]} (b d4)))
+                _ (is (= 3 (readers a) (readers b) (readers c)))
+                d5 (d/db-with d4 [{:db/id 2 :team "C"}])]
+            (is (= #{} (a d5)))
+            (is (= {:builds 1 :advances 2 :skips 3} (counts a)))
+            (is (= 1 (readers a)))
+            (is (= 2 (readers b) (readers c)))
+            (close-a!)
+            (is (nil? (team-index d5)))
+            (is (some? (team-index d4)))
+            (close-b!)
+            (is (= 1 (readers c)))
+            (close-c!)
+            (is (every? nil? (map team-index [d0 d1 d2 d3 d4 d5])))))))))
+
 (deftest durable-and-explicit-indexes-do-not-need-a-private-copy
   (let [db (d/materialise (example) :a by-team "A")
         [read! close!] (on-team "B")

@@ -131,23 +131,37 @@
   (let [n (checked-add (get counts row 0) weight)]
     (if (zero? n) (dissoc counts row) (assoc counts row n))))
 
+(defn- add-weight! [counts row weight]
+  (let [n (checked-add (get counts row 0) weight)]
+    (if (zero? n) (dissoc! counts row) (assoc! counts row n))))
+
 (defn- memberships
   "Project before distinct. A row can lose one derivation and gain another
    in this batch without changing the projection's membership."
   [{:keys [terms basis support]} changes]
-  (let [projected (reduce-kv
-                   (fn [m b w]
-                     (add-weight m (if basis (binding/retain b basis) (binding/pick b terms)) w))
-                   {} changes)]
-    (reduce-kv
-     (fn [[counts delta] row w]
-       (let [before (get counts row 0)
-             after (checked-add before w)]
-         (cond
-           (neg? after) (throw (ex-info "Cannot retract an absent result" {:row row}))
-           (zero? after) [(dissoc counts row) (assoc delta row -1)]
-           :else [(assoc counts row after) (if (zero? before) (assoc delta row 1) delta)])))
-     [support {}] projected)))
+  (let [n (alength changes)
+        projected (loop [i 0 m (transient {})]
+                    (if (< i n)
+                      (let [b (aget changes i)]
+                        (recur (+ i 2)
+                               (add-weight! m (if basis (binding/retain b basis) (binding/pick b terms))
+                                            (aget changes (inc i)))))
+                      (persistent! m)))]
+    ;; A projected row has a weight other than zero, so it changes a count.
+    (if (zero? (count projected))
+      [support {} 0]
+      (let [delta (volatile! (transient {}))
+            counts (reduce-kv
+                    (fn [counts row w]
+                      (let [before (get counts row 0)
+                            after (checked-add before w)]
+                        (cond
+                          (neg? after) (throw (ex-info "Cannot retract an absent result" {:row row}))
+                          (zero? after) (do (vswap! delta assoc! row -1) (dissoc! counts row))
+                          :else (do (when (zero? before) (vswap! delta assoc! row 1))
+                                    (assoc! counts row after)))))
+                    (transient support) projected)]
+        [(persistent! counts) (persistent! @delta) (count projected)]))))
 
 (defn- edit-group [sums indexes group row w]
   (let [n (+ (:n group 0) w)]
@@ -181,12 +195,13 @@
 (defn- aggregate [{:keys [keys terms sums indexes groups]} delta]
   ;; Publish each touched group once, after cancellations. A temporary
   ;; intermediate sum may exceed binary64 even when the final sum fits.
-  (let [edits (reduce-kv
-               (fn [m row w]
-                 (let [k (binding/retain row keys)
-                       group (get m k (get groups k))]
-                   (assoc m k (edit-group sums indexes group row w))))
-               {} delta)]
+  (let [edits (persistent!
+               (reduce-kv
+                (fn [m row w]
+                  (let [k (binding/retain row keys)
+                        group (get m k (get groups k))]
+                    (assoc! m k (edit-group sums indexes group row w))))
+                (transient {}) delta))]
     (reduce-kv
      (fn [[next-groups result] k edit]
        (let [g (finish-group terms k edit)
@@ -201,20 +216,27 @@
      [groups {}] edits)))
 
 (defn advance
-  "Apply a signed binding batch and return [new-projection tuple-delta].
+  "Apply a signed batch of bindings, an array that holds a binding and then
+   its weight for each change, in which a binding may come more than once.
+   Return [new-projection tuple-delta distinct], where distinct is the
+   number of different projected rows the batch changed the support of.
    Keep the previous result object whenever the visible answer is unchanged."
   [state changes]
-  (if (zero? (count changes))
-    [state {}]
-    (let [[support delta] (memberships state changes)
+  (if (zero? (alength changes))
+    [state {} 0]
+    (let [[support delta distinct] (memberships state changes)
           state (if (identical? support (:support state)) state (assoc state :support support))]
       (if (zero? (count delta))
-        [state {}]
+        [state {} distinct]
         (let [[state output] (if (:basis state)
                                (let [[groups out] (aggregate state delta)]
                                  [(assoc state :groups groups) out])
                                [state delta])
-              result (reduce-kv (fn [rows row w]
-                                  (if (pos? w) (conj rows row) (disj rows row)))
-                                (:result state) output)]
-          [(assoc state :result result) output])))))
+              ;; An aggregate can change its groups and leave its rows as they were.
+              result (if (zero? (count output))
+                       (:result state)
+                       (persistent!
+                        (reduce-kv (fn [rows row w]
+                                     (if (pos? w) (conj! rows row) (disj! rows row)))
+                                   (transient (:result state)) output)))]
+          [(assoc state :result result) output distinct])))))

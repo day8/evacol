@@ -84,6 +84,50 @@
       (is (fails? #(d/q [:find '?e :where ['?e :name value]] a))))
     (is (fails? #(d/derive a :bad {:type :keyword} '[:find ?e ?v :where [?e :tags ?v]])))))
 
+(deftest a-derived-attribute-given-two-values-names-the-lowest-entity
+  ;; One transaction gives eleven entities a second value of an attribute
+  ;; that may have one. The error names the lowest of them, in whatever
+  ;; order the transaction lists them. 64 is the first of these IDs in a
+  ;; hash map, so an order taken from a map would name it.
+  (let [ids (conj (vec (range 40 50)) 64)
+        a (-> (d/empty-db {:tags {:type :keyword :many? true}})
+              (d/db-with (for [id ids] [:db/add id :tags :east]))
+              (d/derive :only {:type :keyword} '[:find ?e ?v :where [?e :tags ?v]]))
+        refused (fn [tx]
+                  (try (d/db-with a tx) nil
+                       (catch cljs.core/ExceptionInfo e
+                         [(ex-message e) (select-keys (ex-data e) [:attribute :id :view])])))
+        lowest ["Updating view :only failed. Derived attribute produced multiple values"
+                {:attribute :only :id 40 :view :only}]]
+    (is (= 11 (count (d/q '[:find ?e ?v :where [?e :only ?v]] a))))
+    (is (= lowest (refused (for [id ids] [:db/add id :tags :west]))))
+    (is (= lowest (refused (for [id (reverse ids)] [:db/add id :tags :west]))))
+    (is (= lowest (refused (for [id [45 64 40 48]] [:db/add id :tags :west]))))
+    (is (= 64 (get-in (refused [[:db/add 64 :tags :west]]) [1 :id])))
+    ;; Registering the attribute over facts that break the rule names the lowest too.
+    (let [b (d/db-with (d/empty-db {:tags {:type :keyword :many? true}})
+                       (for [id ids t [:east :west]] [:db/add id :tags t]))]
+      (is (= 40 (try (d/derive b :only {:type :keyword} '[:find ?e ?v :where [?e :tags ?v]]) nil
+                     (catch cljs.core/ExceptionInfo e (:id (ex-data e)))))))))
+
+(deftest replacing-a-value-on-many-entities-keeps-the-attribute-of-each
+  ;; One transaction replaces the age of twenty people. Each replacement is
+  ;; a fact removed and a fact added, and with more than eight pairs the
+  ;; changes of the column are met in the order of a hash map, so for some
+  ;; people the removed fact comes after the added one. Every one of them
+  ;; still has :age among its attributes, which a pull of everything and the
+  ;; retraction of the entity both read.
+  (let [ids (range 1 21)
+        a (d/db-with (d/empty-db {:name {:type :string} :age {:type :int}})
+                     (for [i ids] {:db/id i :name (str "P" i) :age (+ 20 i)}))
+        b (d/db-with a (mapv (fn [i] [:db/add i :age (+ 1000 i)]) ids))
+        pulled (map first (d/q '[:find (pull ?e [*]) :where [?e :name _]] b))
+        gone (d/db-with b (mapv (fn [i] [:db/retractEntity i]) ids))]
+    (is (= 20 (count (filter :age pulled))))
+    (is (= (set (for [i ids] {:db/id i :name (str "P" i) :age (+ 1000 i)})) (set pulled)))
+    (is (= #{} (d/q '[:find ?e ?a :where [?e :age ?a]] gone)))
+    (is (= #{} (d/q '[:find ?e ?n :where [?e :name ?n]] gone)))))
+
 (deftest scalar-inputs-and-dictionary-codes
   (let [query '[:find ?n :in $ ?floor :where
                 [?e :salary ?v] [(>= ?v ?floor)] [?e :name ?n]]

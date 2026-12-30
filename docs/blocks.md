@@ -421,8 +421,8 @@ entity gains or loses an attribute.
 
 A new block shares an array with the block it replaces when the change
 leaves the contents of that array exactly right. The engine recognises
-the cases below. In each, the entity concerned has a single row in the
-block.
+the cases below. In each but the last, the entity concerned has a
+single row in the block.
 
 | Change within one block | Arrays written | Arrays shared |
 | --- | --- | --- |
@@ -431,15 +431,49 @@ block.
 | The only row with a value changed to a value new to the block | Dictionary | E and the codes |
 | A direct string changed to a string new to the block | Direct strings | E |
 | One fact appended after the last ID of a block that is not full | V, and E when offsets are needed | The dictionary |
-| The only fact of an entity removed | V, and E when offsets are needed | The dictionary |
 | One fact appended after the last ID of a full block | A new block of one row | The full block |
+| Rows removed, and none added | V, and E when offsets are needed | The dictionary |
 
-The last three rows apply when that fact is the transaction's only
-change to the table. An appended value must already be in the
-dictionary, and a removed value must still occur in another row. A
-dictionary is shared only while every entry is in use and no new entry
-is needed. Strings stay in a direct array only while they remain
-distinct, and behind a dictionary only while one of them repeats.
+The two rows for an appended fact apply when that fact is the
+transaction's only change to the table, and the appended value must
+already be in the dictionary. A dictionary is shared only while every
+entry is in use and no new entry is needed. Strings stay in a direct
+array only while they remain distinct, and behind a dictionary only
+while one of them repeats.
+
+The last row covers any number of removals from one block, of one
+entity or of many, whatever the transaction does to the table's other
+blocks. The rows that stay are copied to new arrays in one pass, in
+the order they had. A row that stays keeps its code, so the dictionary
+is shared when each of its entries still occurs among those rows. When
+an entry would go unused, or the strings that stay would all be
+distinct, the block is packed again and gets a dictionary of its own.
+A block that loses every row is dropped.
+
+For example, the transaction below removes three of six departments.
+Both entries of the dictionary still occur among the three rows that
+stay. The first block has six bytes of codes. The second has three,
+and three bytes of offsets because its IDs are no longer consecutive.
+The two blocks share one dictionary, so `d/retained-info` counts two
+entries and not four.
+
+```clojure
+(def crew
+  (d/db-with (d/empty-db {:dept {:type :keyword}})
+             (for [id (range 1 7)]
+               {:db/id id :dept (if (odd? id) :engineering :sales)})))
+
+(def smaller
+  (d/db-with crew [[:db/retract 2 :dept]
+                   [:db/retract 3 :dept]
+                   [:db/retract 6 :dept]]))
+
+(vec (d/datoms smaller :dept))
+;; => [[1 :engineering] [4 :sales] [5 :engineering]]
+
+(d/retained-info [crew smaller] :dept)
+;; => {:bytes 12 :buffers 3 :blocks 2 :dictionary-entries 2}
+```
 
 The same sharing applies to several replacements in one block. Each
 addition must replace the single row of a different entity, every old

@@ -6,7 +6,7 @@
 ;; Entries hold no reference to readers, parent snapshots or results.
 (defonce ^:private indexes (js/WeakMap.))
 
-(defn- relation [db source]
+(defn relation [db source]
   (or (get-in db [:tables source]) (get-in db [:views source])))
 
 (defn- entry [db source cols]

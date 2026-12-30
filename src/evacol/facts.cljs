@@ -809,6 +809,14 @@
     (catch :default error
       (if (identical? error again) again (throw error)))))
 
+(defn- note-change
+  "Add the change of one fact to the changes of its attribute. They are
+   kept in a transient map until the whole transaction has been read."
+  [d a pair w]
+  (let [held (get d a)
+        next-held (assoc! (or held (transient {})) pair w)]
+    (if (identical? held next-held) d (assoc d a next-held))))
+
 (defn transaction
   "The net changes of an ordered transaction, the highest ID it used and
    the real ID of each temporary ID."
@@ -829,6 +837,9 @@
         real (settle alloc false)
         cells (if real (resolve-cells db alloc real staged) staged)]
     [(reduce-kv
+      (fn [m a held] (assoc m a (persistent! held)))
+      {}
+      (reduce-kv
       (fn [d e fields]
         (reduce-kv
          (fn [d a after]
@@ -836,17 +847,17 @@
              (let [before (storage/lookup (table db a) e)]
                (if (= before after)
                  d
-                 (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
-                   (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before))))))
+                 (let [d (reduce #(note-change %1 a [e %2] -1) d (set/difference before after))]
+                   (reduce #(note-change %1 a [e %2] 1) d (set/difference after before)))))
              (let [before (storage/lookup-one (table db a) e)
                    v (first after)]
                (if (= before v)
                  d
-                 (assoc d a (cond-> (get d a {})
-                              (some? before) (assoc [e before] -1)
-                              (some? v) (assoc [e v] 1)))))))
+                 (cond-> d
+                   (some? before) (note-change a [e before] -1)
+                   (some? v) (note-change a [e v] 1))))))
          d fields))
-      {} cells)
+      {} cells))
      (.-top alloc)
      (reported alloc real)]))
 
@@ -893,21 +904,34 @@
           t (storage/apply-delta (table db a) changes)
           many? (:many? spec)
           dir (:directory db)
-          touched (reduce-kv
-                   (fn [m [e v] w]
-                     (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
-                     (assoc m e (or (pos? w) (get m e false))))
-                   {} changes)]
+          ;; Each entity the changes name, and whether a fact was added to it.
+          ;; The IDs are numbers, so a plain map can hold them. It is dropped
+          ;; when this column has been staged.
+          ^js touched (js/Map.)
+          ;; A derived attribute of one value must not be given two. Of the
+          ;; entities that would be, the error names the one with the lowest
+          ;; ID, whatever order the changes arrive in.
+          single? (and derived? (not many?))
+          broken (when single? (volatile! nil))]
       (reduce-kv
-       (fn [_ e added?]
-         (when (and derived? (not many?) added? (> (count (storage/lookup t e)) 1))
-           (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
-         (let [fields (or (.get edits e) (get dir e) #{})]
-           (if added?
-             (when-not (contains? fields a) (.set edits e (conj fields a)))
-             (when (or (not many?) (empty? (storage/lookup t e)))
-               (.set edits e (disj fields a))))))
-       nil touched)
+       (fn [_ pair w]
+         (let [e (nth pair 0)]
+           (when (and (:unique? spec) (pos? w)) (check-unique spec a t (nth pair 1)))
+           (.set touched e (or (pos? w) (true? (.get touched e))))
+           nil))
+       nil changes)
+      (.forEach touched
+                (fn [added? e]
+                  (when (and single? added? (> (count (storage/lookup t e)) 1)
+                             (or (nil? @broken) (< e @broken)))
+                    (vreset! broken e))
+                  (let [fields (or (.get edits e) (get dir e) #{})]
+                    (if added?
+                      (when-not (contains? fields a) (.set edits e (conj fields a)))
+                      (when (or (not many?) (empty? (storage/lookup t e)))
+                        (.set edits e (disj fields a)))))))
+      (when-some [e (when single? @broken)]
+        (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
       (raise (assoc-in db [:tables a] t) top))))
 
 (defn publish

@@ -907,26 +907,78 @@
           (if group m (assoc! m k bucket))))
       (transient {}) delta))))
 
+(defn- trimmed
+  "Table t with block b, at key k, rebuilt without the rows that delta takes
+   away, when nothing is added to the block and its layout can stay. The
+   rows that stay are copied across in one pass: none is made a pair, and
+   nothing is sorted or coded again. Nil sends the block to the packer: when
+   it would be left empty, when a code of its dictionary would go unused, or
+   when its strings would all be distinct."
+  [t k ^Block b losing delta removed]
+  (let [n (length b)
+        m (- n removed)]
+    (when (pos? m)
+      (let [vs (.-vs b)
+            dict (.-dictionary b)
+            kind (:type t)
+            source (or vs dict)
+            values (if vs (new (.-constructor vs) m) (js/Array. m))
+            ids (js/Array. m)
+            kept (loop [i 0 j 0]
+                   (if (== i n)
+                     j
+                     (let [e (entity-at b i)]
+                       (cond
+                         (and (.has losing e) (contains? delta [e (value-at b i)])) (recur (inc i) j)
+                         (== j m) (inc m)
+                         :else (do (aset values j (aget source i))
+                                   (aset ids j e)
+                                   (recur (inc i) (inc j)))))))]
+        (when (and (== kept m)
+                   (or (nil? vs) (nil? dict) (= kind :boolean)
+                       (and (or (not= kind :string) (> m (alength dict)))
+                            (let [used (js/Uint8Array. (alength dict))]
+                              (dotimes [j m] (aset used (aget values j) 1))
+                              (neg? (.indexOf used 0))))))
+          (let [base (aget ids 0)
+                es (code-buffer (inc (- (aget ids (dec m)) base)) m)
+                dense? (loop [j 0 dense? true]
+                         (if (== j m)
+                           dense?
+                           (let [offset (- (aget ids j) base)]
+                             (aset es j offset)
+                             (recur (inc j) (and dense? (== j offset))))))
+                ^Block next-block (if vs
+                                    (Block. base (when-not dense? es) values dict)
+                                    (Block. base (when-not dense? es) nil values))]
+            (-> t
+                (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
+                (update :rows plus (- removed))
+                (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))
+
 (defn- rewrite [t k bucket delta]
   (let [additions (aget bucket 0)]
     (if-let [token (get (:blocks t) k)]
-      (let [^Block b (block token)]
-        (if-let [patched (replacement b additions (aget bucket 1) delta)]
-          (assoc-in t [:blocks k] (seal patched))
-          ;; Additions are absent facts, so a row can only match a removal.
-          ;; Only a row of an entity that loses one is looked up in delta,
-          ;; and a block with no removal keeps every row.
-          (let [losing (aget bucket 2)]
-            ;; Only the transaction-local additions array is mutable.
-            (dotimes [i (length b)]
-              (let [pair (row-at b i)]
-                (when-not (and losing (.has losing (nth pair 0)) (contains? delta pair))
-                  (.push additions pair))))
-            (pack (-> t
-                      (update :blocks dissoc k)
-                      (update :rows plus (- (length b)))
-                      (update :bytes plus (- (block-bytes b))))
-                  additions))))
+      (let [^Block b (block token)
+            losing (aget bucket 2)]
+        (or (when-let [patched (replacement b additions (aget bucket 1) delta)]
+              (assoc-in t [:blocks k] (seal patched)))
+            (when (zero? (alength additions))
+              (trimmed t k b losing delta (aget bucket 1)))
+            ;; Additions are absent facts, so a row can only match a removal.
+            ;; Only a row of an entity that loses one is looked up in delta,
+            ;; and a block with no removal keeps every row.
+            (do
+              ;; Only the transaction-local additions array is mutable.
+              (dotimes [i (length b)]
+                (let [pair (row-at b i)]
+                  (when-not (and losing (.has losing (nth pair 0)) (contains? delta pair))
+                    (.push additions pair))))
+              (pack (-> t
+                        (update :blocks dissoc k)
+                        (update :rows plus (- (length b)))
+                        (update :bytes plus (- (block-bytes b))))
+                    additions))))
       (pack t additions))))
 
 (defn apply-delta
