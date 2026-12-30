@@ -731,9 +731,13 @@
       (is (= {:builds 1 :advances 3 :skips 0} (counts)))
       (is (identical? shown (read! aside)))
       (is (= {:builds 1 :advances 3 :skips 1} (counts)))
-      ;; Other arguments in this reaction run a fresh query and leave its state alone.
+      ;; Other arguments in this reaction run a fresh query and leave its
+      ;; state alone, however often their vector is given.
       (vreset! given [:team "B"])
-      (let [later (d/db-with aside [{:db/id 20 :team "B"}])]
+      (let [later (d/db-with aside [{:db/id 20 :team "B"}])
+            later-still (d/db-with later [{:db/id 21 :team "B"} {:db/id 22 :team "A"}])]
+        (is (= #{[3] [20]} (read! later)))
+        (is (= #{[3] [20] [21]} (read! later-still)))
         (is (= #{[3] [20]} (read! later)))
         (is (= {:builds 1 :advances 3 :skips 1} (counts)))
         ;; The same arguments in another vector are the reaction's own again.
@@ -768,3 +772,54 @@
       (is (= {:builds 1 :advances 1 :skips 0}
              (select-keys (live/status read!) [:builds :advances :skips]))))
     (close!)))
+
+(deftest a-reaction-closed-by-its-own-arguments-takes-nothing-from-other-readers
+  ;; A lazy sequence among the arguments is realised when the arguments are
+  ;; compared, or when a first read builds, and realising it can run code
+  ;; that closes the reaction. The closing has released the state, so the
+  ;; read must not follow that state, or it would let go a second time of
+  ;; a place among the readers and of an index that others hold.
+  (let [by-teams '[:find ?e :in $ [?t ...] :where [?e :team ?t]]
+        peers '[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t] [(not= ?e ?peer)]]
+        teams-handler (live/query [] by-teams)
+        peers-handler (live/query [] peers)
+        counts #(select-keys (live/status %) [:builds :advances :skips])]
+    (let [db (example)
+          given (volatile! [:teams ["A" "B"]])
+          [closing close-closing!] (reaction #(teams-handler % @given))
+          [same close-same!] (reaction #(teams-handler % [:teams ["A" "B"]]))
+          [other close-other!] (reaction #(peers-handler % [:peers]))]
+      (closing db)
+      (same db)
+      (other db)
+      (is (= 3 (readers same) (readers other)))
+      (let [child (d/db-with db [{:db/id 3 :team "A"}])]
+        (vreset! given [:teams (lazy-seq (close-closing!) (list "A" "B"))])
+        (is (= (d/q by-teams child ["A" "B"]) (closing child)))
+        (is (nil? (live/status closing)))
+        ;; The two others are where they were, and go on from there.
+        (is (= {:builds 1 :advances 0 :skips 0} (counts same) (counts other)))
+        (is (= 2 (readers same) (readers other)))
+        (is (= (d/q by-teams child ["A" "B"]) (same child)))
+        (is (= (d/q peers child) (other child)))
+        (is (= {:builds 1 :advances 1 :skips 0} (counts same) (counts other)))
+        (let [grandchild (d/db-with child [{:db/id 4 :team "B"}])]
+          (is (= (d/q by-teams grandchild ["A" "B"]) (same grandchild)))
+          (is (= (d/q peers grandchild) (other grandchild)))
+          (is (= {:builds 1 :advances 2 :skips 0} (counts same) (counts other)))
+          (is (= 2 (readers same) (readers other)))
+          (close-same!)
+          (close-other!)
+          (is (not-any? transition/observed? [db child grandchild]))
+          (is (not-any? team-index [db child grandchild])))))
+    ;; A first read builds, and the build realises the sequence. A reaction
+    ;; that this closes is left with no state, no place among the readers
+    ;; and no index.
+    (let [db (example)
+          close (volatile! nil)
+          [read! close!] (reaction #(teams-handler % [:teams (lazy-seq (@close) (list "A" "B"))]))]
+      (vreset! close close!)
+      (is (= (d/q by-teams db ["A" "B"]) (read! db)))
+      (is (nil? (live/status read!)))
+      (is (not (transition/observed? db)))
+      (is (not (team-index db))))))

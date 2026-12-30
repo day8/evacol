@@ -21,14 +21,15 @@
 ;; place as it follows a database, and only a build makes another. Nothing
 ;; outside this namespace is given one.
 ;;
-;; handler and inputs say whose state it is, and query-v is the vector that
-;; inputs were last cut from. seat is this reader's place among the readers
-;; of db. shown is what the subscription sees and deps the plan's :deps as
-;; an array. The rest are the counters that `status` reports: marks says
-;; which of :last-work and :last-batches the map has, and in which order.
+;; handler and inputs say whose state it is, and query-v is a vector whose
+;; arguments were found equal to inputs. db is the database the state reads,
+;; and the state is counted among the readers of db. shown is what the
+;; subscription sees and deps the plan's :deps as an array. The rest are
+;; the counters that `status` reports: marks says which of :last-work and
+;; :last-batches the map has, and in which order.
 (deftype State [handler ^:mutable inputs ^:mutable query-v
-                ^:mutable db ^:mutable seat ^:mutable arrangements
-                ^:mutable plan ^:mutable shown ^:mutable deps
+                ^:mutable db ^:mutable arrangements
+                ^:mutable plan ^:mutable shown deps
                 builds ^:mutable advances ^:mutable skips
                 ^:mutable work ^:mutable batches ^:mutable marks])
 
@@ -54,7 +55,7 @@
     (vreset! owner replacement)
     (when (instance? State state)
       (shared/release! (.-db state) (.-arrangements state))
-      (transition/release! (.-db state) (.-seat state)))))
+      (transition/release! (.-db state)))))
 
 (defn- rows [plan] (get-in plan [:projection :result]))
 
@@ -65,7 +66,8 @@
   (if (some? (:shape plan)) (:shown plan) (rows plan)))
 
 (defn- build
-  "A state for db that holds no index and no seat yet."
+  "A state for db that holds no index yet and is not counted among the
+   readers of db."
   [db query inputs handler ^State old]
   ;; Select only indexes this plan reads. Each may already be maintained
   ;; by the database or by a different reaction on the same source value.
@@ -82,7 +84,7 @@
                plan)
         ;; The value shown before stands where its rows do.
         plan (if (and (:shape plan) before) (shape/carry before plan) plan)]
-    (State. handler inputs nil db nil (:arrangements prepared)
+    (State. handler inputs nil db (:arrangements prepared)
             plan (result plan) (to-array (:deps plan))
             (if old (inc (.-builds old)) 1) (if old (.-advances old) 0) (if old (.-skips old) 0)
             nil nil 0)))
@@ -116,20 +118,19 @@
    its plan was left with, and let the one before go."
   [^State state next-db arrangements]
   (let [db (.-db state)
-        held (.-arrangements state)
-        seat (.-seat state)]
+        held (.-arrangements state)]
     (if (and (identical? arrangements held) (settled? db next-db held))
       ;; Nothing the arrangements index has changed, so they are held as before.
-      (do (set! (.-seat state) (transition/observe! next-db))
+      (do (transition/observe! next-db)
           (set! (.-db state) next-db))
       ;; Take the new references first since unchanged columns may be
       ;; shared across edits.
       (let [indexes (shared/retain! next-db arrangements)]
-        (set! (.-seat state) (transition/observe! next-db))
+        (transition/observe! next-db)
         (set! (.-db state) next-db)
         (set! (.-arrangements state) indexes)
         (shared/release! db held)))
-    (transition/release! db seat)))
+    (transition/release! db)))
 
 (defn- follow!
   "Take a state to next-db by the changes handed to it. Nothing of the
@@ -138,17 +139,14 @@
   (let [changes (transition/changes handed)
         arrangements (.-arrangements state)]
     (if (reads? (.-deps state) changes)
-      (let [plan (.-plan state)
-            before (assoc (.-db state) :arrangements arrangements)
+      (let [before (assoc (.-db state) :arrangements arrangements)
             prepared (assoc next-db :arrangements arrangements)
             after (if (seq arrangements)
                     (let [reuse (shared/lookup next-db)]
                       (reduce-kv #(q/maintain %1 %2 %3 reuse) prepared changes))
                     prepared)
-            [next-plan _ work] (flow/advance before after plan changes)]
+            [next-plan _ work] (flow/advance before after (.-plan state) changes)]
         (move! state next-db (:arrangements after))
-        (when-not (identical? (:deps next-plan) (:deps plan))
-          (set! (.-deps state) (to-array (:deps next-plan))))
         (set! (.-plan state) next-plan)
         (set! (.-shown state) (result next-plan))
         (set! (.-advances state) (inc (.-advances state)))
@@ -162,19 +160,27 @@
     (set! (.-batches state) (transition/span handed))
     (.-shown state)))
 
-(defn- evaluate! [owner ^State state db query inputs handler]
+(defn- evaluate!
+  "The answer for db. state is what the owner held when this read began:
+   nil, or the state of this handler and these arguments."
+  [owner ^State state db query inputs handler]
   (if (and state (identical? db (.-db state)))
     (.-shown state)
-    (if-some [handed (when state (transition/handoff (.-seat state) db))]
+    (if-some [handed (when state (transition/handoff (.-db state) db))]
       (follow! state db handed)
       ;; First read, undo, restore or an expired handoff.
       ;; Never guess a delta from an ID.
       (let [^State built (build db query inputs handler state)]
-        ;; Publish only after the whole query succeeds. Take the new
-        ;; references first since unchanged columns may be shared across edits.
-        (set! (.-arrangements built) (shared/retain! db (.-arrangements built)))
-        (set! (.-seat built) (transition/observe! db))
-        (release! owner built)
+        ;; A build realises a lazy sequence among the arguments, which runs
+        ;; code of the caller's. If that closed the reaction or read it
+        ;; again, the owner no longer holds what this read began with, and
+        ;; the answer is given without being kept.
+        (when (identical? state @owner)
+          ;; Publish only after the whole query succeeds. Take the new
+          ;; references first since unchanged columns may be shared across edits.
+          (set! (.-arrangements built) (shared/retain! db (.-arrangements built)))
+          (transition/observe! db)
+          (release! owner built))
         (.-shown built)))))
 
 (defn query
@@ -195,12 +201,17 @@
             ;; Only the first may use this reaction's incremental state.
             ^State state (when (and (instance? State old) (identical? handler (.-handler old))) old)
             ;; re-frame2 hands a reaction the same query vector every time.
-            ;; Its arguments were compared when it was first seen.
+            ;; A vector whose arguments were found equal to the state's is
+            ;; known by identity from then on.
             known? (and state (identical? query-v (.-query-v state)))]
         (if (and known? (identical? db (.-db state)))
           (.-shown state)
           (let [inputs (if known? (.-inputs state) (subvec query-v 1))
-                own? (and owner (or (nil? old) known? (and state (= inputs (.-inputs state)))))]
+                ;; Comparing the arguments realises a lazy sequence among
+                ;; them, which runs code of the caller's. The state is still
+                ;; this reaction's only if the owner holds it afterwards.
+                own? (and owner (or (nil? old) known?
+                                    (and state (= inputs (.-inputs state)) (identical? state @owner))))]
             (cond
               (nil? db) (do (when (and own? old) (release! owner nil)) (q/blank query-form))
               (not own?) (do
@@ -210,10 +221,14 @@
                                (js/console.warn "live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
                            (apply d/q query-form db inputs))
               :else (try
-                      (when (and state (not known?))
-                        (set! (.-inputs state) inputs)
-                        (set! (.-query-v state) query-v))
-                      (evaluate! owner state db query-form inputs handler)
+                      (let [shown (evaluate! owner state db query-form inputs handler)]
+                        ;; The state has served a vector whose arguments are
+                        ;; its own. A state that was built again is another
+                        ;; object, which meets the vector at its next read.
+                        (when (and state (not known?))
+                          (set! (.-inputs state) inputs)
+                          (set! (.-query-v state) query-v))
+                        shown)
                       (catch :default error
                         (release! owner nil)
                         (throw error))))))))))

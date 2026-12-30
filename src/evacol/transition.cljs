@@ -25,23 +25,18 @@
   (or (.has observed db)
       (boolean (some (fn [^Seat seat] (.-mailbox seat)) (.get pending db)))))
 
-(defn observe!
-  "Count one more reader of db. Returns the seat, which the reader may hand
-   back to release! and to handoff."
-  [db]
+(defn observe! [db]
   (if-some [^Seat seat (.get observed db)]
-    (do (set! (.-readers seat) (inc (.-readers seat))) seat)
-    (let [seat (Seat. 1 (js/WeakMap.))]
-      (.set observed db seat)
-      seat)))
+    (set! (.-readers seat) (inc (.-readers seat)))
+    (.set observed db (Seat. 1 (js/WeakMap.))))
+  nil)
 
-(defn release!
-  ([db] (when-some [seat (.get observed db)] (release! db seat)))
-  ([db ^Seat seat]
-   (when (zero? (set! (.-readers seat) (dec (.-readers seat))))
-     (set! (.-mailbox seat) nil)
-     (.delete observed db))
-   nil))
+(defn release! [db]
+  (when-some [^Seat seat (.get observed db)]
+    (when (zero? (set! (.-readers seat) (dec (.-readers seat))))
+      (set! (.-mailbox seat) nil)
+      (.delete observed db)))
+  nil)
 
 (defn- net-change [prior changes]
   (reduce-kv
@@ -82,11 +77,12 @@
   nil)
 
 (defn handoff
-  "What is kept of the way from the database of this seat to child, or nil.
-   Every reader of the one database is given the same object."
-  [^Seat seat child]
-  (when-some [mailbox (.-mailbox seat)]
-    (when-some [found (.get mailbox child)] found)))
+  "What is kept of the way from parent to child, or nil. Every reader of
+   parent is given the same object, to read with `changes` and `span`."
+  [parent child]
+  (when-some [^Seat seat (.get observed parent)]
+    (when-some [mailbox (.-mailbox seat)]
+      (when-some [found (.get mailbox child)] found))))
 
 (defn changes [^Handoff handed]
   (if-some [net (.-net handed)]
@@ -96,5 +92,4 @@
 (defn span [^Handoff handed] (count (.-batches handed)))
 
 (defn between [parent child]
-  (when-some [seat (.get observed parent)]
-    (when-some [handed (handoff seat child)] (changes handed))))
+  (when-some [handed (handoff parent child)] (changes handed)))
