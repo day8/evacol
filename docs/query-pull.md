@@ -73,9 +73,9 @@ and the maps are made once the rows are known. Three things follow.
   and `:with` works as it does elsewhere.
 * **The entities are pulled together.** Each distinct entity of a
   column is pulled once, in [one batch](pull-many.md#nested-batches) for
-  the column, however many rows it stands in. The batch takes the
-  entities in ascending order of ID, and reads as one
-  [`d/pull-many`](pull-many.md#pull-many) call over them would.
+  the column, however many rows it stands in. The batch is read as one
+  [`d/pull-many`](pull-many.md#pull-many) call over those entities
+  would read it.
 
 ```clojure
 (d/q '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]] db)
@@ -90,7 +90,7 @@ and the maps are made once the rows are known. Three things follow.
 The map in a row always holds `:db/id`. `d/pull` returns `nil` for an
 ID with no facts, and a row cannot leave its column out, so an entity
 with no facts gives a map of its ID alone. That is also what a
-[nested pattern returns](pull-references.md#nested) for a reference to such an
+[nested pattern returns](pull-references.md#nested-many) for a reference to such an
 entity. In the query below the IDs are inputs, and 999 names nothing.
 
 ```clojure

@@ -64,7 +64,7 @@ below returns everyone under Maya.
 ## A number in place of the dots sets a depth { #recursion-depth }
 
 A positive integer in place of `...` sets a **depth**. `{:manager 2}`
-expands two levels below the entity being pulled. A reference past the
+expands two levels from the entity being pulled. A reference past the
 last level is still returned, as a map of its ID alone.
 
 The first pull below follows `:manager` from Nora for one level, and
@@ -114,7 +114,7 @@ A reference that is not expanded always looks the same, then: a map
 holding `:db/id` and nothing else. That is also how
 [a target with no facts](pull-references.md#nested-many) comes back.
 
-The length of a chain sets no limit of its own: `d/pull` follows one
-that is thousands of entities long and returns all of it. The pull
-reference gives
+A chain can be long. Along a single-valued reference such as
+`:manager`, `d/pull` returns a chain of 20,000 entities whole, which
+is the longest that the tests follow. The pull reference gives
 [the rules for several recursive keys and for an entity reached along two paths](pull-reference.md#recursion-rules).

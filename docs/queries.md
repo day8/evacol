@@ -471,8 +471,9 @@ rows, since a smaller set compares its rows and hashes none. A view
 meets it whatever its size: it hashes each map as the map enters, so
 `d/materialise` throws for a map that deep, and the view rejects the
 transaction that would nest one that deep. A recursion with a depth,
-such as `{:manager 100}`, keeps the map shallow, and `d/pull` returns
-a chain of any length.
+such as `{:manager 100}`, keeps the map shallow, and `d/pull` puts no
+map in a row: along a single-valued reference it returns a chain of
+20,000 entities whole, which is the longest that the tests follow.
 
 A fresh query in the
 [collection, the tuple or the scalar form](query-pull.md#pull-forms)

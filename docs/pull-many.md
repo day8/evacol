@@ -80,10 +80,10 @@ position.
 order unless the query
 [asks for one](query-order.md#order-and-limit). Where the caller
 chooses the order in which entities are displayed, it does so by
-sorting the IDs taken from those rows. When only part of a long list
-is on screen, it is cheapest to cut the sorted IDs down to that
-**window** before pulling, so that maps are built only for the
-entities that will be shown.
+sorting those rows and taking the IDs from them in that order. When
+only part of a long list is on screen, it is cheapest to cut the
+sorted IDs down to that **window** before pulling, so that maps are
+built only for the entities that will be shown.
 
 The example below finds every employee with their name, sorts the rows
 by name, keeps the first two IDs as the visible window and pulls
@@ -103,6 +103,10 @@ The query matched three employees and `d/pull-many` built two maps,
 Bob's before Maya's as the window has them. Nora's was never
 assembled.
 
+The order of the IDs changes what the call costs and never what it
+returns. The pull reference gives
+[how a batch is read for each order of its IDs](pull-reference.md#reading).
+
 A query can also return the maps in its rows, with a
 [pull expression in `:find`](query-pull.md).
 
@@ -115,8 +119,9 @@ It then collects the IDs that their references lead to and reads the
 next level once for all of them. A pattern three levels deep therefore
 costs three such reads, however many entities were asked for.
 
-An entity that several others refer to is read once and its map is
-built once. Every reference to it holds that same map.
+An entity that several others refer to through the same reference of
+the pattern is read once and its map is built once. Each of those
+references holds that same map.
 
 In the database below, Bob and Nora both report to Maya. The pull asks
 for the two of them with their manager.

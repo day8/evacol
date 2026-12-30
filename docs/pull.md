@@ -62,7 +62,7 @@ any entity with it. The pattern below serves two employees.
 
 Most elements of a pattern are attributes declared in the schema, and
 the result has an entry for each one the entity has. Two other
-elements have a meaning of their own.
+elements, `*` and `:db/id`, have a meaning of their own.
 
 * **`*`** is the **wildcard**. It asks for every attribute the entity
   has. It is a symbol, so the pattern is quoted to pass it as data:
@@ -115,8 +115,7 @@ decide its content.
   [An absent value](values.md#missing-values) is the absence of a
   fact.
 * **A missing entity is `nil`.** An entity exists while at least one
-  fact has it as its entity. Being the value of another entity's
-  reference is not enough.
+  fact has it as its entity.
 * **A reference comes back as an ID.** Pull returns the number.
   Returning the entity it names takes
   [a map in the pattern](pull-references.md#nested).

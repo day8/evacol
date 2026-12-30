@@ -1,11 +1,10 @@
 # Pull across references: nested maps and reverse references
 
-A [reference](eav.md#references) is a fact whose value is another
-entity's ID, and a plain attribute in a
-[pull pattern](pull.md#attribute-vector) returns that ID. A **map** in
-the pattern returns the entity as well: the pull follows the reference
-and puts the map of the entity it names inside the map of the entity
-that refers to it.
+A [reference](eav.md#references) names another entity by its ID, and a
+plain attribute in a [pull pattern](pull.md#attribute-vector) returns
+that ID. A **map** in the pattern returns the entity as well: the pull
+follows the reference and puts the map of the entity it names inside
+the map of the entity that refers to it.
 
 A pattern can also read a reference from its other end, with an
 underscore before the attribute's name. One pull then returns an
@@ -37,9 +36,10 @@ reports to Maya, and Nora reports to Bob.
 ## A map in the pattern follows a reference { #nested }
 
 A map in the pattern has a reference attribute as its key and a second
-pattern as its value. The pull applies the second pattern to the
-entity that the reference names, and puts the resulting map where the
-ID would have been.
+pattern, the **inner pattern**, as its value. The pull applies the
+inner pattern to the entity that the reference names, and puts the
+resulting map where the ID would have been. A pattern that holds such
+a map is a **nested pattern**.
 
 `{:manager [:name]}` therefore reads “follow `:manager` and return the
 `:name` found there”. The pull below asks for Bob's name and for the
@@ -52,13 +52,11 @@ name of his manager.
 
 The inner map is what `(d/pull staff [:name] 101)` returns. It follows
 the [rules of any pull result](pull.md#result), so it carries Maya's
-`:db/id` and leaves out what she lacks. Three rules cover the rest.
+`:db/id` and leaves out what she lacks. Three rules follow.
 
 * **The inner pattern is a pattern like any other.** It can be `[]`,
   it can hold `*`, and it can hold maps of its own, so one pull can
   follow references as deep as the pattern is written.
-  [Three dots](pull-recursion.md#recursion) in place of the inner
-  pattern follow a reference for as long as it leads somewhere.
 * **An entity without the reference has no entry for it.** The
   attribute is missing, and a missing attribute is left out.
 * **Only a reference can be followed.** The key of the map must be an
@@ -66,7 +64,7 @@ the [rules of any pull result](pull.md#result), so it carries Maya's
 
 When a pattern names the same reference plainly and in a map, the map
 decides. That lets `*` return every attribute while a map expands one
-of them.
+of them. A map can hold several references, each with its own pattern.
 
 The pulls below go two references deep, combine the wildcard with a
 map, and ask for the manager of Maya, who has none.
@@ -93,7 +91,11 @@ for. `:name` is a string, so it can't be followed.
 ;; => "A nested pull needs a reference attribute"
 ```
 
-## A many-valued reference returns a set of maps { #nested-many }
+The pull reference gives
+[what decides when a pattern names one attribute twice](pull-reference.md#pattern-elements)
+and [every message that refuses a pattern](pull-reference.md#messages).
+
+## A many-valued reference returns a set of maps, and a target with no facts a map of its ID alone { #nested-many }
 
 A [many-valued](eav.md#many-values) reference names several entities.
 Followed by a map in the pattern, it comes back as a set of maps, one
@@ -131,10 +133,13 @@ A reference is a fact about the entity that refers. Bob's fact
 him. A pull of Maya can still ask who refers to her. An underscore
 before the attribute's name turns the reference around: **`:_manager`**
 stands for every entity whose `:manager` is the entity being pulled.
-In a namespaced attribute the underscore goes before the name, so
-`:org/_parent` reads `:org/parent` backwards.
+A reference read this way is a **reverse reference**. In a namespaced
+attribute the underscore goes before the name, so `:org/_parent` reads
+`:org/parent` backwards. The attribute must be a reference: `:_name`
+throws, because `:name` holds a string.
 
-It goes in the two places where a reference attribute goes.
+An attribute written with the underscore goes in the two places where
+a reference attribute goes.
 
 * **As a plain element**, `:_manager` returns the IDs of those
   entities.
@@ -146,7 +151,8 @@ number of entities can refer to the same one. That holds whether
 `:manager` is single-valued or many-valued. When no entity refers to
 this one, the key is left out.
 
-The pulls below ask who reports to each of the three employees.
+The pulls below ask who reports to each of the three employees. The
+last writes the underscore before `:name`.
 
 ```clojure
 (d/pull staff [:name :_manager] 101)
@@ -155,25 +161,26 @@ The pulls below ask who reports to each of the three employees.
 ;; => {:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}
 (d/pull staff [:name :_manager] 103)
 ;; => {:db/id 103 :name "Nora"}
+(try (d/pull staff [:name :_name] 101)
+     (catch :default error (ex-message error)))
+;; => "A reverse pull needs a reference attribute"
 ```
 
 Maya's map holds the set of IDs `#{102}`. Bob's holds a set of one
 map, for Nora. Nobody reports to Nora, so her map has no `:_manager`
-key.
+key. `:_name` is refused whichever entity is asked for.
 
 Two limits apply.
 
 * **`*` does not include it.** The wildcard returns the entity's own
   attributes. A reference read backwards has to be named.
-* **The entity must have facts of its own.**
-  [An entity exists](pull.md#result) while a fact has it as its
-  entity. An ID that other entities refer to, and that has no facts,
-  still pulls as `nil`.
+* **The entity must have facts of its own.** Being referred to gives
+  an entity no [existence](pull.md#result), so member `104` below
+  pulls as `nil`.
 
 Below, the wildcard says nothing of who reports to Maya until
 `:_manager` stands beside it. In `teams`, `:members` is many-valued
-and is read backwards in the same way. Member `104` is named by the
-team and has no facts, so it pulls as `nil` whatever the pattern asks.
+and is read backwards in the same way.
 
 ```clojure
 (d/pull staff '[*] 101)

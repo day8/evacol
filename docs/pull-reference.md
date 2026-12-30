@@ -1,9 +1,9 @@
 # Pull reference: pattern elements, results, how entities are read and messages
 
-`d/pull` returns the facts of one entity as a map, and `d/pull-many`
-returns such a map for each entity of a collection. Both take a
-**pattern**, a vector that says which attributes to return and which
-references to follow.
+[`d/pull`](api.md#pull) returns the facts of one entity as a map, and
+[`d/pull-many`](api.md#pull-many) returns such a map for each entity
+of a collection. Both take a **pattern**, a vector that says which
+attributes to return and which references to follow.
 
 The patterns are part of the pull syntax of DataScript. The maps that
 come back are not the same, and
@@ -80,20 +80,13 @@ the element `:_score` is that attribute.
 An entity has facts when some fact has its ID in the entity position.
 An ID that only other entities' references hold has none.
 
-| Where the entity is named | With facts | With no facts |
-| --- | --- | --- |
-| The ID given to `d/pull` | Its map | `nil` |
-| A lookup ref given to `d/pull` | The map of the entity that holds the value | `nil`, when no entity holds the value |
-| A position of the collection given to `d/pull-many` | Its map, at every position that names it | `nil` at that position |
-| The other end of a reference that a map follows | Its map | A map of its ID alone, `{:db/id 104}` |
-| A recursive reference past its depth, or back to an entity on its own path | A map of its ID alone | A map of its ID alone |
-
-The first two rows are taught with
-[the result of a pull](pull.md#result) and
-[lookup refs](pull.md#lookup-refs), the third with
-[`d/pull-many`](pull-many.md#pull-many), the fourth with
-[a many-valued reference](pull-references.md#nested-many) and the last
-with [the ways recursion ends](pull-recursion.md#recursion-ends).
+| Where the entity is named | With facts | With no facts | Taught in |
+| --- | --- | --- | --- |
+| The ID given to `d/pull` | Its map | `nil` | [The result](pull.md#result) |
+| A lookup ref given to `d/pull` | The map of the entity that holds the value | `nil`, when no entity holds the value | [Lookup refs](pull.md#lookup-refs) |
+| A position of the collection given to `d/pull-many` | Its map, at every position that names it | `nil` at that position | [`d/pull-many`](pull-many.md#pull-many) |
+| The other end of a reference that a map follows | Its map | A map of its ID alone, `{:db/id 104}` | [A target with no facts](pull-references.md#nested-many) |
+| A recursive reference past its depth, or back to an entity on its own path | A map of its ID alone | A map of its ID alone | [The ways recursion ends](pull-recursion.md#recursion-ends) |
 
 ## A pattern is checked before any entity is read { #pattern-check }
 
@@ -106,13 +99,16 @@ collection gives the empty vector.
 ```clojure
 (defn message [f] (try (f) (catch :default error (ex-message error))))
 
-(d/pull db [:name] 999)                        ;; => nil
-(message (fn [] (d/pull db [:email] 999)))     ;; => "Unknown attribute"
-(d/pull-many db [:name] [])                    ;; => []
-(message (fn [] (d/pull-many db [:email] []))) ;; => "Unknown attribute"
+(d/pull db [:name] 999)                                 ;; => nil
+(message (fn [] (d/pull db [{:manager [:email]}] 999))) ;; => "Unknown attribute"
+(d/pull-many db [:name] [])                             ;; => []
+(message (fn [] (d/pull-many db [:email] [])))          ;; => "Unknown attribute"
 ```
 
-## How a recursive key counts its levels { #recursion-rules }
+The first refused pattern is wrong one level down, in the inner
+pattern of its map.
+
+## What a recursive key repeats, counts and stops at { #recursion-rules }
 
 * **The repeated pattern is the one that holds the map.** In
   `[:dept {:manager [:name {:manager ...}]}]` the recursive map stands
@@ -126,11 +122,13 @@ collection gives the empty vector.
   up none of another's.
 * **Only a return along the same path stops the recursion.** An entity
   reached along two paths is expanded on each, so the result is always
-  a tree.
-* **The length of a chain is not limited.** The entities of the path
-  being followed are kept in a list and not on the call stack, so
-  `d/pull` and `d/pull-many` return a chain of any length. A query
-  that puts such a map in a row has
+  a tree. The path begins at the entity where the repeated pattern is
+  first applied.
+* **A long chain is followed without the call stack.** The entities of
+  the path being followed are kept in a list. Along a single-valued
+  reference, the tests follow a chain of 20,000 entities with `d/pull`
+  and one of 3,000 with `d/pull-many`, and each comes back whole. A
+  query that puts such a map in a row has
   [a limit on its depth](queries.md#pulled-map-depth).
 
 The pull below is the pattern of the first rule, applied to Nora.
@@ -156,7 +154,9 @@ scanned.
 
 `d/pull-many` reads
 [one level of the pattern at a time](pull-many.md#nested-batches) for
-the whole request. How it reads a level depends on the IDs.
+the whole request. How it reads a level depends on the IDs. Below the
+top level the IDs are those that the references lead to, and the pull
+puts them in ascending order before it reads them.
 
 | Request | How it is read |
 | --- | --- |
@@ -168,6 +168,23 @@ the whole request. How it reads a level depends on the IDs.
 In the [pull measurements](measurements.md#counts-and-page-reads),
 pulling two attributes for 4,096 of 65,536 employees took 0.43 ms when
 the IDs were adjacent and 0.61 ms when they were scattered.
+
+A map is shared within one key of the pattern and not between keys.
+The entities at the other end of a key are made distinct before they
+are read, so each is read once and gets one map, which every entity
+that refers to it through that key holds. An entity that two keys
+lead to is read for each key and gets a map from each. Below, Maya's
+manager is Bob and Bob's manager is Maya, so `:manager` and
+`:_manager` both lead from Maya to Bob.
+
+```clojure
+(def pair (d/db-with staff [[:db/add 101 :manager 102]]))
+(def maya (d/pull pair [{:manager [:name]} {:_manager [:name]}] 101))
+
+maya
+;; => {:db/id 101 :manager {:db/id 102 :name "Bob"} :_manager #{{:db/id 102 :name "Bob"}}}
+(identical? (:manager maya) (first (:_manager maya))) ;; => false
+```
 
 ## A query, a view and a live query take the same patterns { #patterns-elsewhere }
 
@@ -195,7 +212,7 @@ lookup ref of its collection.
 | `Unknown attribute` | An element is a keyword that the schema does not declare, or a value that is no element at all, such as a string or a vector. The key of a map, or the attribute of a lookup ref, is not declared. | [The pattern](pull.md#attribute-vector) |
 | `A nested pull needs a reference attribute` | The key of a map is a declared attribute whose type is not `:ref`. | [Nested maps](pull-references.md#nested) |
 | `A reverse pull needs a reference attribute` | An underscore stands before an attribute whose type is not `:ref`, as an element or as the key of a map. | [Reverse references](pull-references.md#reverse) |
-| `A map in a pull needs a pattern, ... or a depth` | The value of a map is not a vector, `...` or a positive integer, as in `{:manager :name}` and `{:manager 0}`. | [Recursion](pull-recursion.md#recursion) |
+| `A map in a pull needs a pattern, ... or a depth` | The value of a map is not a vector, `...` or a positive integer, as in `{:manager :name}` and `{:manager 0}`. | [Nested maps](pull-references.md#nested) and [recursion](pull-recursion.md#recursion) |
 | `Entity IDs must be positive uint32 integers` | An ID is not a whole number from 1 to 4,294,967,295. | [Entity IDs](values.md#entity-ids) |
 | `A lookup ref is a vector of an attribute and a value` | A vector stands for the entity and does not hold two items. | [Lookup refs](pull.md#lookup-refs) |
 | `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not declared with `:unique? true`. | [Lookup refs](pull.md#lookup-refs) |
@@ -205,11 +222,12 @@ The attribute options of DataScript's pull, `:limit`, `:default`,
 `:as` and `:xform`, are written as a vector or a list inside the
 pattern, so each is refused with `Unknown attribute`.
 
-The lessons show `Unknown attribute` for an attribute that is not
-declared, and `A nested pull needs a reference attribute`. The first
-call below is refused for an attribute option, and the others give the
-seven other messages. The staff schema has no unique attribute, so the
-last call makes a database that has one.
+The first call below is refused for an attribute option. Together the
+calls give each message of the table but
+`A nested pull needs a reference attribute`, which is shown
+[where a map in the pattern is taught](pull-references.md#nested). The
+staff schema has no unique attribute, so the last call makes a
+database that has one.
 
 ```clojure
 (message (fn [] (d/pull db [[:skill :limit 2]] 102)))
