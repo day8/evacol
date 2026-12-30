@@ -133,14 +133,14 @@ object and equal the first in every item.
 A pattern on an attribute gets its access path from the two positions
 that are [known](execution-paths.md#access-paths) when its step runs.
 
-| Known | Further condition | Access | The step |
-| --- | --- | --- | --- |
-| Neither position | | `:scan` | Reads the EV table from end to end. |
-| The entity | | `:entity` | Finds the ID in the EV table and reads its values. |
-| Both positions | | `:exact` | Finds the ID and checks for the value. |
-| The value | The attribute has a reverse index. | `:reverse` | Looks the value up in the reverse index. |
-| The value | No reverse index. The value is a constant, and no earlier clause has bound a variable. | `:literal` | Scans the V column once. |
-| The value | No reverse index. The value is an `:in` input, or an earlier clause has bound a variable. | `:arranged` | Looks the value up in an [arrangement](execution-paths.md#arrangements). |
+| Known | Further condition | Access | What the step reads | Taught in |
+| --- | --- | --- | --- | --- |
+| Neither position | | `:scan` | Every row of the EV table | [What is known](execution-paths.md#access-paths) |
+| The entity | | `:entity` | The rows of that ID, found by its place in the E column | [What is known](execution-paths.md#access-paths) |
+| Both positions | | `:exact` | The rows of that ID, tested for the value | [What is known](execution-paths.md#access-paths) |
+| The value | The attribute has a reverse index. | `:reverse` | The entry of the value in the reverse index | [A known value](execution-paths.md#value-lookups) |
+| The value | No reverse index. The value is a constant, and no earlier clause has bound a variable. | `:literal` | The V column, in one scan for the value | [A known value](execution-paths.md#value-lookups) |
+| The value | No reverse index. The value is an `:in` input, or an earlier clause has bound a variable. | `:arranged` | The entry of the value in an arrangement, or [what a fresh query reads in its place](execution-paths.md#arrangements) | [A known value](execution-paths.md#value-lookups) |
 
 Every other kind of step follows from that table.
 

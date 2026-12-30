@@ -43,18 +43,17 @@ expression becomes a step that computes from values already found.
 Three things add to that. An [`or`](query-or.md#or) is one step, and
 it holds a list of steps for each of its branches, compiled in the
 same way from what is bound where the `or` stands. A
-[collection or relation input](query-inputs.md#collection-inputs) is a
-step of its own, an **input step**, which joins the rows of the input.
-It stands just before the first clause that names one of its
-variables, so that the clause finds them bound. The exception is a
-pattern that can find its value by entity ID without the input: the
-input step follows that pattern and tests the value it found. A call
-to a [rule](query-rules.md#rules) is no step. It is replaced by the
-clauses of the rule before any step is made.
+[collection or relation input](query-inputs.md#collection-inputs) is
+an **input step**, which joins the rows of the input. It stands just
+before the first clause that names one of its variables, so that the
+clause finds them bound. The exception is a pattern that can find its
+value by entity ID without the input: the input step follows that
+pattern and tests the value it found. A call to a
+[rule](query-rules.md#rules) is no step. It is replaced by the clauses
+of the rule before any step is made.
 
-`d/q` does not show the steps of a query. A
-[materialised view](views.md) compiles its query with the same
-compiler, into the same steps, and
+`d/q` does not show its steps. A [materialised view](views.md)
+compiles its query with the same compiler, into the same steps, and
 [`d/explain`](explain.md#step-keys) describes each step of a view as a
 map. Its `:kind` is `:pattern`, `:expression`, `:or` or `:input`, and
 a predicate is an expression. The function below registers a query as
@@ -77,9 +76,8 @@ of each step.
 (d/q engineers staff)        ;; => #{[101 "Maya"]}
 (step-kinds staff engineers) ;; => [:pattern :pattern :expression :pattern]
 
-(step-kinds staff '[:find ?e
-                    :where [?e :dept :sales]
-                           (or [?e :salary 95000] [?e :salary 105000])])
+(step-kinds staff '[:find ?e :where [?e :dept :sales]
+                    (or [?e :salary 95000] [?e :salary 105000])])
 ;; => [:pattern :or]
 
 (step-kinds staff '[:find ?e :in $ [?dept ...] :where [?e :dept ?dept]]
@@ -92,12 +90,11 @@ of each step.
 ;; => [:pattern :pattern :input :pattern]
 ```
 
-`engineers` has four clauses and four steps, in the order of the
-clauses. The `or` is one step, whatever its branches hold. The
-collection of departments is a step before the pattern that names
-`?dept`. In the last query `?e` is bound when the department pattern
-runs, so that pattern reads the department by entity ID and the input
-step follows it as a test.
+`engineers` has four clauses and four steps. The `or` is one step,
+whatever its branches hold. The collection of departments is a step
+before the pattern that names `?dept`. In the last query `?e` is bound
+when the department pattern runs, so that pattern reads the department
+by entity ID and the input step follows it as a test.
 
 ## A binding passes through the steps { #bindings }
 
@@ -144,9 +141,9 @@ first two and the first three.
 ;; => #{[101 120000]}
 ```
 
-Step by step, the department step finds Maya and Bob, the salary step
-reads a salary for each of them, the predicate drops Bob and the name
-step runs for Maya alone.
+The department step finds Maya and Bob, the salary step reads a salary
+for each of them, the predicate drops Bob and the name step runs for
+Maya alone.
 
 The bindings move through the steps one at a time. A step hands each
 binding on as it makes it, and the step after it takes that binding
@@ -154,10 +151,7 @@ before the next one is made, so a query keeps no collection of
 bindings between two steps. Its time and its memory therefore grow in
 proportion to the bindings that pass through its steps. An `or` step
 does collect the bindings that reach it before it goes on, because
-every branch reads them. One call reaches from the first step to the
-last, so its depth follows the number of clauses, and
-[the limits](execution-reference.md#limits) give the number at which
-that depth is too great.
+every branch reads them.
 
 `d/q` does not run every step of every query in this way. Where the
 clauses at the start of `:where` only test one entity, it
@@ -184,9 +178,8 @@ The order of the clauses matters in three ways.
 before each kind of clause.
 
 For example, both queries below name the employees who report to an
-engineer. `boss-first` starts from the engineers and `name-first`
-starts from every employee. The last two lines count the bindings that
-leave the first step of each.
+engineer. The last two lines count the bindings that leave the first
+step of each.
 
 ```clojure
 (def boss-first
@@ -204,12 +197,11 @@ leave the first step of each.
 (count (d/q '[:find ?e ?name :where [?e :name ?name]] org))        ;; => 3
 ```
 
-The results are equal and the work is not. `boss-first` passes two
-bindings to its second step, one for each engineer. `name-first`
-passes three, one for each employee, and its second step drops Maya,
-who has no manager. In a database of many employees and few engineers,
-the first order carries a few bindings through its steps and the
-second carries one for every employee.
+The results are equal and the work is not. `boss-first` passes one
+binding for each engineer to its second step. `name-first` passes one
+for each employee, and its second step drops Maya, who has no manager.
+In a database of many employees and few engineers, the second order
+carries a binding for every employee through its first two steps.
 
 ## The plan is compiled once and reused { #plan-reuse }
 
@@ -227,20 +219,16 @@ result, so reusing it never changes a result.
 `d/q` finds the plan it kept in one of two ways. A query vector that
 the program holds, in a `def` for example, finds its plan by being the
 same object. A vector that is built anew for each call, as a quoted
-query inside a function is, finds its plan by its value, which costs
-two walks of the query and is a small part of what compiling it costs.
-`d/q` keeps the plan of such a query the second time it compiles it.
-A query that is built once and never seen again therefore leaves no
-plan behind.
+query inside a function is, finds its plan by its value, at the cost
+of two walks of the query. `d/q` keeps the plan of such a query the
+second time it compiles it, so a query that is built once and never
+seen again leaves no plan behind.
 
-For example, both expressions below ask about three employees, and
-each call gets the name of its own entity from a plan that was
-compiled for another. The first expression holds its vector and
-compiles the query once. The second writes its query where it is used,
-so each call builds the vector anew, and it compiles the query twice:
-for the first call and for the second, whose plan the third call
-finds. Its variables have other names, so it is another query than
-`name-of`.
+For example, each call below gets the name of its own entity from a
+plan that was compiled for another. The first expression holds its
+vector and compiles the query once. The second builds its vector anew
+for each call and compiles it twice: for the first call and for the
+second, whose plan the third call finds.
 
 ```clojure
 (def name-of '[:find ?name . :in $ ?e :where [?e :name ?name]])
@@ -257,4 +245,4 @@ not in the text of the query. `[:find ?name :where [102 :name ?name]]`
 with the ID put in is a new query for each ID, and each one is
 compiled. The execution reference lists
 [every call that compiles its query again](execution-reference.md#compile-again)
-and [what a plan holds of the call it was compiled for](execution-reference.md#what-is-kept).
+and [how long a plan is kept](execution-reference.md#what-is-kept).
