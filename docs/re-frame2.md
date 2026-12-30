@@ -128,13 +128,21 @@ from the facts in the database at that moment.
 Only Eli earns $100,000 or more.
 
 An event handler computes the next database value with `d/db-with`
-and stores it at the path that the subscriptions read. That is all a
-handler does for the subscriptions. A subscription handler never
-writes to app-db, and a live query has no need to, because its view
-lives with the reaction. The project's `::pay` event takes a batch of
-edits, each an ID and a salary, and stores what the function below
-returns. The function keeps the database it replaced beside the new
-one, which is how the project
+and stores it at the path that the subscriptions read. For example,
+the handler of the integration project's
+[benchmark](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
+applies a transaction to the database at `:team`.
+
+```cljs
+(rf/reg-event ::move (fn [{:keys [db]} [_ tx]] {:db (update db :team d/db-with tx)}))
+```
+
+That is all a handler does for the subscriptions. A subscription
+handler never writes to app-db, and a live query has no need to,
+because its view lives with the reaction. The `::pay` event of these
+examples takes a batch of edits, each an ID and a salary, and stores
+what the function below returns. The function keeps the database it
+replaced beside the new one, which is how the project
 [undoes an edit](live-lifetime.md#missed-edits).
 
 ```cljs

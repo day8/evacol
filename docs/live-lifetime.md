@@ -106,7 +106,11 @@ before ;; => #{[102]}
 
 An advance is not the same as a changed result. `:advances` is 1,
 because a salary changed and the view had to process the change. The
-result is the same object, so a watch would receive nothing.
+result is the same object, so a watch would receive nothing. The
+[lifecycle check](https://github.com/day8/evacol/blob/main/integration/src/example/lifecycle.cljs)
+puts a watch on a subscription and raises Maya's salary twice, to
+$100,000 and then to $110,000. The view advances twice and the watch
+is notified once, for the raise that changed the result.
 
 The second event gives Maya $105,000, in `frame` alone. The frame
 `other` has an app-db of its own, and its live query a result of its
