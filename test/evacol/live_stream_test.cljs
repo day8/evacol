@@ -7,8 +7,9 @@
    the object read before and what live/status reported, and for each
    event which recent databases have readers and which hold a shared
    index."
-  (:require [cljs.test :refer-macros [deftest is async]]
+  (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
+            [goog.object :as gobj]
             [evacol.core :as d]
             [evacol.live :as live]
             [evacol.shared :as shared]
@@ -102,25 +103,43 @@
            [{:db/id e :salary (+ 5 (pick 90))}])
       11 [{:db/id (inc (pick 14)) :salary 40} {:db/id e :team "A"}])))
 
+(defn- decided
+  "What the live layer decides of a status: its counts, which of the two
+   last figures it reports and in which order, and who holds each index
+   and how many read it."
+  [status]
+  (when status
+    (-> (if (contains? status :last-work) (assoc status :last-work '_) status)
+        (update :indexes (fn [indexes] (mapv #(dissoc % :keys) indexes))))))
+
+(defn- measured
+  "What the engine decides of a status: the rows that the last advance
+   moved and the count of keys in each index."
+  [status]
+  (when status [(:last-work status) (mapv :keys (:indexes status))]))
+
 (defn record
-  "Run the stream. Returns its record, a line for each read and each event,
-   and what was found wrong."
+  "Run the stream. :lines is its whole record, a line for each read and
+   each event. :live holds of every line what the live layer decides and
+   :work what the engine decides. :wrong is what was found wrong."
   [seed events]
   (let [pick (generator seed)
         handlers (mapv (fn [[q]] (live/query [] q)) queries)
         state (volatile! (mapv #(open handlers % pick) slots))
         history (volatile! [(start)])
         lines (volatile! [])
+        live (volatile! [])
+        work (volatile! [])
         wrong (volatile! [])
         warn (.-warn js/console)
-        line! (fn [& xs] (vswap! lines conj (str/join " " xs)))
+        line! (fn [to & xs] (vswap! to conj (str/join " " xs)))
         read! (fn [i j db]
                 (let [{:keys [read parts vectors home last]} (nth @state j)
                       before (live/status read)
                       actual (try (read db) (catch :default _ ::error))
                       after (live/status read)
                       inputs (subvec @(first vectors) 1)
-                      same? (identical? actual @last)]
+                      same (if (identical? actual @last) "same" "new")]
                   (when (some? db)
                     (when-not (= actual (fresh (nth @state j) db))
                       (vswap! wrong conj [i j :differs-from-a-fresh-query])))
@@ -128,13 +147,15 @@
                   (when (and (nil? before) (some? after)) (vreset! home inputs))
                   (if (and (some? before) (some? after) (= inputs @home) (= 1 (count parts)))
                     ;; The state served this read, as it served the one before.
-                    (do (when (and (= actual @last) (not same?))
+                    (do (when (and (= actual @last) (= same "new"))
                           (vswap! wrong conj [i j :equal-and-not-identical]))
                         (vreset! last actual))
                     (vreset! last (if (and (some? after) (= inputs @home) (= 1 (count parts)))
                                     actual
                                     ::none)))
-                  (line! i j (hash actual) (if same? "same" "new") (pr-str after))))]
+                  (line! lines i j (hash actual) same (pr-str after))
+                  (line! live i j (hash actual) same (pr-str (decided after)))
+                  (line! work i j (pr-str (measured after)))))]
     (try
       (set! (.-warn js/console) (fn [& _] nil))
       (dotimes [i events]
@@ -168,17 +189,18 @@
                             inputs ((second (queries k)) pick)
                             answer (try (apply (handlers k) current [(into [:sub] inputs)])
                                         (catch :default _ ::error))]
-                        (line! i "outside" k (hash answer))
+                        (doseq [to [lines live]] (line! to i "outside" k (hash answer)))
                         [:outside current]))]
           (vswap! history conj next-db)
           (dotimes [j (count slots)]
             (when (zero? (mod i (if @(:open? (nth @state j)) (nth lags j) 7)))
               (read! i j next-db)))
           (let [recent (take-last 16 @history)]
-            (line! i (name what)
-                   (apply str (map #(if (transition/observed? %) 1 0) recent))
-                   (apply str (map #(if ((shared/lookup %) :team [1]) 1 0) recent))
-                   (apply str (map #(if ((shared/lookup %) :eligible [1]) 1 0) recent))))))
+            (doseq [to [lines live]]
+              (line! to i (name what)
+                     (apply str (map #(if (transition/observed? %) 1 0) recent))
+                     (apply str (map #(if ((shared/lookup %) :team [1]) 1 0) recent))
+                     (apply str (map #(if ((shared/lookup %) :eligible [1]) 1 0) recent)))))))
       ;; Closing every reaction leaves no database with a reader or an index.
       (doseq [slot @state] (when @(:open? slot) ((:close slot))))
       (doseq [db @history]
@@ -187,77 +209,45 @@
                   ((shared/lookup db) :eligible [1]))
           (vswap! wrong conj [:held-after-closing])))
       (finally (set! (.-warn js/console) warn)))
-    {:lines @lines :wrong @wrong}))
+    {:lines @lines :live @live :work @work :wrong @wrong}))
 
 (defn digest [lines] (hash (str/join "\n" lines)))
 
-(deftest a-stream-of-events-reads-as-fresh-queries-do-and-leaves-the-same-record
-  ;; The numbers are the records of these streams on the commit before the
-  ;; state of a live query became an object that is changed in place.
-  (doseq [[seed events lines-expected expected] [[11 700 5568 -2070939527]
-                                                 [20261230 700 6054 1680908842]]]
-    (let [{:keys [lines wrong]} (record seed events)]
-      (is (= [] (vec (take 5 wrong))) (str "seed " seed))
-      (is (= lines-expected (count lines)) (str "seed " seed))
-      (is (= expected (digest lines)) (str "seed " seed)))))
+;; A folder named by this variable of the environment is given the whole
+;; record of each stream, a file for each seed. The records of two commits
+;; can then be compared line for line.
+(def ^:private record-folder "EVACOL_LIVE_RECORD")
 
-(deftest a-live-query-keeps-alive-only-the-database-it-last-read
-  ;; A thousand events with two queries that no event concerns, one that
-  ;; every event changes, one that lags and one that was closed. Afterwards
-  ;; none of the databases they passed through is reachable but the last.
-  ;; Collection is forced, which Node allows and a browser does not.
-  (async done
-    (let [collect (try (.setFlagsFromString (js/require "v8") "--expose-gc")
-                       (.runInNewContext (js/require "vm") "gc")
-                       (catch :default _ nil))
-          refs (array)
-          reaction (fn [query]
-                     (let [close (volatile! nil)
-                           handler (live/query [] query)
-                           base {:make-derived-value (fn [_ f] (fn [x] (f x)))
-                                 :add-on-dispose! (fn [_ f] (vreset! close f))
-                                 :dispose! (fn [_] (@close))}]
-                       [((:make-derived-value (live/adapter base)) [:app-db] #(handler % [:sub]))
-                        (fn [] (@close))]))
-          [unmoved close-unmoved!] (reaction '[:find ?e :where [?e :other true]])
-          [moved close-moved!] (reaction '[:find ?e ?s :where [?e :salary ?s]])
-          [joined close-joined!] (reaction '[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t]])
-          [lagging close-lagging!] (reaction '[:find ?t (sum ?s) :with ?e :where [?e :team ?t] [?e :salary ?s]])
-          [closed close-closed!] (reaction '[:find ?e :where [?e :salary ?s] [(> ?s 50)]])
-          final (loop [i 0 db (start)]
-                  (.push refs (js/WeakRef. db))
-                  (unmoved db)
-                  (moved db)
-                  (joined db)
-                  (when (zero? (mod i 5)) (lagging db))
-                  (when (< i 10) (closed db))
-                  (when (= i 10) (close-closed!))
-                  (if (< i 1000)
-                    (recur (inc i) (d/db-with db [{:db/id (inc (mod i 12)) :salary (+ 1000 i)}]))
-                    (do (lagging db) db)))
-          alive (fn [] (vec (keep-indexed (fn [i ref] (when (some? (.deref ref)) i)) refs)))]
-      (is (= 1001 (.-length refs)))
-      (is (= 1000 (:advances (live/status moved))))
-      (is (= 1000 (:skips (live/status unmoved)) (:skips (live/status joined))))
-      (if-not (fn? collect)
-        (done)
-        ;; A reference made in this turn holds its target until the turn ends.
-        (js/setTimeout
-         (fn []
-           (collect)
-           (js/setTimeout
-            (fn []
-              (collect)
-              ;; The first database is left out. The plans were compiled on
-              ;; it, and what a compiled plan holds is not the live layer's.
-              (is (= [1000] (vec (remove zero? (alive))))
-                  "of the databases the queries followed, only the last is reachable")
-              (is (= (d/q '[:find ?e ?s :where [?e :salary ?s]] final) (moved final)))
-              (close-unmoved!)
-              (close-moved!)
-              (close-joined!)
-              (close-lagging!)
-              (is (not (transition/observed? final)))
-              (done))
-            0))
-         0)))))
+(defn- write-where-asked [seed lines]
+  (when (exists? js/process)
+    (when-some [folder (gobj/get (gobj/get js/process "env") record-folder)]
+      (let [fs (js/require "fs")]
+        (js-invoke fs "mkdirSync" folder #js {:recursive true})
+        (js-invoke fs "writeFileSync" (str folder "/live-stream-" seed ".txt")
+                   (str (str/join "\n" lines) "\n"))))))
+
+(deftest a-stream-of-events-reads-as-fresh-queries-do-and-leaves-the-same-record
+  ;; A stream is pinned by two numbers, so that a failure says whose part
+  ;; moved. The first is of what the live layer decides: each result, whether
+  ;; it was the object read before, the counts of live/status and the order
+  ;; of its keys, who reads each index, and which databases have a reader or
+  ;; an index after each event. The second is of what the engine decides:
+  ;; :last-work and the count of keys in each index.
+  (doseq [[seed events lines-expected live-expected work-expected]
+          [[11 700 5568 -1884717867 827736665]
+           [20261230 700 6054 824941613 1636613142]]]
+    (let [{:keys [lines live work wrong]} (record seed events)
+          how (str " Seed " seed ". Set " record-folder " to a folder, and this test"
+                   " writes the whole record there, to compare two commits line for line.")]
+      (write-where-asked seed lines)
+      (is (= [] (vec (take 5 wrong)))
+          (str "A read differs from a fresh query, an equal result is another object,"
+               " or something is held after every reaction has closed. Seed " seed "."))
+      (is (= lines-expected (count lines)) (str "The stream has another count of reads." how))
+      (is (= live-expected (digest live))
+          (str "The live layer's part of the record moved: a count of live/status or the"
+               " order of its keys, the readers of an index, or the moment a database"
+               " loses its reader or its index." how))
+      (is (= work-expected (digest work))
+          (str "The engine's part of the record moved: :last-work, or the count of keys"
+               " in an index. If the other number holds, nothing of the live layer moved." how)))))

@@ -7,7 +7,8 @@
    asks a weak reference whether the database is gone."
   (:require [cljs.test :refer-macros [deftest is async]]
             [evacol.core :as d]
-            [evacol.live :as live]))
+            [evacol.live :as live]
+            [evacol.transition :as transition]))
 
 (def ^:private schema
   {:name {:type :string} :team {:type :string} :age {:type :int}
@@ -154,3 +155,68 @@
             (done))
           20))
        20))))
+
+(deftest a-live-query-keeps-alive-only-the-database-it-last-read
+  ;; Five live queries follow a thousand transactions: two that no
+  ;; transaction concerns, one that every transaction changes, one that
+  ;; reads every fifth database and one that is closed after ten. Of the
+  ;; databases they passed through, only the last may then be reachable.
+  (async done
+    (let [refs (array)
+          closers (array)
+          kept (volatile! nil)
+          collect! (volatile! nil)
+          ;; An error thrown out of this block would end the run with no
+          ;; summary, so each part fails the test with it.
+          attempt (fn [part]
+                    (try (part) true
+                         (catch :default error
+                           (is (nil? error) "The test of what a live query keeps alive threw")
+                           false)))
+          subscribe (fn [query]
+                      (let [handler (live/query [] query)
+                            close (volatile! nil)
+                            adapter (live/adapter {:make-derived-value (fn [_ f] (fn [x] (f x)))
+                                                   :add-on-dispose! (fn [_ f] (vreset! close f))
+                                                   :dispose! (fn [_] (@close))})]
+                        (.push closers (fn [] (@close)))
+                        ((:make-derived-value adapter) [:state] #(handler % [:rows]))))
+          follow (fn []
+                   (vreset! collect! (collector))
+                   (let [unmoved (subscribe '[:find ?e :where [?e :name "Ivan"]])
+                         moved (subscribe '[:find ?e ?s :where [?e :salary ?s]])
+                         joined (subscribe '[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t]])
+                         lagging (subscribe '[:find ?t (sum ?s) :with ?e :where [?e :team ?t] [?e :salary ?s]])
+                         closed (subscribe '[:find ?e :where [?e :salary ?s] [(> ?s 5000)]])
+                         final (loop [i 0 db (staff)]
+                                 (.push refs (js/WeakRef. db))
+                                 (unmoved db)
+                                 (moved db)
+                                 (joined db)
+                                 (when (zero? (mod i 5)) (lagging db))
+                                 (when (< i 10) (closed db))
+                                 (when (= i 10) ((aget closers 4)))
+                                 (if (< i 1000)
+                                   (recur (inc i) (d/db-with db [{:db/id (inc (mod i 12)) :salary (+ 10000 i)}]))
+                                   (do (lagging db) db)))]
+                     (is (= 1001 (alength refs)))
+                     (is (= 1000 (:advances (live/status moved))))
+                     (is (= 1000 (:skips (live/status unmoved)) (:skips (live/status joined))))
+                     (vreset! kept [final moved])))
+          ask (fn []
+                (@collect!)
+                (let [[final moved] @kept]
+                  (is (= [1000] (vec (keep-indexed (fn [i ref] (when (some? (js-invoke ref "deref")) i)) refs)))
+                      "Of the databases that the live queries followed, only the last is reachable")
+                  (is (= (d/q '[:find ?e ?s :where [?e :salary ?s]] final) (moved final)))
+                  (doseq [close! closers] (close!))
+                  (is (not (transition/observed? final)))))]
+      ;; A weak reference stays whole until the task that made it has
+      ;; ended, so the collections and the question come in later tasks.
+      (if (attempt follow)
+        (js/setTimeout
+         (fn []
+           (attempt @collect!)
+           (js/setTimeout (fn [] (attempt ask) (done)) 20))
+         20)
+        (done)))))
