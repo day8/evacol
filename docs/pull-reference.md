@@ -192,7 +192,7 @@ maya
 | --- | --- | --- |
 | A pull expression in the `:find` of a query, `(pull ?e pattern)` | A map in each row. An entity with no facts gives a map of its ID alone, since a row cannot leave its column out. | [Pull in a query](query-pull.md#pull-in-find) and [its limits](queries.md#pull-limits) |
 | A pull expression in the query of a view | Rows of maps that the view keeps current. | [Pulled columns](view-pull.md#pulled-columns) |
-| A pull expression in a live query of re-frame2 | A subscription whose value is rows of maps. | [A live query can return maps](re-frame2.md#pulled-columns) |
+| A pull expression in a live query of re-frame2 | A subscription whose value is rows of maps. | [A live query can return maps](live-results.md#pulled-columns) |
 
 The view reference says
 [which edits change a view of IDs and which a view with a pulled column](view-reference.md#ids-or-maps).

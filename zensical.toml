@@ -57,7 +57,13 @@ nav = [
     { "A rules engine" = "rules.md" },
     { "When a rule acts" = "rules-acting.md" },
   ] },
-  { "re-frame2 (optional)" = "re-frame2.md" },
+  { "re-frame2 (optional)" = [
+    { "Live queries" = "re-frame2.md" },
+    { "Forms, rules and pulls" = "live-results.md" },
+    { "Sorted lists and pages" = "live-lists.md" },
+    { "Lifetime" = "live-lifetime.md" },
+    { "Cost and status" = "live-cost.md" },
+  ] },
   { "Storage" = [
     { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },

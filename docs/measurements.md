@@ -443,7 +443,7 @@ on 30 December 2026.
 ## Arrangements shared between live queries { #sharing-live-indexes }
 
 Live queries that differ only in an argument
-[share one arrangement](re-frame2.md#shared-arrangements), so the first
+[share one arrangement](live-cost.md#shared-arrangements), so the first
 subscription pays to build it and the others do not. Without a reverse
 index, opening one subscription took 5.95 ms and opening eight took
 15.68 ms. With a declared reverse index, opening one took 1.40 ms.

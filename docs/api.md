@@ -386,10 +386,10 @@ Returns a handler for `rf/reg-sub`. `path` is a vector that locates a
 database in app-db, and `query-form` is a query vector. The call throws
 when either is not a vector. The values that follow the subscription
 ID in a subscription vector become the query's inputs. The query may
-hold a [pull expression](re-frame2.md#pulled-columns), and the
+hold a [pull expression](live-results.md#pulled-columns), and the
 subscription's rows then hold maps. The subscription's value is a set
-of rows, the [form that `:find` asks for](re-frame2.md#forms), or a
-vector for a query [with an order](re-frame2.md#sorted-pages).
+of rows, the [form that `:find` asks for](live-results.md#forms), or a
+vector for a query [with an order](live-lists.md#sorted-pages).
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
 result current from one database to the next. It runs `d/q` each time
@@ -408,7 +408,8 @@ and `:last-work` after an advance only. Returns `nil` before the first
 evaluation and after disposal. No facts, arguments or result rows are included.
 
 All three are explained in
-[Live queries in re-frame2](re-frame2.md#live-query).
+[Live queries in re-frame2](re-frame2.md#live-query), and
+[the reference of that group](live-cost.md) has their exact rules.
 
 ## `evacol.simd` { #simd }
 

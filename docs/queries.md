@@ -513,7 +513,7 @@ cannot order by a name in lower case unless an attribute holds it. An
 application that needs an order that ignores case, or the order of a
 language, either stores the key to sort by in an attribute of its own
 and orders by that, or leaves `:order-by`, `:limit` and `:offset` out
-and [sorts the result where it is used](re-frame2.md#ordering).
+and [sorts the result where it is used](live-lists.md#ordering).
 
 ## Each message, its cause and where it is explained { #messages }
 
@@ -721,26 +721,26 @@ live query and `d/derive` take a query vector as `d/q` does and keep
 its result current. `d/q`, a view and a live query are compared under
 [choosing between `d/q`, a view and a live query](view-reference.md#choosing).
 
-The column for `d/materialise` says only whether a view takes the
-part. The view reference says
-[what each part may be in a view](view-reference.md#query-parts),
-with its limits and where it is taught.
+The columns for `d/materialise` and for a live query say only whether
+each takes the part. The view reference says
+[what each part may be in a view](view-reference.md#query-parts), and
+the live query reference
+[what each may be in a live query](live-cost.md#query-parts), with
+the limits and where each is taught.
 
 | Part of a query | `d/materialise` | Live query | `d/derive` |
 | --- | --- | --- | --- |
-| Inputs and rules | Yes, fixed when the view is made | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
-| Aggregates | Yes | [Yes](re-frame2.md#forms) | Yes, as the value of each entity: `:find ?boss (count ?e)` |
+| Inputs and rules | Yes, fixed when the view is made | Yes, as arguments of the subscription | Yes, [fixed when the attribute is defined](derive.md#inputs) |
+| Aggregates | Yes | Yes | Yes, as the value of each entity: `:find ?boss (count ?e)` |
 | Negation | Yes | Yes | Yes |
 | Disjunction | Yes | Yes | Yes |
 | Optional value | Yes | Yes | [Yes](derive.md#derive) |
-| The forms of `:find` and the names of a row | Every form | [Every form](re-frame2.md#forms) | [No](view-reference.md#derive-and-closure). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
-| Pull expression | Yes | [Yes](re-frame2.md#pulled-columns) | [No](derive.md#derive) |
-| `:order-by`, `:limit` and `:offset` | Yes | [Yes](re-frame2.md#sorted-pages) | [No](view-reference.md#derive-and-closure) |
+| The forms of `:find` and the names of a row | Every form | Every form | [No](view-reference.md#derive-and-closure). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
+| Pull expression | Yes | Yes | [No](derive.md#derive) |
+| `:order-by`, `:limit` and `:offset` | Yes | Yes | [No](view-reference.md#derive-and-closure) |
 
-A live query makes the value of a form from the rows that `d/q`
-finds, [as a view does](view-reference.md#form-table). A derived
-attribute stores one value for each entity, which is why its query
-returns rows of an entity and a value and no map.
+A derived attribute stores one value for each entity, which is why
+its query returns rows of an entity and a value and no map.
 
 ## What the language omits { #limits }
 
@@ -815,5 +815,5 @@ their own. [`:order-by`](query-order.md#order-terms) names terms of
 `:find` and compares [values in one fixed order](#order-of-values), in
 which strings go by code unit. An order by a computed key, an order
 that ignores case and the order of a language are a sort in the
-caller, and [a subscription](re-frame2.md#ordering) is the place for
+caller, and [a subscription](live-lists.md#ordering) is the place for
 it.

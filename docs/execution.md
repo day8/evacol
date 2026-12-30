@@ -263,7 +263,7 @@ so a constant is found by one scan. Once a variable is bound, the step
 can run once for each of many bindings, and an index pays for itself.
 A value that arrives as an `:in` input is looked up in an arrangement
 even in the first clause, so that queries which differ only in that
-input can [share the arrangement](re-frame2.md#shared-arrangements).
+input can [share the arrangement](live-cost.md#shared-arrangements).
 
 A [view clause](queries.md#view-clauses), `[(:view :name) …]`, reads
 the rows of a view. It is `:scan` when none of its columns is known
@@ -372,7 +372,7 @@ query.
   Views that look up the same source by the same columns share one,
   and `d/drop-view` removes it when no remaining view uses it.
 * **Live queries** share arrangements
-  [between subscriptions](re-frame2.md#shared-arrangements), outside
+  [between subscriptions](live-cost.md#shared-arrangements), outside
   the database value. The last subscription to close releases them.
 
 For example, the query below finds everyone in Bob's department. The

@@ -177,7 +177,7 @@ where there is none. Nora has a manager when the view is registered.
 
 * **The limit and the offset are fixed.** A number written in the
   query and a number given as an input are both part of the view's
-  definition. A [live query](re-frame2.md#sorted-pages) takes the page
+  definition. A [live query](live-lists.md#sorted-pages) takes the page
   as an argument of its subscription.
 * **Without a limit the window is every row from the offset on.**
   Each transaction that changes the rows then
@@ -188,7 +188,7 @@ where there is none. Nora has a manager when the view is registered.
   and values are compared in
   [one fixed order](queries.md#order-of-values), strings by code unit.
   A list in an order that a query cannot give is
-  [sorted where it is used](re-frame2.md#ordering).
+  [sorted where it is used](live-lists.md#ordering).
 * **No view clause reads the view.** A query that names it in a view
   clause is refused with `A view with an order, a limit or an offset
   cannot be read by a view clause`.
@@ -370,7 +370,7 @@ A live query is a view that belongs to a
 [re-frame2](re-frame2.md#live-query) subscription and not to the
 database. A component of the user interface reads the subscription
 while it is on screen, and the view is released
-[when the last reader leaves](re-frame2.md#lifetime).
+[when the last reader leaves](live-lifetime.md#lifetime).
 
 The three ways of getting a result take the same query. They differ
 in how long the result is kept and in who releases it.

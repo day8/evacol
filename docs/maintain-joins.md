@@ -231,7 +231,7 @@ EvaCol takes two ideas from differential dataflow: changes that
 carry signed weights, and indexes that a join keeps between updates.
 It applies them to one batch of net changes between two database
 values, which for a view kept in the database is one transaction. A
-[live query](re-frame2.md#missed-edits) that missed a few transactions
+[live query](live-lifetime.md#missed-edits) that missed a few transactions
 receives their summed changes as one batch.
 
 The [original model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)

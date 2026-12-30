@@ -149,7 +149,7 @@ entities, and none is a time.
 | `:roots-visited` | A closure. | The number of entities that were examined. | [Maintaining closure](maintain-closure.md#how-closure-is-maintained) |
 | `:roots-recomputed` | A closure. | The number of entities that needed a fresh walk. | [Maintaining closure](maintain-closure.md#how-closure-is-maintained) |
 
-A [live query](re-frame2.md#live-query) reports the entry of its most
+A [live query](live-cost.md#status) reports the entry of its most
 recent advance in the same form, under `:last-work`.
 
 ## What the counts say, and what they do not { #reading-the-counts }
