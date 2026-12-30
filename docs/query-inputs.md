@@ -96,14 +96,9 @@ nothing.
 
 Four rules cover the edges.
 
-* **The collection is any ClojureScript collection or sequence.** A
-  vector, a list and a set are accepted, and so is a sequence such as
-  the result of `map`, `filter`, `keys` or `range`. A map is accepted
-  too, and its elements are its `[key value]` entries. The argument is
-  copied into a vector on each call, so a sequence has to end: an
-  endless one never returns. `nil`, a string, a number, a keyword and
-  a JavaScript array or object are not collections, and each is an
-  error.
+* **The collection is any ClojureScript collection or finite
+  sequence.** A map is accepted too, and its elements are its
+  `[key value]` entries.
 * **An empty collection gives an empty result.** No element means no
   match can start, whatever the clauses say.
 * **A repeated element counts once.** The collection is read as a set,
@@ -131,16 +126,18 @@ sequence, an empty collection and two collections.
 ```
 
 Each element is bound as one value. A vector inside the collection
-is a value like any other, and the query does not look inside it.
+is a value like any other, and the query does not look inside it. The
+query reference lists
+[what an argument may be](queries.md#argument-values) for each shape
+of binding.
 
 ## A tuple and a relation bind several variables together { #tuple-and-relation-inputs }
 
 A **tuple input** passes several values in one argument. Its binding
 is a vector of variables, such as `[?dept ?minimum]`, and its argument
 is a vector, a list or any other sequence. Each variable takes the
-item in its own position. A `_` in the binding skips a position, items
-past the last position are ignored, and an argument with too few items
-is an error. Like a scalar, a tuple binds each variable once.
+item in its own position. A `_` in the binding skips a position. Like
+a scalar, a tuple binds each variable once.
 
 A **relation input** is a collection of such tuples. Its binding
 wraps the tuple in a second vector, `[[?dept ?minimum]]`, and the
@@ -169,22 +166,3 @@ The last call passes a map. Its entries are the tuples, so each key
 is a department and each value is that department's threshold. The
 rules for a collection input hold for a relation as well: no tuples
 give no rows, and a repeated tuple counts once.
-
-## The arguments must match `:in` exactly { #arguments }
-
-`d/q` takes one argument for each binding, in the order of `:in`. One
-too few or one too many is an error, and a query without `:in` takes
-no arguments after the database. The call below leaves out the second
-argument of `paid-in`.
-
-```clojure
-(try
-  (d/q paid-in db :sales)
-  (catch :default error (ex-message error)))
-;; => "Expected :find, :where and one argument for each :in binding"
-```
-
-A variable is named in `:in` once, across all the bindings. An
-argument is plain immutable data, and no argument is `nil` or holds a
-`nil`. The query reference lists
-[the values each shape of binding accepts](queries.md#argument-values).

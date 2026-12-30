@@ -2,8 +2,8 @@
 
 A screen that lists entities usually shows them sorted, and often
 shows one page of them. A set has no order and no first rows, so a
-caller with only a set must sort the whole result and cut it after
-every change. Three sections move that work into the query.
+caller with only a set must sort the whole result and cut it each
+time. Three sections move that work into the query.
 `:order-by` puts the rows in an order, `:offset` skips rows from the
 front, and `:limit` keeps no more than the number of rows it names.
 The rows that remain are the **window**.
@@ -30,7 +30,7 @@ to. Bob reports to Maya, and Nora reports to Bob.
 **A query with any of the three sections returns a vector of rows in
 order, where it would otherwise return a set.** The rows are the same
 rows: each distinct row appears once, and each has one entry for each
-`:find` term.
+term of `:find`.
 
 ```clojure
 (d/q '[:find ?pay ?name
@@ -44,15 +44,15 @@ rows: each distinct row appears once, and each has one entry for each
 The query finds three rows, puts the highest salary first and returns
 the first two.
 
-## An order term is an element of `:find` { #order-terms }
+## An order term names a term of `:find` { #order-terms }
 
-`:order-by` holds one or more **order terms**. A term names an element
-of `:find` exactly as it is written there: a variable, or an
-[aggregate](aggregates.md) such as `(count ?e)`. Written alone, a term
-puts the lowest value first. Written as `[element :asc]` or
-`[element :desc]`, it gives the direction. The first term decides the
-order, and each later term decides between rows that the terms before
-it leave level.
+`:order-by` holds one or more **order terms**. An order term names a
+term of `:find` exactly as it is written there: a variable, or an
+[aggregate](aggregates.md) such as `(count ?e)`. Written alone, an
+order term puts the lowest value first. Written as `[term :asc]` or
+`[term :desc]`, it gives the direction. The first order term decides
+the order, and each later one decides between rows that the order
+terms before it leave level.
 
 ```clojure
 (d/q '[:find ?dept ?name
@@ -80,13 +80,15 @@ return the largest groups.
 ;; => [[:engineering 2]]
 ```
 
-A term must be in `:find` so that every row carries the values that
-place it. A term that names anything else is rejected.
+An order term must name a term of `:find` so that every row carries
+the values that place it. An order term that names anything else is
+rejected. The messages call a term of `:find` an element, as in “An
+:order-by term must be an element of :find”.
 
 A [pulled column](query-pull.md#pull-in-find) has no order of its
-own, and a term that names one is rejected as well. To order the maps
-of entities, put the variable that orders them in `:find` beside the
-pull.
+own, and an order term that names one is rejected as well. To order
+the maps of entities, put the variable that orders them in `:find`
+beside the pull.
 
 ```clojure
 (d/q '[:find ?pay (pull ?e [:name])
@@ -101,10 +103,10 @@ The rows are put in order and cut before any entity is pulled, so the
 query above reads the names of two employees however many have a
 salary.
 
-## The rest of the row places rows that the terms leave level { #ties }
+## The rest of the row places rows that the order terms leave level { #ties }
 
 No two rows of a result are level. Where every order term gives the
-same answer for two rows, the other elements of `:find` decide, from
+same answer for two rows, the other terms of `:find` decide, from
 the left, lowest first. The order therefore depends on the rows alone,
 and a query run twice on the same database returns the same vector.
 
@@ -129,7 +131,7 @@ most `n` of the rows that follow. Each takes one whole number, zero
 or more. Either may be written without the other.
 
 Either may also be written without `:order-by`. The rows are then in
-the order that places level rows: the elements of `:find` from the
+the order that places level rows: the terms of `:find` from the
 left, lowest first.
 
 ```clojure
@@ -209,8 +211,8 @@ a limit of zero gives `nil`.
 ```
 
 **A collection is ordered by its one term.** The collection form has
-one term, and an order term is an element of `:find`, so a vector of
-names can be in the order of the names and in no other. A collection
+one term of `:find`, and an order term names a term of `:find`, so a
+vector of names can be in the order of the names and in no other. A collection
 of [pulled maps](query-pull.md#pull-forms) is in the order of the
 entities' IDs, since a pulled column is placed by its ID. To put maps
 in the order of a value, name the value in `:find` beside the pull and

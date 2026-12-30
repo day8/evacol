@@ -61,7 +61,7 @@ place the query is the first one above.
 ;; => "Negation requires bound variables or wildcards. Nil is not a fact."
 ```
 
-A negation holds one pattern and nothing else. A predicate is negated
+A negation holds one pattern. A predicate is negated
 by its opposite, such as `[(<= ?pay 100000)]` for `[(> ?pay 100000)]`.
 A query can list several negations, and a match must pass every one.
 There is no form that negates several clauses as a group.
@@ -71,7 +71,7 @@ There is no form that negates several clauses as a group.
 The clause `[(missing? $ ?e :manager)]` keeps a match when the entity
 has no fact for the attribute. It binds nothing. It is the negation
 `(not [?e :manager _])` under the name that DataScript and Datomic
-give it, and the two forms compile to the same step. The `$` stands
+give it, and EvaCol treats the two forms as one clause. The `$` stands
 for the database and is always written.
 
 ```clojure
@@ -85,6 +85,13 @@ entity has none of its values.
 
 `missing?` cannot stand inside `not`. Its negation is the pattern
 itself, `[?e :manager _]`, and the message says so.
+
+```clojure
+(try
+  (d/q '[:find ?name :where [?e :name ?name] (not [(missing? $ ?e :manager)])] db)
+  (catch :default error (ex-message error)))
+;; => "not takes a pattern. The negation of [(missing? $ ?entity :attribute)] is the pattern [?entity :attribute _]"
+```
 
 ## `get-else` binds a value, or a default where there is none { #get-else }
 
@@ -140,9 +147,9 @@ such as a string. Both get the default.
 ;; => #{[101 120000] [999 0]}
 ```
 
-The attribute holds one value for each entity. For a many-valued
-attribute, a pattern binds each of its values and `missing?` finds the
-entities with none. A `get-else` cannot stand inside `not`: the value
+The attribute must be single-valued. For a many-valued attribute, a
+pattern binds each of its values and `missing?` finds the entities
+with none. A `get-else` cannot stand inside `not`: the value
 it binds is tested by a predicate after it. The query reference lists
 [every form that `get-else` rejects](queries.md#get-else-refusals),
 and says what the clause does when the variable after it is already

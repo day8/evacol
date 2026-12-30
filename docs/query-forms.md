@@ -39,9 +39,9 @@ returns the set of rows. There are three others.
 | Scalar | `:find ?name .` | The one value of one row | `nil` |
 
 The collection and the scalar form take one term, and the tuple form
-takes one or more. A term is what it is in a row, a variable or an
-[aggregate](aggregates.md). The three dots and the single dot are
-written as they appear here.
+takes one or more. A term is a variable or an
+[aggregate](aggregates.md), as in the relation form. The three dots
+and the single dot are written as they appear here.
 
 ```clojure
 (sort (d/q '[:find [?name ...] :where [?e :name ?name]] db))
@@ -91,7 +91,7 @@ nothing in the scalar form is `nil` and not 0.
 
 A form is the whole of `:find`. A collection or a tuple beside
 another term, a dot that does not end the section and a collection
-of two terms are each rejected when the query is compiled, with a
+of two terms are each rejected before the query runs, with a
 message that shows the form.
 
 ```clojure

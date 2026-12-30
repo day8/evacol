@@ -3,14 +3,12 @@
 A **query** asks a question of a database. It is a vector of plain
 data with two required sections. `:where` lists the **clauses** that
 must hold, and `:find` names what to return. The clause that reads
-facts is the **pattern**, and every way of satisfying all the clauses
-at once gives one **row** of the result.
+facts is the **pattern**. Every way of satisfying all the clauses at
+once is a match, and the matches give the **rows** of the result.
 
 [Facts as triples, queries as patterns](eav.md) introduces a pattern,
 a variable and a join in the browser. In ClojureScript the same
-queries are run with `d/q`. A position of a pattern holds a constant,
-a variable or a wildcard, its attribute is one that the schema
-declares, and the result is a set of distinct rows.
+queries are run with `d/q`.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
@@ -45,9 +43,10 @@ single clause.
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 ```
 
-`d/q` computes its answer from the database it is given and keeps
-nothing afterwards. A query is data and contains no code: nothing in
-it is evaluated as a function. The query reference lists
+`d/q` computes its answer from the database it is given. It keeps no
+result: a second call computes the answer again. A query is data and
+contains no code: nothing in it is evaluated as a function. The query
+reference lists
 [every section a query can have and every kind of clause](queries.md#query-shape).
 
 ## A pattern has three positions and a declared attribute { #patterns }
@@ -105,8 +104,8 @@ treated as an attribute with no facts.
 
 The same error rejects an **attribute variable**, a variable in the
 attribute position such as `[?e ?a "Bob"]`. It also rejects a pattern
-with two positions or four. The short form `[?e :name]` is written
-`[?e :name _]`.
+with two positions or four. A pattern that leaves the value out,
+`[?e :name]`, is written `[?e :name _]`.
 
 `nil` cannot appear in a pattern. An entity without a value for an
 attribute [has no fact for it](values.md#missing-values), and a

@@ -51,10 +51,11 @@ asks for the people in Engineering who also earn more than 100,000.
 ;; => #{["Maya"] ["Nora"]}
 ```
 
-**A match that satisfies two branches is kept once.** The result is a
-set, and an [aggregate](aggregates.md) counts the matches, not the
-branches that accepted them. Bob is in Engineering and reports to
-Maya, so he satisfies both branches below, and the count is still two.
+**A match that satisfies two branches is kept once.** Bob is in
+Engineering and reports to Maya, so he satisfies both branches below.
+The result is a set, so Bob is returned once, and an
+[aggregate](aggregates.md) counts him once, since its rows are
+distinct over `?e`. The count is two.
 
 ```clojure
 (d/q '[:find (count ?e) :where (or [?e :dept :engineering] [?e :manager 101])] db)
@@ -143,30 +144,14 @@ takes, the match is kept once, as with any two ways of satisfying an
 `or`, and the clauses after the `or-join` run once for it. This makes
 an `or-join` with one branch a way to ask whether anything fits
 without keeping what was found. The query below counts the people who
-have somebody reporting to them.
+have somebody reporting to them. `?r` is local, so the reports
+themselves stay out of the query.
 
 ```clojure
 (d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
 ;; => #{[2]}
 ```
 
-The vector can list nothing. An `or-join` that shares no variable
-with the rest of the query is a test of the database. While some
-branch has a match, every match that reaches the `or-join` goes on,
-once. While none has, no match does. The first query below returns
-every name because somebody earns more than 110,000. The second
-returns none, since nobody is in Legal and nobody earns 1.
-
-```clojure
-(d/q '[:find ?name
-       :where [?e :name ?name]
-       (or-join [] (and [?p :salary ?pay] [(> ?pay 110000)]))]
-     db)
-;; => #{["Maya"] ["Bob"] ["Nora"]}
-
-(d/q '[:find ?name
-       :where [?e :name ?name]
-       (or-join [] [?p :dept :legal] [?p :salary 1])]
-     db)
-;; => #{}
-```
+The vector can list nothing: an `or-join` that shares no variable
+with the rest of the query is
+[a test of the database](queries.md#or-join-test).

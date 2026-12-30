@@ -194,7 +194,7 @@ vector with one element for each entry of `:find`: the value of a
 variable, the result of an aggregate, or the map of an entity for a
 [pull expression](query-pull.md#pull-in-find) such as
 `(pull ?e [:name])`. `inputs` supplies
-one argument for each [binding](query-inputs.md#inputs) that follows `$` in
+one argument for each [binding](queries.md#bindings) that follows `$` in
 `:in`, in order: a value for a variable, a collection for
 `[?x ...]`, a tuple for `[?x ?y]`, a collection of tuples for
 `[[?x ?y]]` and a vector of [rules](query-rules.md#rules) for `%`.
@@ -218,8 +218,10 @@ are remembered, as
 the query has a section or a clause form that
 [the language omits](queries.md#limits).
 
-The language is defined in the [query reference](queries.md#query-shape)
-and [Aggregates](aggregates.md#basis). The evaluation is described in
+Explained in [Patterns and results](query-patterns.md#running-a-query)
+and the lessons after it. The language is defined in the
+[query reference](queries.md#query-shape) and
+[Aggregates](aggregates.md). The evaluation is described in
 [How a query runs](execution.md#access-paths).
 
 ## Views { #views }

@@ -1,10 +1,10 @@
 # Pull in a query: an entity's map in each row
 
-A query returns entity IDs, and a program usually wants the attributes
-of those entities. A **pull expression** in `:find` returns them in
-the row. `(pull ?e pattern)` stands where a variable would, and its
-column holds the map that [`d/pull`](pull.md) returns for the entity
-bound to `?e`.
+A query often returns entity IDs, and a program usually wants the
+attributes of those entities. A **pull expression** in `:find`
+returns them in the row. `(pull ?e pattern)` stands where a variable
+would, and its column holds the map that [`d/pull`](pull.md) returns
+for the entity bound to `?e`.
 
 The clauses decide which rows there are, as in any query, and each
 row then gets its maps.
@@ -43,8 +43,8 @@ The pattern is any [pull pattern](pull.md#attribute-vector): a list of
 attributes, `*`, a map that [follows a reference](pull.md#nested),
 an underscore that [reads one backwards](pull.md#reverse) and
 [three dots that repeat](pull.md#recursion). A pattern that is wrong
-is rejected with the message that `d/pull` gives for it, when the
-query is compiled. The query below returns each employee who has a
+is rejected with the message that `d/pull` gives for it, before the
+query runs. The query below returns each employee who has a
 manager, with the manager's name inside the map.
 
 ```clojure

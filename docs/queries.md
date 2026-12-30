@@ -23,8 +23,9 @@ variables and no recursive rules.
 [What the language omits](#limits) gives the full list.
 
 Each section and each kind of clause is taught on the page that its
-row in the two tables below links to. The exact rules, the forms that
-are refused with their messages and the limits are here.
+row in the two tables below links to. The exact rules,
+[every message that refuses a query](#messages) and the limits are
+here.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
@@ -83,7 +84,7 @@ in place of the set when the query
 | [Negation](query-absence.md#negation) | `(not [?e :dept :sales])` | Keeps a match when no fact fits the pattern. |
 | [Disjunction](query-or.md#or) | `(or [?e :dept :sales] [?e :level 5])` | Keeps a match that satisfies any one of its branches. [`or-join`](query-or.md#or-join) gives each branch variables of its own. |
 | [Call to a rule](query-rules.md#rules) | `(well-paid ?e)` | Stands for the clauses of the rule it names. |
-| [View clause](#view-clauses) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. |
+| [View clause](views.md#composing-views) | `[(:view :eligible) ?e ?name]` | Matches the rows of a materialised view. [Its rules](#view-clauses) are below. |
 
 A query contains no code. Its operators are symbols that the engine
 looks up in a fixed table, and the table holds only the operators of
@@ -112,31 +113,53 @@ how its argument supplies values to the variables.
 The entry `%` is no binding: its argument is a set of
 [rules](query-rules.md#rules).
 
-### The arguments must match `:in` exactly { #argument-values }
+### What an argument may be { #argument-values }
 
-* The number of arguments equals the number of bindings. One too few
-  or one too many is an error.
-* A variable is named in `:in` once, across all the bindings.
-* No argument is `nil`, and none holds a `nil`.
-* The argument of a scalar binding is a plain immutable value: a
-  finite number, a string, a keyword, a boolean, a symbol or a UUID,
-  or a ClojureScript vector, list, set or map of those. `NaN`, an
-  infinity, a JavaScript array, a JavaScript object and a lazy
-  sequence are rejected.
-* The argument of a collection, tuple or relation binding is a
-  collection or a sequence, and each of its elements is a plain
-  immutable value by the same rule. A tuple inside a relation may be
-  a sequence as well.
-* A query without `:in` takes no arguments after the database.
+`d/q` takes one argument for each binding, in the order of `:in`.
 
-## A clause can use only what earlier clauses bound { #clause-order }
+* **The number of arguments equals the number of bindings.** One too
+  few or one too many is an error, and a query without `:in` takes no
+  arguments after the database.
+* **A variable is named in `:in` once**, across all the bindings.
+* **No argument is `nil`**, and none holds a `nil`.
+* **A scalar** is a plain immutable value: a finite number, a string,
+  a keyword, a boolean, a symbol or a UUID, or a ClojureScript vector,
+  list, set or map of those. `NaN`, an infinity, a JavaScript array, a
+  JavaScript object and a lazy sequence are rejected.
+* **A collection** is a ClojureScript collection or a sequence. A
+  vector, a list and a set are accepted, and so is a sequence such as
+  the result of `map`, `filter`, `keys` or `range`. A map is accepted
+  too, and its elements are its `[key value]` entries. `nil`, a
+  string, a number, a keyword and a JavaScript array or object are not
+  collections, and each is an error. Each element is a plain immutable
+  value by the rule for a scalar.
+* **A tuple** is a vector, a list or any other sequence, with an item
+  for each position of its binding. Items past the last position are
+  ignored, and an argument with too few items is an error.
+* **A relation** is a collection by the rule above, and each of its
+  tuples is a vector, a list or a sequence.
+* **A collection, a tuple and a relation are copied** into a vector on
+  each call, so a sequence has to end: an endless one never returns.
 
-The binding rules follow the order in which the clauses are written.
-A variable is bound from the clause that first binds it onwards: an
-input from the start, a pattern variable from its pattern and the
-result of an expression from that expression.
+The call below gives one argument to a query that names two inputs.
 
-Each kind of clause has its own requirement.
+```clojure
+(try
+  (d/q '[:find ?name
+         :in $ ?dept ?minimum
+         :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]]
+       db :sales)
+  (catch :default error (ex-message error)))
+;; => "Expected :find, :where and one argument for each :in binding"
+```
+
+## What each kind of clause needs bound, and what it binds { #clause-order }
+
+The clauses of `:where` are checked in the order they are written,
+each against the variables that `:in` and the clauses before it have
+bound. [Predicates and arithmetic](query-predicates.md#bound-before-use)
+explains the rule and shows a query that breaks it, with the message
+it gets. The table gives the requirement of each kind of clause.
 
 | Clause | Must already be bound | Binds |
 | --- | --- | --- |
@@ -154,14 +177,13 @@ Each kind of clause has its own requirement.
 `:find` and `:with` may name only variables that are bound by the end
 of `:where`.
 
-These rules are checked when the query is compiled, before any fact is
-read. The type of an operand is checked later, when a match reaches
-the clause. [Predicates and arithmetic](query-predicates.md#bound-before-use)
-shows a query that breaks the rule and the message it gets.
+A query that breaks one of these requirements is refused when it is
+compiled, whatever the database holds. The type of an operand is no
+part of that check: it is tested each time a match reaches the
+clause.
 
-The written order also decides how much work a query does, as
-[How a query runs](execution.md#clause-order) describes. `d/q` can
-read the columns in another order, as in
+[How a query runs](execution.md#clause-order) says what the written
+order costs. `d/q` can read the columns in another order, as in
 [late materialisation](execution.md#late-materialisation), and a
 result never depends on that reordering.
 
@@ -218,36 +240,77 @@ The forms below are rejected when the query is compiled.
 ;; => "get-else needs a bound entity"
 ```
 
-## How a set of rules is checked, and the limits on calls { #rule-checks }
+## An `or-join` that lists no variable is a test of the database { #or-join-test }
+
+The vector of an [`or-join`](query-or.md#or-join) can list nothing.
+Such an `or-join` shares no variable with the rest of the query, so
+its answer is the same for every match that reaches it. If some branch
+has a match, every match that reaches the `or-join` goes on, once. If
+none has, no match does. The first query below returns every name
+because somebody earns more than 110,000. The second returns none,
+since nobody is in Legal and nobody earns 1.
+
+```clojure
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] (and [?p :salary ?pay] [(> ?pay 110000)]))]
+     db)
+;; => #{["Maya"] ["Bob"] ["Nora"]}
+
+(d/q '[:find ?name
+       :where [?e :name ?name]
+       (or-join [] [?p :dept :legal] [?p :salary 1])]
+     db)
+;; => #{}
+```
+
+## What a call to a rule becomes, how rules are checked, and the limits on calls { #rule-checks }
 
 [Rules](query-rules.md#rules) are passed as any other
 [input](#argument-values) is, so they are plain immutable data.
 
-A set of rules is checked in two parts. The head of every definition
-is checked when a query that takes the set is compiled. A definition
-with a constant in its head, with a head variable that its body never
-uses, or with a name that the language uses already, such as `or`, is
-rejected whether or not the query calls it. A body is checked only
-where a call puts its clauses into a query, so a mistake in the body
-of a rule that the query never calls goes unnoticed. A call is
-rejected when no rule has its name, when it gives the wrong number of
-arguments, and when an argument is a list, since a call does not
-evaluate its arguments. An error in a clause that a rule gave names
-the rule whose body holds the clause.
+**What a call becomes.** A call to a rule of one definition becomes
+the clauses of that definition. A call to a rule of
+[several definitions](query-rules.md#rule-definitions) becomes an
+[`or-join`](query-or.md#or-join) that lists the variables of the call
+and has a branch for each definition. When every argument of such a
+call is a constant, the `or-join` lists nothing, and the call is
+[a test of the database](#or-join-test): with the rule `senior` of
+that lesson, `(senior 101)` lets every match through when Maya, who is
+entity 101, is senior.
 
-A call can stand at most 100 rules deep, and one query can replace at
-most 1,000 calls, a number that rules of several definitions reach
-quickly when they call one another, because each definition repeats
-the calls of its body.
+**What is kept between calls.** `d/q` keeps the steps it compiled for
+a query and a set of rules, and
+[finds them again](execution.md#clause-order) at once when a later
+call passes the same query and the same rules object. A set of rules
+that is built again for each call is compared with the one kept, item
+by item.
 
-Inside `(not …)` a call has to name a rule of one definition whose
-body is one pattern, since
-[`not` holds one pattern](query-absence.md#negation). A variable
-inside `not` must be bound already, so a variable of the rule's own,
-and one that the call gives `_` for, is written `_` in the pattern.
-The query below asks who reports to nobody. A rule whose pattern holds
-such a variable in two positions is rejected inside `not`, since `_`
-cannot say that the two hold the same value.
+**How a set of rules is checked.** The check has two parts. The head
+of every definition is checked when a query that takes the set is
+compiled. A definition with a constant in its head, with a head
+variable that its body never uses, or with a name that the language
+uses already, such as `or`, is rejected whether or not the query calls
+it. A body is checked only where a call puts its clauses into a query,
+so a mistake in the body of a rule that the query never calls goes
+unnoticed. A call is rejected when no rule has its name, when it gives
+the wrong number of arguments, and when an argument is a list, since a
+call does not evaluate its arguments. An error in a clause that a rule
+gave names the rule whose body holds the clause.
+
+**The limits.** A call can stand at most 100 rules deep, and one query
+can replace at most 1,000 calls, a number that rules of several
+definitions reach quickly when they call one another, because each
+definition repeats the calls of its body.
+
+**A call inside `not`.** `(not …)` takes one pattern, so a call can
+stand inside it only where the call becomes one: the rule has
+[one definition, and its body is one pattern](query-rules.md#rule-definitions).
+A variable inside `not` must be bound already, so a variable of the
+rule's own, and one that the call gives `_` for, is written `_` in the
+pattern. The query below asks who reports to nobody. A rule whose
+pattern holds such a variable in two positions is rejected inside
+`not`, since `_` cannot say that the two hold the same value.
 
 ```clojure
 (d/q '[:find ?name
@@ -271,8 +334,8 @@ depth.
 The rule is about the rows that the query finds, so
 [`:limit` and `:offset`](query-order.md#limit-and-offset) do not relax
 it. They cut a window, and only the entities of the window are pulled,
-yet a row outside the window with such a value throws all the same.
-The window below holds no row at all.
+yet a row outside the window whose value is not an entity ID throws
+all the same. The window below holds no row at all.
 
 ```clojure
 (try
@@ -334,31 +397,176 @@ term. Values of one type are in the order of that type.
 | Sets and maps | A set by its elements in order, a map by its entries in the order of their keys. |
 
 A column of an [`:any` attribute](values.md#schema) can hold values of
-several types. They are placed by type first, in the order of the
-table: booleans, numbers, strings, keywords, symbols, UUIDs, vectors
-and lists, sets, then maps.
+several types. They are placed by type first, in this order: booleans,
+numbers, strings, keywords, symbols, UUIDs, vectors and lists, sets,
+then maps.
 
 Strings have no other order. No clause computes a string, so a query
 cannot order by a name in lower case unless an attribute holds it. An
 application that needs an order that ignores case, or the order of a
 language, either stores the key to sort by in an attribute of its own
-and orders by that, or leaves the three sections out and
-[sorts the result where it is used](re-frame2.md#ordering).
+and orders by that, or leaves `:order-by`, `:limit` and `:offset` out
+and [sorts the result where it is used](re-frame2.md#ordering).
 
-## What `:order-by`, `:limit` and `:offset` reject { #order-refusals }
+## Each message, its cause and where it is explained { #messages }
 
-| Form | Message |
-| --- | --- |
-| A term that is not an element of `:find` | “An :order-by term must be an element of :find. Add it to :find to order by it” |
-| A term in a vector that is not `[element :asc]` or `[element :desc]`, or `nil` as a term | “An :order-by term is an element of :find, or [element :asc] or [element :desc]” |
-| A direction after a term and outside brackets, as in `:order-by ?pay :desc` | “An :order-by term with a direction is written in brackets, as in [?pay :desc]” |
-| Another keyword as a term, as in `:order-by :pay` | “An :order-by term is an element of :find, or [element :asc] or [element :desc], and :pay is not a section of a query” |
-| A pull expression as a term | “A pulled column has no order. Order by a variable of :find” |
-| One element named by two terms | “An :order-by names each element once” |
-| `:order-by` with no term | “Expected at least one term after :order-by” |
-| A limit that is negative, not whole, not a number, `nil`, missing, or a variable that `:in` does not bind to one value | “:limit takes a whole number, zero or more, or an :in variable that is given one” |
-| A keyword as a limit, as in `:limit :all` | “:limit takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query” |
-| The same for an offset | The two messages above, with `:offset` for `:limit` |
+A query that is refused throws an error, and `ex-message` gives the
+text in the first column. The tables hold every message that `d/q`,
+`d/materialise`, a live query or `d/derive` gives for a query. Where
+a message takes a name, a number or a form from the query, the table
+shows it with an example in that place, such as the rule `paid` or
+the variable `?least`.
+
+Most refusals are found when the query is compiled, before any fact
+is read. The others are found while the query runs, and their causes
+speak of a match or a row.
+
+### The query as a whole { #messages-query }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Queries must be vectors` | The query is a list, or some other value that is not a vector. | [Sections](#query-shape) |
+| `Missing query section` | A value stands before the first keyword of the query. | [Sections](#query-shape) |
+| `Unexpected or duplicate query section` | A section is written twice, or a keyword that names no section stands in `:find`, `:with`, `:in` or `:where`. | [Sections](#query-shape) |
+| `Expected :find, :where and one argument for each :in binding` | `:find` or `:where` is missing or empty, `:in` does not begin with `$`, or the arguments are more or fewer than the bindings. | [What an argument may be](#argument-values) |
+| `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
+| `Invalid computed query form` | A list of the query is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
+
+### `:in` and the arguments { #messages-in }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]` | A binding has another shape: a second database, one binding inside another, or one that names no variable, such as `_` or `[_ ...]`. | [Bindings](#bindings) and [what the language omits](#limits) |
+| `An :in variable is bound twice` | Two bindings name one variable, or one binding names it twice. | [What an argument may be](#argument-values) |
+| `% is given twice in :in. A query takes one set of rules` | `:in` holds `%` more than once. | [Rules](query-rules.md#rules) |
+| `A collection input must be a collection or a sequence, such as a vector, a set or the result of map` | The argument of `[?x ...]` or of `[[?x ?y]]` is `nil`, a string, a number, a keyword or a JavaScript array or object. | [Collection inputs](query-inputs.md#collection-inputs) |
+| `A tuple input must be a vector, a list or a sequence with a value for each position` | The argument of `[?x ?y]`, or a tuple of a relation, is not a vector, a list or a sequence, or it has fewer items than the binding has positions. | [What an argument may be](#argument-values) |
+
+### Patterns and view clauses { #messages-patterns }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected [entity known-attribute value]` | A pattern names an attribute that the schema does not declare, has a variable as its attribute, or has two positions or four. | [Patterns](query-patterns.md#patterns) |
+| `Expected a fact pattern` | A clause is neither a vector nor a list that the language reads: a number or a map, `(not …)` around two clauses, or `not-join`. | [What the language omits](#limits) |
+| `Unknown view or invalid tuple width` | A view clause names a view that the database does not hold, or gives more or fewer terms than the view has columns. | [View clauses](#view-clauses) |
+| `A view with a pulled column cannot be read by a view clause` | A view clause names a view whose query has a pull expression. | [Pulled columns of a view](views.md#pulled-columns) |
+| `A view with an order, a limit or an offset cannot be read by a view clause` | A view clause names a view whose query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
+
+### Predicates and arithmetic { #messages-predicates }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected a binary predicate or an arithmetic expression with a fresh output` | A predicate or an expression is not well formed. Its operator is not one of the language's, it has more or fewer than two operands, an operand is a variable that is not yet bound, a predicate has an output, or the output of an expression is missing, is no variable or is already bound. A call to any other function gets this message too. | [A clause can use only what earlier clauses bound](query-predicates.md#bound-before-use) |
+| `Expected numeric operands` | A match reached `<`, `<=`, `>`, `>=` or an arithmetic expression with an operand that is not a number. | [Predicates](query-predicates.md#predicates) |
+| `Expected two strings` | A match reached a text predicate with an operand that is not a string. | [Text predicates](query-predicates.md#text-predicates) |
+| `Non-finite arithmetic result` | A match reached an expression that divides by zero, or whose result is too large for a JavaScript number. | [Arithmetic](query-predicates.md#arithmetic) |
+
+### Negation, `missing?` and `get-else` { #messages-absence }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Negation requires bound variables or wildcards. Nil is not a fact.` | A variable in the pattern of a `not` is bound neither by `:in` nor by an earlier clause. | [Negation](query-absence.md#negation) |
+| `not takes a pattern, such as (not [?entity :attribute ?value]). A predicate, an arithmetic expression or get-else cannot stand inside it` | A `not` holds a predicate, an arithmetic expression or a `get-else`. | [Negation](query-absence.md#negation) |
+| `not takes a pattern. The negation of [(missing? $ ?entity :attribute)] is the pattern [?entity :attribute _]` | A `not` holds a `missing?`. | [`missing?`](query-absence.md#missing) |
+| `Expected [(missing? $ ?entity :attribute)]` | A `missing?` does not hold `$`, an entity and an attribute and nothing more, or an output follows it. | [`missing?`](query-absence.md#missing) |
+| `missing? needs a known attribute` | The attribute of a `missing?` is not declared, or is the name of a view. | [`missing?`](query-absence.md#missing) |
+| `missing? needs a bound entity` | The entity of a `missing?` is a variable that is not yet bound. | [`missing?`](query-absence.md#missing) |
+| `Expected [(get-else $ ?entity :attribute default) ?value]` | A `get-else` does not hold `$`, an entity, an attribute and a default and nothing more, or it is not followed by exactly one output. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a known attribute` | The attribute of a `get-else` is not declared, or is the name of a view. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a single-valued attribute. A pattern binds each value of a many-valued one` | The attribute of a `get-else` is many-valued. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a bound entity` | The entity of a `get-else` is a variable that is not yet bound. | [What `get-else` rejects](#get-else-refusals) |
+| `The default of get-else is a value or a bound variable` | The default is a variable that is not yet bound, or `_`. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else binds a variable` | The output of a `get-else` is not a variable. | [What `get-else` rejects](#get-else-refusals) |
+| `get-some is not supported. [(get-else $ ?entity :attribute default) ?value] binds the value of one attribute, or a default` | A clause calls `get-some`. | [What `get-else` rejects](#get-else-refusals) |
+
+### `or` and `or-join` { #messages-or }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected at least one branch` | An `or` or an `or-join` has no branch. | [`or`](query-or.md#or) |
+| `Expected (and clause …)` | An `(and)` group holds no clause. | [`or`](query-or.md#or) |
+| `An (and …) group is only a branch of or` | An `(and …)` group stands in `:where` outside any `or`. | [`or`](query-or.md#or) |
+| `Every branch of or must bind the same variables` | A variable that the `or` is the first to bind is bound by some of its branches and not by others. | [`or`](query-or.md#or) |
+| `Expected (or-join [?variable …] branch …)` | The vector of an `or-join` is missing, lists a variable twice or holds something that is not a variable, such as the vector of required variables in `(or-join [[?x] ?y] …)`. | [`or-join`](query-or.md#or-join) |
+| `Every branch of or-join must bind each listed variable that is not yet bound` | A listed variable that nothing has bound yet is left unbound by a branch. | [`or-join`](query-or.md#or-join) |
+| `A branch of or-join uses ?least from outside it. List a variable in the vector of the or-join to use its value in a branch` | A branch needs the value of a variable that is bound outside the `or-join` and that the vector does not list. | [`or-join`](query-or.md#or-join) |
+
+### Rules and calls { #messages-rules }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `(well-paid …) reads as a call to a rule, and the query was given no rules. Pass them as an input, with :in $ % and the rules after the database` | A clause is a list that begins with a name, and `:in` has no `%`. | [Rules](query-rules.md#rules) |
+| `Rules are a vector of definitions, each [(name ?variable …) clause …]` | The argument of `%` is not a vector or a list of definitions. | [How rules are checked](#rule-checks) |
+| `A rule is [(name ?variable …) clause …], with at least one variable and one clause` | A definition has no name, no variable in its head or no clause in its body. | [How rules are checked](#rule-checks) |
+| `A rule cannot be named or, which a query reads as its own word` | A rule is named `and`, `or`, `or-join`, `not`, `not-join`, `$`, `%`, `_`, `.` or `...`. | [How rules are checked](#rule-checks) |
+| `The head of rule paid can begin with a vector of the variables that arrive bound, as in [(paid [?a ?b] ?c) …]. The vector comes first and holds at least one variable` | A head holds a vector that is empty or is not its first item. A head can begin with a vector of variables, as in Datomic, and they are read with the others. | [How rules are checked](#rule-checks) |
+| `The head of rule paid lists each of its variables once, and holds no constant. A value is tested in the body, as in [(= ?x 1)], or given by the call` | A head holds a constant, or one variable twice. | [How rules are checked](#rule-checks) |
+| `A clause of a rule is a vector or a list. Rule paid holds :salary` | A body holds something that is neither, such as a keyword. | [How rules are checked](#rule-checks) |
+| `Rule paid lists ?x in its head, and no clause of its body uses it` | A variable of a head stands in no clause of its body. | [How rules are checked](#rule-checks) |
+| `Rule paid is defined with 1 and with 2 arguments. Every definition of a rule takes the same number` | Two definitions of one name list different numbers of variables. | [Several definitions](query-rules.md#rule-definitions) |
+| `After $ a call names its rule, as in ($ rule ?x)` | A call that begins with `$` has no name after it. | [How rules are checked](#rule-checks) |
+| `No rule is named paid. The rules given are: senior, well-paid` | A call names a rule that the set does not define. | [How rules are checked](#rule-checks) |
+| `Rule well-paid takes 1 argument, and this call gives 2` | A call gives more or fewer arguments than the head has variables. | [How rules are checked](#rule-checks) |
+| `An argument of a call is a variable, a constant or _. (inc ?x) is a list, and a call does not evaluate one` | An argument of a call is a list. | [How rules are checked](#rule-checks) |
+| `Rule above calls itself, through above → above. A call is replaced by the clauses of its rule, so a rule cannot be recursive. d/closure maintains every pair that a reference attribute reaches in one or more steps` | A rule reaches itself, directly or through other rules. | [A rule cannot call itself](query-rules.md#recursive-rules) |
+| `The call to rule a is more than 100 rules deep, under a → b → c → d → …. A chain of rules that long is not supported` | A call stands more than 100 rules deep. | [The limits on calls](#rule-checks) |
+| `The rules of this query come to more than 1,000 calls once each call is replaced by its clauses. A rule of several definitions that calls another multiplies the clauses. The count ran out in rule senior` | One query replaces more than 1,000 calls. | [The limits on calls](#rule-checks) |
+| `not takes one pattern, so a rule called inside it has one definition whose body is one pattern, such as [(flagged ?e) [?e :flag true]]` | A call inside `not` names a rule of several definitions, or one whose body is not a single pattern. | [A call inside `not`](#rule-checks) |
+| `A rule called inside not gives one pattern, in which a variable of its own or one that the call leaves blank is written _. ?x stands twice in [?x :manager ?x], and _ cannot say that the two are the same` | Inside `not`, the pattern of the rule holds one such variable in two positions. | [A call inside `not`](#rule-checks) |
+| `Expected [entity known-attribute value]. The clause comes from a call to rule well-paid` | Any message of these tables, for a clause that the body of a rule gave. The sentence that names the rule is added to it. | [How rules are checked](#rule-checks) |
+
+### `:find`, its forms and the names of a row { #messages-find }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected at least one :find term` | `:find` names nothing to return. | [The result](query-patterns.md#results) |
+| `Invalid :find term or unbound variable` | A term of `:find` is a variable that `:where` does not bind, an aggregate that the language does not have, or something that is no term. | [The result](query-patterns.md#results) |
+| `A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find` | A collection or a tuple form stands beside another term. | [Forms](query-forms.md#find-forms) |
+| `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, or something that is no term. | [Forms](query-forms.md#find-forms) |
+| `A dot ends the scalar form, which is one element and then the dot, as in [:find ?name . :where …]` | A dot stands in `:find` and does not end it. | [Forms](query-forms.md#find-forms) |
+| `The collection form is one element and then ..., as in [:find [?name ...] :where …]` | A vector that ends in `...` holds more than one term, or none. | [Forms](query-forms.md#find-forms) |
+| `... ends the collection form, which is a vector of one element and then ..., as in [:find [?name ...] :where …]` | `...` stands in `:find` outside a vector. | [Forms](query-forms.md#find-forms) |
+| `The tuple form holds the elements of one row, as in [:find [?name ?age] :where …]` | The vector of a tuple form is empty, or holds something that is no term. | [Forms](query-forms.md#find-forms) |
+| `A dot ends :find in the scalar form, so it goes before :with, as in [:find (sum ?pay) . :with ?e :where …]` | A dot stands in `:with`. | [`:with`](aggregates.md#with) |
+| `Unbound variable in :with` | `:with` names a variable that `:where` does not bind. | [`:with`](aggregates.md#with) |
+| `Expected a finite aggregate number` | A row reached `sum`, `avg`, `min` or `max` with a value that is not a finite number, or a sum is too large for a JavaScript number. | [The six aggregate functions](aggregates.md#aggregate-functions) and [overflow](aggregates.md#when-a-result-overflows) |
+| `Expected one of :keys, :strs and :syms, since a row becomes one map` | A query has two of the three sections. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes a symbol for each :find element, as in :keys name age` | A name is not a symbol. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes a symbol for each :find element, as in :keys name age, and :name is not a section of a query` | A name is written as a keyword, which is read as a section. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys takes one name for each :find element: 2 here, and 1 given` | There are more or fewer names than terms of `:find`. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys names each position once, since two positions cannot share a key` | A name is given twice. | [Rows as maps](query-forms.md#return-maps) |
+| `:keys, :strs and :syms name the positions of a row, so they go with rows or with the tuple form. The scalar form gives a value, not a row` | A section of names stands with the scalar or the collection form. | [Rows as maps](query-forms.md#return-maps) |
+
+The messages of `:strs` and `:syms` begin with their own keyword.
+These messages call a term of `:find` an element.
+
+### Pull expressions { #messages-pull }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `Expected (pull ?entity pattern) in :find` | A pull expression does not hold a variable and a pattern, with or without `$` before them. | [Pull in a query](query-pull.md#pull-in-find) |
+| `A pull pattern is a vector, or an :in variable that is given one` | The pattern is neither a vector nor an input that holds one. | [Pull in a query](query-pull.md#pull-in-find) |
+| `A pulled variable must be bound to entity IDs` | A row, inside the window or outside it, holds a value that is not an entity ID in a pulled column. | [Pulled IDs](query-pull.md#pulled-ids) and [every row](#pulled-ids-in-every-row) |
+| `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a set holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](#pulled-map-depth) |
+
+A pull pattern that is wrong gets the message that
+[`d/pull`](pull.md#attribute-vector) gives for it.
+
+### `:order-by`, `:limit` and `:offset` { #order-refusals }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `An :order-by term must be an element of :find. Add it to :find to order by it` | An order term names something that is not a term of `:find`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term is an element of :find, or [element :asc] or [element :desc]` | An order term is a vector that is not a term with `:asc` or `:desc`, or it is `nil`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term with a direction is written in brackets, as in [?pay :desc]` | A direction stands after an order term and outside brackets, as in `:order-by ?pay :desc`. | [Order terms](query-order.md#order-terms) |
+| `An :order-by term is an element of :find, or [element :asc] or [element :desc], and :pay is not a section of a query` | Another keyword stands as an order term, as in `:order-by :pay`. | [Order terms](query-order.md#order-terms) |
+| `A pulled column has no order. Order by a variable of :find` | An order term names a pull expression. | [Order terms](query-order.md#order-terms) |
+| `An :order-by names each element once` | Two order terms name one term of `:find`. | [Order terms](query-order.md#order-terms) |
+| `Expected at least one term after :order-by` | `:order-by` holds no order term. | [Order terms](query-order.md#order-terms) |
+| `:limit takes a whole number, zero or more, or an :in variable that is given one` | A limit is negative, not whole, not a number, `nil` or missing, or it is a variable that `:in` does not bind to one value. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:limit takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query` | A keyword stands as a limit, as in `:limit :all`. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:offset takes a whole number, zero or more, or an :in variable that is given one` | The same faults in an offset. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
+| `:offset takes a whole number, zero or more, or an :in variable that is given one, and :all is not a section of a query` | A keyword stands as an offset. | [`:limit` and `:offset`](query-order.md#limit-and-offset) |
 
 A keyword in a query starts a section, so a keyword that is written
 where a term or a number belongs is read as a section that does not
@@ -377,6 +585,15 @@ section.
 sections, and a [view clause](#view-clauses) cannot read a view that
 has one. Both are described under [views](views.md#windows).
 
+### A query given to `d/derive` { #messages-derive }
+
+| Message | Cause | Explained in |
+| --- | --- | --- |
+| `A derived attribute is made of [entity value] rows. Write :find ?entity ?value, with no collection, tuple or scalar form and no :keys, :strs or :syms` | The query is in the collection, the tuple or the scalar form, or names the positions of its rows. | [The forms of a view](views.md#forms) |
+| `Derived attributes require [entity value] results` | `:find` has more or fewer than two terms. | [`d/derive`](derive.md#derive) |
+| `A derived attribute cannot hold a pulled map` | A term of `:find` is a pull expression. | [`d/derive`](derive.md#derive) |
+| `A derived attribute cannot have an order, a limit or an offset` | The query has `:order-by`, `:limit` or `:offset`. | [A view with an order](views.md#windows) |
+
 ## A view clause matches the rows of a view { #view-clauses }
 
 A view clause such as `[(:view :eligible) ?e ?name]` matches the rows
@@ -388,40 +605,32 @@ database being queried, and the clause gives one constant, variable or
 [negation](query-absence.md#negation) holds one pattern or one view
 clause.
 
-## A view, a live query and a derived attribute take the same query { #same-query-elsewhere }
+## Which parts of a query a view, a live query and a derived attribute take { #same-query-elsewhere }
 
-`d/q` computes its answer from the database it is given and keeps
-nothing afterwards. `d/materialise` and a live query accept the same
-query vector and keep its result current. The three are compared under
+`d/q` computes its answer from the database it is given. It keeps no
+result: a second call computes the answer again. `d/materialise`, a
+live query and `d/derive` take a query vector as `d/q` does and keep
+its result current. `d/q`, a view and a live query are compared under
 [choosing between `d/q`, a view and a live query](views.md#choosing).
 
-* **Inputs and rules.** `d/materialise` takes inputs as `d/q` does and
-  fixes them for the life of the [view](views.md#materialise). A query
-  with rules is the query written out, so a
-  [view](views.md#a-views-inputs-are-fixed) of it is maintained in the
-  same way.
-* **Clauses.** A view maintains a
-  [negation](differential.md#negation), a
-  [disjunction](differential.md#or) and an
-  [optional value](differential.md#get-else) as it does any other
-  clause.
-* **Forms.** A [materialised view](views.md#forms) and a
-  [live query](re-frame2.md#forms) accept every
-  [form of `:find`](query-forms.md#find-forms), and make the value
-  from the rows that `d/q` finds: the same values in a collection, and
-  one row of the same result in a tuple or a scalar. The order of a
-  collection is not defined, and it can differ between a fresh query
-  and a view of the same query on the same database. A
-  [derived attribute](derive.md#derive) is made of rows of an entity
-  and a value, so its query is in the relation form.
-* **Pull expressions.** A
-  [materialised view](views.md#pulled-columns) and a
-  [live query](re-frame2.md#pulled-columns) accept a pull expression
-  and keep its maps current. A derived attribute does not, since it
-  stores one value for each entity.
-* **Order and limit.** A [view](views.md#windows) accepts
-  `:order-by`, `:limit` and `:offset` and keeps its window current as
-  transactions arrive.
+| Part of a query | `d/materialise` | Live query | `d/derive` |
+| --- | --- | --- | --- |
+| Inputs and rules | Yes, [fixed when the view is made](views.md#a-views-inputs-are-fixed) | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
+| Negation | [Yes](differential.md#negation) | Yes | Yes |
+| Disjunction | [Yes](differential.md#or) | Yes | Yes |
+| Optional value | [Yes](differential.md#get-else) | Yes | [Yes](derive.md#derive) |
+| The forms of `:find` and the names of a row | [Every form](views.md#forms) | [Every form](re-frame2.md#forms) | [No](views.md#forms). The query is in the relation form and has [two terms, an entity and its value](derive.md#derive). |
+| Pull expression | [Yes](views.md#pulled-columns), with [a limit on the depth of a map](#pulled-map-depth) in every form | [Yes](re-frame2.md#pulled-columns) | [No](derive.md#derive) |
+| `:order-by`, `:limit` and `:offset` | [Yes](views.md#windows) | [Yes](re-frame2.md#sorted-pages) | [No](views.md#windows) |
+
+A query with rules is the query written out, so a view of it is
+maintained as a view of the clauses is. A view and a live query make
+the value of a form from the rows that `d/q` finds: the same values
+in a collection, and one row of the same result in a tuple or a
+scalar. The order of a collection is not defined, and it can differ
+between a fresh query and a view of the same query on the same
+database. A derived attribute stores one value for each entity, which
+is why its query returns rows of an entity and a value and no map.
 
 ## What the language omits { #limits }
 
@@ -492,7 +701,7 @@ In `:find`:
   way to add one.
 
 The sections that order are EvaCol's own, and they have a limit of
-their own. [`:order-by`](query-order.md#order-terms) names elements of
+their own. [`:order-by`](query-order.md#order-terms) names terms of
 `:find` and compares [values in one fixed order](#order-of-values), in
 which strings go by code unit. An order by a computed key, an order
 that ignores case and the order of a language are a sort in the

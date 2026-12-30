@@ -7,9 +7,10 @@ computes a number from them and binds it to a new variable.
 
 Neither can find a value for a variable, so each stands after the
 clauses that bind what it uses. The operator of either is a symbol
-that the engine looks up in a fixed table, which holds six
-comparisons, the four operations of arithmetic and three tests on
-strings. A query cannot call a ClojureScript function.
+that the engine looks up in a fixed table, which holds, for these two
+kinds of clause, six comparisons, the four operations of arithmetic
+and three tests on strings. A query cannot call a ClojureScript
+function.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
@@ -105,9 +106,9 @@ ratio nor a truncated integer.
 Once bound, the result is an ordinary variable. `:find` can return it,
 a later predicate can test it and a later expression can take it as an
 operand. An expression has two operands, and an operand written as a
-call is not evaluated, so a longer calculation is a sequence of
-expressions. The query below adds 10000 to each salary, then keeps the
-employees whose new salary reaches 110000.
+call [is not evaluated](queries.md#limits), so a longer calculation is
+a sequence of expressions. The query below adds 10000 to each salary,
+then keeps the employees whose new salary reaches 110000.
 
 ```clojure
 (d/q '[:find ?name ?raised
@@ -186,9 +187,9 @@ Both operands must be strings. A number, a keyword or any other value
 throws “Expected two strings”. A match on the whole string needs no
 predicate, because the pattern `[?e :name "Bob"]` already states it.
 
-Where the predicate stands affects how `d/q` evaluates it. Placed
-directly after the pattern that binds the string, it can be applied to
-[each distinct string of a block](execution.md#dictionary-scans) once.
+A text predicate placed directly after the pattern that binds its
+string [costs less](execution.md#dictionary-scans) than one placed
+later.
 
 ## A clause can use only what earlier clauses bound { #bound-before-use }
 
@@ -198,8 +199,7 @@ result of an expression from that expression. A predicate or an
 expression must therefore stand after the clause that binds each
 variable among its operands.
 
-The rule is checked when the query is compiled, before any fact is
-read. The type of an operand is checked later, when a match reaches
+The rule is checked before any fact is read. The type of an operand is checked later, when a match reaches
 the clause. The query below puts its predicate first, where `?pay` is
 not yet bound. With the predicate after the `:salary` pattern, the
 same clauses are accepted.
@@ -212,6 +212,9 @@ same clauses are accepted.
   (catch :default error (ex-message error)))
 ;; => "Expected a binary predicate or an arithmetic expression with a fresh output"
 ```
+
+The message is the one for any predicate or expression that is not
+well formed. It does not name the variable.
 
 The written order also decides how much work a query does, as
 [How a query runs](execution.md#clause-order) describes. The query
