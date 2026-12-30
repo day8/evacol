@@ -461,7 +461,7 @@ rejects any transaction that leaves an entity without one.
 **A row is hashed and compared, and a map from `d/pull` is not.** The
 rows of a result are a set. A set hashes its members and compares
 them, and both descend into a map on the call stack. A
-[recursive pattern](pull.md#recursion) lets the data decide how deep a
+[recursive pattern](pull-recursion.md#recursion) lets the data decide how deep a
 map nests, and a map some thousands of levels deep is too deep for the
 stack: from about 1,500 levels in a development build and 3,000 in a
 release build on V8. The query then throws
@@ -471,8 +471,9 @@ rows, since a smaller set compares its rows and hashes none. A view
 meets it whatever its size: it hashes each map as the map enters, so
 `d/materialise` throws for a map that deep, and the view rejects the
 transaction that would nest one that deep. A recursion with a depth,
-such as `{:manager 100}`, keeps the map shallow, and `d/pull` returns
-a chain of any length.
+such as `{:manager 100}`, keeps the map shallow, and `d/pull` puts no
+map in a row: along a single-valued reference it returns a chain of
+20,000 entities whole, which is the longest that the tests follow.
 
 A fresh query in the
 [collection, the tuple or the scalar form](query-pull.md#pull-forms)
@@ -656,7 +657,7 @@ These messages call a term of `:find` an element.
 | `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a set holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](#pulled-map-depth) |
 
 A pull pattern that is wrong gets the message that
-[`d/pull`](pull.md#attribute-vector) gives for it.
+[`d/pull`](pull-reference.md#messages) gives for it.
 
 ### `:order-by`, `:limit` and `:offset` { #order-refusals }
 

@@ -7,7 +7,7 @@ can't follow one to an unknown depth. `d/closure` covers that case for a single 
 attribute. It derives a second attribute that holds, for each entity,
 every entity reachable through one or more of those references.
 
-A [recursive pull](pull.md#recursion) also follows a reference to any
+A [recursive pull](pull-recursion.md#recursion) also follows a reference to any
 depth. It builds a tree of maps for the IDs it is given, each time it
 is called, and nothing keeps that tree current afterwards.
 

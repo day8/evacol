@@ -693,7 +693,7 @@ For each pull expression the stage keeps three things.
   the rows to replace.
 * **The pulls that read each entity.** A flat pattern reads the pulled
   entity alone, and keeps nothing here. A pattern that
-  [follows a reference](pull.md#nested) also reads the entities it
+  [follows a reference](pull-references.md#nested) also reads the entities it
   reached, at any depth, and each of those leads back to the pulled
   entities whose maps read it. The entities that one pull read are the
   entities inside its map, since every map holds `:db/id`.
@@ -709,7 +709,7 @@ with them, in this order.
    the pattern reads backwards was read by the pulls that read `v`.
    The stage looks both up in the third relation above.
 3. Those entities, and the entities of rows that entered, are pulled
-   again in [one batch](pull.md#nested-batches). A new map that equals
+   again in [one batch](pull-many.md#nested-batches). A new map that equals
    the old one is dropped and the old object is kept.
 4. Each row that shows a map which did change is replaced: the old row
    leaves and the new one enters.
@@ -762,7 +762,7 @@ the database. They differ in what they then pull.
 * **`*` reads every attribute.** The view pulls again the maps that
   read the changed entity, whatever the attribute. A map that comes
   out equal is dropped, and the result keeps its identity.
-* **A [reverse reference](pull.md#reverse) depends on whether an
+* **A [reverse reference](pull-references.md#reverse) depends on whether an
   entity exists.** `d/pull` shows the references to an entity only
   when the entity has a fact of its own. So the first fact of an
   entity, or the retraction of its last, can change a map whatever

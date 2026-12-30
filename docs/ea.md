@@ -83,7 +83,7 @@ alone. A schema with hundreds of attributes would add nothing to its
 work. The second pull finds no `:manager` in Bob's entry, so it never
 searches that table.
 
-[`d/pull-many`](pull.md#pull-many) with a vector of attribute names
+[`d/pull-many`](pull-many.md#pull-many) with a vector of attribute names
 uses the directory to tell which of the IDs exist, then reads each
 requested table for the whole batch. With `'[*]` it performs one pull
 for each ID.

@@ -40,9 +40,9 @@ a pattern. The query below finds the employees who earn at least
 ```
 
 The pattern is any [pull pattern](pull.md#attribute-vector): a list of
-attributes, `*`, a map that [follows a reference](pull.md#nested),
-an underscore that [reads one backwards](pull.md#reverse) and
-[three dots that repeat](pull.md#recursion). A pattern that is wrong
+attributes, `*`, a map that [follows a reference](pull-references.md#nested),
+an underscore that [reads one backwards](pull-references.md#reverse) and
+[three dots that repeat](pull-recursion.md#recursion). A pattern that is wrong
 is rejected with the message that `d/pull` gives for it, before the
 query runs. The query below returns each employee who has a
 manager, with the manager's name inside the map.
@@ -72,8 +72,10 @@ and the maps are made once the rows are known. Three things follow.
   the variables that the rows are [grouped by](aggregates.md#groups),
   and `:with` works as it does elsewhere.
 * **The entities are pulled together.** Each distinct entity of a
-  column is pulled once, in [one batch](pull.md#nested-batches) for
-  the column, however many rows it stands in.
+  column is pulled once, in [one batch](pull-many.md#nested-batches) for
+  the column, however many rows it stands in. The batch is read as one
+  [`d/pull-many`](pull-many.md#pull-many) call over those entities
+  would read it.
 
 ```clojure
 (d/q '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]] db)
@@ -88,7 +90,7 @@ and the maps are made once the rows are known. Three things follow.
 The map in a row always holds `:db/id`. `d/pull` returns `nil` for an
 ID with no facts, and a row cannot leave its column out, so an entity
 with no facts gives a map of its ID alone. That is also what a
-[nested pattern returns](pull.md#nested) for a reference to such an
+[nested pattern returns](pull-references.md#nested-many) for a reference to such an
 entity. In the query below the IDs are inputs, and 999 names nothing.
 
 ```clojure
@@ -114,7 +116,9 @@ A pull expression is a term of `:find`, so it can be written in any
 [form](query-forms.md#find-forms). A query with one pulled column
 gives a set of rows that each hold one map. Written as
 `[(pull ?e pattern) ...]`, it returns a vector of the maps, one for
-each distinct entity. The scalar form returns one map.
+each distinct entity. One call then does the work of a query for the
+IDs and a [`d/pull-many`](pull-many.md#pull-many) of them. The scalar
+form returns one map.
 
 ```clojure
 (d/q '[:find [(pull ?e [:name]) ...] :where [?e :dept :sales]] db)
@@ -126,6 +130,6 @@ each distinct entity. The scalar form returns one map.
 
 A set hashes and compares the rows it holds, maps included, so a set
 of rows cannot hold a map that a
-[recursive pattern](pull.md#recursion) has nested some thousands of
+[recursive pattern](pull-recursion.md#recursion) has nested some thousands of
 levels deep. The query reference gives
 [that limit, the forms it does not apply to and the other limits of a pull expression](queries.md#pull-limits).
