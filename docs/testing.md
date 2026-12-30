@@ -148,7 +148,7 @@ ClojureScript build.
   two derived attributes and two live queries must agree with the
   model, and databases kept along the way must still show what they
   showed. The values of an entity
-  [have no order](values.md#replace-or-accumulate) that a caller may
+  [have no order](transactions.md#assertion) that a caller may
   rely on. The engine stores them in one all the same, and the model
   predicts it, together with the order in which a report lists an
   entity's changes, so a write that moved a value would fail. A second
