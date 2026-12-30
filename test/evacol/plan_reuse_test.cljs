@@ -396,7 +396,7 @@
             bad (fn [] [:find (list 'pull '?e [:name (sorted-map (hash :boss) [:name])]) :where ['?e :name "six"]])
             expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
         (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
-        (is (= :refused (first expected)))
+        (is (= [:refused "Unknown attribute"] (pop expected)))
         (dotimes [_ 3] (d/q (good) db))
         (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
     (testing "a date is no immutable value, so a query that holds one is refused each time"
