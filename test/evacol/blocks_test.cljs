@@ -22,8 +22,9 @@
   "Each attribute with its schema entry and a function that draws a value
    for an entity. The pools are small, so values repeat, except for :u."
   {:i [{:type :int} (fn [r _] (- (r 200) 100))]
-   :l [{:type :long} (fn [r _] (* 1000000007 (- (r 40) 20)))]
-   :d [{:type :double} (fn [r _] (/ (- (r 81) 40) 8))]
+   ;; Both zeros are stored, and an aggregate has to give back the right one.
+   :l [{:type :long} (fn [r _] (let [x (r 43)] (if (> x 39) (js/parseFloat "-0") (* 1000000007 (- x 20)))))]
+   :d [{:type :double} (fn [r _] (let [x (r 85)] (if (> x 80) (js/parseFloat "-0") (/ (- x 40) 8))))]
    :s [{:type :string} (fn [r _] (str "s" (r 12)))]
    :u [{:type :string} (fn [r e] (str "u" e "." (r 3)))]
    :k [{:type :keyword :index? true} (fn [r _] (keyword (str "k" (r 5))))]
@@ -108,6 +109,59 @@
             (when (and (some? v) (#{:int :long :double :ref} kind)) (map #(vector % v) '[< <= > >=]))
             (when (= kind :string) [['starts-with? "s1"] ['ends-with? "0"] ['includes? "1"]]))))
 
+;; Of two numbers that compare equal an aggregate keeps the later one, so
+;; the least of 0 and then -0 is -0. Rows are read in entity order.
+(defn- least [xs] (reduce (fn [a x] (if (< a x) a x)) js/Infinity xs))
+(defn- greatest [xs] (reduce (fn [a x] (if (> a x) a x)) (- js/Infinity) xs))
+
+(defn- same-numbers?
+  "Equal results in which each number is the same number, zero for zero."
+  [expected actual]
+  (and (= expected actual)
+       (every? true? (map #(js/Object.is %1 %2) (first expected) (first actual)))))
+
+(defn- asks
+  "Queries that one column answers, against answers worked out from the
+   rows that d/datoms gives."
+  [label db]
+  (let [truthy (into #{} (keep (fn [[e v]] (when v e))) (d/datoms db :b))]
+    (doseq [a [:i :l :d :is]]
+      (let [label (str label ", " a)
+            rows (vec (d/datoms db a))
+            xs (mapv second rows)
+            one (fn [& vs] (if (seq rows) #{(vec vs)} #{}))
+            k (if (seq xs) (nth (sort xs) (quot (count xs) 2)) 0)
+            above (filterv #(> % k) xs)
+            chosen (into [] (keep (fn [[e v]] (when (truthy e) v))) rows)]
+        ;; The whole column, with no call for each value.
+        (is (same-numbers? (one (greatest xs)) (d/q [:find '(max ?v) :where ['_ a '?v]] db)) label)
+        (is (same-numbers? (one (least xs) (greatest xs))
+                           (d/q [:find '(min ?v) '(max ?v) :where ['?e a '?v]] db))
+            label)
+        (is (same-numbers? (one (count rows) (least xs) (greatest xs))
+                           (d/q [:find '(count ?e) '(min ?v) '(max ?v) :where ['?e a '?v]] db))
+            label)
+        (is (same-numbers? (one (count rows) (greatest xs))
+                           (d/q [:find '(count ?v) '(max ?v) :with '?e :where ['?e a '?v]] db))
+            label)
+        ;; A sum beside them is added exactly, one value at a time.
+        (is (same-numbers? (one (reduce + 0 xs) (least xs) (greatest xs))
+                           (d/q [:find '(sum ?v) '(min ?v) '(max ?v) :with '?e :where ['?e a '?v]] db))
+            label)
+        ;; A comparison beside the aggregate, and entities chosen by another column.
+        (is (= (if (seq above) #{[(least above) (greatest above)]} #{})
+               (d/q [:find '(min ?v) '(max ?v) :where ['?e a '?v] [(list '> '?v k)]] db))
+            label)
+        (when-not (= a :is)
+          (is (= (if (seq chosen) #{[(count chosen) (least chosen) (greatest chosen)]} #{})
+                 (d/q [:find '(count ?e) '(min ?v) '(max ?v) :where ['?e :b true] ['?e a '?v]] db))
+              label))))
+    ;; A column whose values are not all numbers is refused as it always was.
+    (when (some #(not (number? (second %))) (d/datoms db :x))
+      (is (thrown-with-msg? js/Error #"Expected a finite aggregate number"
+                            (d/q '[:find (max ?v) :where [_ :x ?v]] db))
+          label))))
+
 (defn- agrees
   "Every reader of storage against the model, for each attribute. The
    readers that take a comparison are asked only when deep? is set."
@@ -154,6 +208,13 @@
         (is (= (frequencies (mapcat #(get by-e %) chosen))
                (s/selected-counts t (js/Uint32Array.from (to-array chosen))))
             label))
+      ;; The count, the least and the greatest of a numeric column.
+      (when (#{:int :long :double} kind)
+        (let [acc #js [0 0 js/Infinity (- js/Infinity)]]
+          (is (nil? (s/extremes! t acc)) label)
+          (is (= (count rows) (aget acc 0)) label)
+          (is (js/Object.is (least (map second rows)) (aget acc 2)) label)
+          (is (js/Object.is (greatest (map second rows)) (aget acc 3)) label)))
       ;; One comparison over the column.
       (doseq [[op k] (when deep? (questions kind (mapv second rows) r))]
         (let [label (str label " " (pr-str [op k]))
@@ -198,6 +259,7 @@
                 {:keys [tx] next-model :model} (transaction r model top)
                 next-db (d/db-with db tx)]
             (agrees (str "seed " seed " step " step) r schema next-db next-model true)
+            (asks (str "seed " seed " step " step) next-db)
             ;; A table that no part of the transaction names is the table it was.
             (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
               (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
@@ -209,6 +271,29 @@
 
 (defn- table [spec rows]
   (s/load-table (s/empty-table spec) (to-array rows)))
+
+(deftest an-aggregate-refuses-the-first-number-that-is-not-finite
+  ;; No transaction stores such a number. A table loaded by hand can hold
+  ;; one, and the aggregate names the first in entity order.
+  (let [db (d/db-with (d/empty-db {:d {:type :double :block-size 4} :n {:type :int :block-size 4}})
+                      (mapv (fn [i] {:db/id i :d (/ i 2) :n i}) (range 1 12)))
+        holding (fn [& pairs]
+                  (assoc-in db [:tables :d]
+                            (table {:type :double :block-size 4}
+                                   (into (mapv #(vector % (/ % 2)) (range 1 12)) (map vec (partition 2 pairs))))))
+        refused (fn [db q]
+                  (try (d/q q db) nil
+                       (catch :default e [(ex-message e) (:value (ex-data e))])))]
+    (is (= #{[0.5 5.5]} (d/q '[:find (min ?v) (max ?v) :where [_ :d ?v]] db)))
+    (is (= #{[1 11]} (d/q '[:find (min ?v) (max ?v) :where [_ :n ?v]] db)))
+    (doseq [q '[[:find (max ?v) :where [_ :d ?v]]
+                [:find (count ?e) (min ?v) :where [?e :d ?v]]
+                [:find (sum ?v) (max ?v) :with ?e :where [?e :d ?v]]]]
+      (let [[message value] (refused (holding 20 ##NaN) q)]
+        (is (= "Expected a finite aggregate number" message) (pr-str q))
+        (is (js/Number.isNaN value) (pr-str q)))
+      (is (= ["Expected a finite aggregate number" ##Inf] (refused (holding 20 ##Inf 21 ##NaN) q)) (pr-str q))
+      (is (= ["Expected a finite aggregate number" ##-Inf] (refused (holding 13 ##-Inf 14 ##Inf) q)) (pr-str q)))))
 
 (deftest two-tables-are-equal-when-they-hold-the-same-blocks
   (let [spec {:type :int :block-size 4}

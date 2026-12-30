@@ -614,6 +614,37 @@
                    (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
        init blocks))))
 
+(defn extremes!
+  "Add a whole :int, :long or :double column to acc, an array that holds a
+   count at 0, the least value at 2 and the greatest at 3, in one loop for
+   each block and with no call for a value. Of two values that compare
+   equal the later is kept, which decides between 0 and -0. Returns the
+   first value that is not finite, where it stops, or nil. An Int32Array
+   holds none."
+  [table acc]
+  (reduce-blocks
+   (fn [_ ^Block b]
+     (let [vs (.-vs b)
+           n (alength vs)]
+       (aset acc 0 (+ (aget acc 0) n))
+       (if (instance? js/Int32Array vs)
+         (loop [i 0 low (aget acc 2) high (aget acc 3)]
+           (if (< i n)
+             (let [x (aget vs i)]
+               (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
+             (do (aset acc 2 low) (aset acc 3 high) nil)))
+         ;; x - x is 0 for a finite number and NaN for any other.
+         (loop [i 0 low (aget acc 2) high (aget acc 3) odd 0]
+           (if (< i n)
+             (let [x (aget vs i)]
+               (recur (inc i) (if (< low x) low x) (if (> high x) high x) (+ odd (- x x))))
+             (do (aset acc 2 low)
+                 (aset acc 3 high)
+                 (when-not (== 0 odd)
+                   (reduced (loop [i 0]
+                              (if (js/Number.isFinite (aget vs i)) (recur (inc i)) (aget vs i)))))))))))
+   nil (:blocks table)))
+
 (defn- count-code [^Block b k]
   ;; How many rows of this block hold k? Its code differs from block to block.
   (let [code (code-for (.-dictionary b) k)

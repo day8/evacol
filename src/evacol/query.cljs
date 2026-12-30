@@ -1202,12 +1202,14 @@
                    (aset acc 2 (min (aget acc 2) x))
                    (aset acc 3 (max (aget acc 3) x))
                    acc)]
-        (if scans
-          (let [ids (matching-ids db scans)
-                read (storage/column-reader table)]
-            (dotimes [i (alength ids)]
-              (when-some [x (read (aget ids i))] (step acc nil x))))
-          (storage/reduce-matches table nil nil step acc))
+        (cond
+          scans (let [ids (matching-ids db scans)
+                      read (storage/column-reader table)]
+                  (dotimes [i (alength ids)]
+                    (when-some [x (read (aget ids i))] (step acc nil x))))
+          sum? (storage/reduce-matches table nil nil step acc)
+          ;; A count, a least and a greatest need no call for each value.
+          :else (some-> (storage/extremes! table acc) project/finite))
         (let [[n total low high] acc]
           (if (zero? n)
             #{}
