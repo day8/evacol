@@ -673,3 +673,98 @@
       (is (= 1 (:skips (live/status low!)))))
     (close-low!)
     (close-high!)))
+
+(deftest the-last-reader-to-leave-a-database-empties-its-mailbox-at-once
+  ;; A database is observed while a reader could still be handed the
+  ;; changes that lead to it. When the last reader of an ancestor moves on
+  ;; or closes, what the ancestor kept for its descendants goes with it.
+  (let [db (example)
+        [a close-a!] (on-team "A")
+        [b close-b!] (on-team "B")]
+    (is (not (transition/observed? db)))
+    (a db)
+    (b db)
+    (let [child (d/db-with db [{:db/id 1 :other true}])
+          grandchild (d/db-with child [{:db/id 2 :other true}])]
+      (is (every? transition/observed? [db child grandchild]))
+      (is (= #{:other} (set (keys (transition/between db grandchild)))))
+      (close-a!)
+      ;; b still reads the first database.
+      (is (every? transition/observed? [db child grandchild]))
+      (is (some? (transition/between db child)))
+      (is (= #{[3]} (b grandchild)))
+      (is (= {:builds 1 :advances 0 :skips 1 :last-batches 2}
+             (dissoc (live/status b) :indexes)))
+      ;; Nobody reads the first database now, so nothing leads to the child.
+      (is (not (transition/observed? db)))
+      (is (not (transition/observed? child)))
+      (is (transition/observed? grandchild))
+      (is (nil? (transition/between db child)))
+      ;; A transaction on a database that nobody can reach keeps nothing.
+      (let [aside (d/db-with child [{:db/id 3 :other true}])]
+        (is (not (transition/observed? aside)))
+        (is (nil? (transition/between child aside))))
+      (let [next-db (d/db-with grandchild [{:db/id 3 :team "A"}])]
+        (is (transition/observed? next-db))
+        (close-b!)
+        (is (not-any? transition/observed? [db child grandchild next-db]))
+        (is (nil? (transition/between grandchild next-db)))))))
+
+(deftest arguments-are-compared-once-for-each-query-vector
+  ;; re-frame2 gives a reaction the same query vector every time, and the
+  ;; arguments in it are compared the first time it is seen again. Other
+  ;; arguments, or the same ones in another vector, are told apart as before.
+  (let [db (example)
+        handler (live/query [] by-team)
+        vector-a [:team "A"]
+        given (volatile! vector-a)
+        [read! close!] (reaction #(handler % @given))
+        counts #(select-keys (live/status read!) [:builds :advances :skips])]
+    (is (= #{[1] [2]} (read! db)))
+    (let [moved (reduce (fn [before i]
+                          (let [child (d/db-with before [{:db/id (+ 10 i) :team "A"}])]
+                            (is (= (d/q by-team child "A") (read! child)))
+                            child))
+                        db (range 3))
+          shown (read! moved)
+          aside (d/db-with moved [{:db/id 1 :other true}])]
+      (is (= {:builds 1 :advances 3 :skips 0} (counts)))
+      (is (identical? shown (read! aside)))
+      (is (= {:builds 1 :advances 3 :skips 1} (counts)))
+      ;; Other arguments in this reaction run a fresh query and leave its state alone.
+      (vreset! given [:team "B"])
+      (let [later (d/db-with aside [{:db/id 20 :team "B"}])]
+        (is (= #{[3] [20]} (read! later)))
+        (is (= {:builds 1 :advances 3 :skips 1} (counts)))
+        ;; The same arguments in another vector are the reaction's own again.
+        (vreset! given (vec vector-a))
+        (is (identical? shown (read! later)))
+        (is (= {:builds 1 :advances 4 :skips 1} (counts)))
+        (vreset! given vector-a)
+        (is (identical? shown (read! (d/db-with later [{:db/id 2 :other true}]))))
+        (is (= {:builds 1 :advances 4 :skips 2} (counts)))))
+    (close!))
+  ;; An argument that the query refuses is refused however often its
+  ;; vector is seen, and leaves the reaction with nothing.
+  (let [db (example)
+        handler (live/query [] '[:find ?e :in $ ?least :where [?e :salary ?s] [(> ?s ?least)]])
+        vector [:above ##NaN]
+        [read! close!] (reaction #(handler % vector))]
+    (dotimes [_ 3] (is (thrown? js/Error (read! db))))
+    (is (nil? (live/status read!)))
+    (is (not (transition/observed? db)))
+    (close!))
+  ;; One vector given to two handlers and to one handler twice: the first
+  ;; call owns the state, and a later call of the same handler is served by it.
+  (let [db (example)
+        above (live/query [] '[:find ?e :in $ ?n :where [?e :salary ?s] [(> ?s ?n)]])
+        below (live/query [] '[:find ?e :in $ ?n :where [?e :salary ?s] [(< ?s ?n)]])
+        vector [:pay 30]
+        [read! close!] (reaction (fn [db] [(above db vector) (below db vector) (above db vector)]))]
+    (is (= [#{[2] [3]} #{[1]} #{[2] [3]}] (read! db)))
+    (let [[first-answer second-answer third-answer] (read! (d/db-with db [{:db/id 1 :salary 60}]))]
+      (is (= [#{[1] [2] [3]} #{}] [first-answer second-answer]))
+      (is (identical? first-answer third-answer))
+      (is (= {:builds 1 :advances 1 :skips 0}
+             (select-keys (live/status read!) [:builds :advances :skips]))))
+    (close!)))
