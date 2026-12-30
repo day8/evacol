@@ -48,8 +48,9 @@ the rules into a network of nodes and keeps a memory at each node.
   that passed.
 * **A join node**, or beta node, pairs what arrives from two nodes
   above it, wherever the two sides agree on the variables they share.
-  It remembers each **partial match** it has made: a combination of
-  facts that satisfies the condition as far as that node.
+  It remembers each
+  **partial match** it has made: a combination of facts that satisfies
+  the condition as far as that node.
 * **The last node of a rule** receives the partial matches that have
   passed every join. Each one is a match, and the rule's action is
   due.
@@ -67,10 +68,10 @@ EvaCol keeps a [materialised view](views.md) current by
 [differential dataflow](differential.md), and the technique does for a
 query what Rete does for a rule's condition.
 
-The view's query is turned into a pipeline of steps, one for each
+The view's query is compiled into a pipeline of steps, one for each
 clause. A transaction enters the pipeline as signed changes: each fact
 with a **weight**, `-1` if the transaction removed it and `+1` if it
-added it. The step of a pattern is a join, and it
+added it. A pattern step is a join, and it
 [keeps an index](differential.md#what-a-step-retains) of the partial
 matches that have reached it. A changed fact finds what it joins with
 in that index, and the earlier steps do not run again. What leaves the
@@ -80,9 +81,9 @@ Each part of Rete has a counterpart.
 
 | In Rete | In an EvaCol view |
 | --- | --- |
-| The network compiled from a rule's condition | The pipeline of steps made from a query |
+| The network compiled from a rule's condition | The pipeline of steps compiled from a query |
 | The facts that a test node remembers | The facts of the attribute that a pattern names, read from the database where they are |
-| The partial matches that a join node remembers | The index that the step of a pattern keeps |
+| The partial matches that a join node remembers | The index that a pattern step keeps |
 | A partial match passes the last join | A row enters the view, with a weight of `+1` |
 | A partial match is removed from the last node | A row leaves the view, with a weight of `-1` |
 
@@ -223,7 +224,8 @@ nuts down to 40 and the washers down to 5.
 ```
 
 Two rows entered `:reorder`, one for each item that fell below its
-minimum. The database worked them out from the two facts that changed
+minimum. The database
+[worked them out from the two facts that changed](differential.md)
 and did not run the query again.
 
 The action of `reorder` asks for one order per row. Applying those two
@@ -266,7 +268,8 @@ things.
    operations returned. A rule that lacks the function is passed over.
 3. **Decide.** With no operations, the database has settled and `fire`
    returns it. Otherwise the operations become the transaction of the
-   next round.
+   next round, up to a limit of rounds, after which
+   [`fire` throws](rules-acting.md#not-settling).
 
 `fire` reaches the same warehouse in one call.
 

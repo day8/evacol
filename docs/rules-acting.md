@@ -5,39 +5,40 @@ changes to a view, not on its contents. A rule's action runs for a row
 that enters the rule's view, once, and a second function runs for a
 row that leaves. Because an action can make another row enter, a set
 of rules may never come to rest, and the engine gives up after a fixed
-number of attempts.
-
-In that engine a **rule** is a map holding a query, which is its
-condition, a function `:then`, which is its action, and optionally a
-function `:undo`. `install` registers each rule's query as a
-[materialised view](views.md), and each row of the view is a
-**match**: one combination of facts that satisfies the condition.
-`fire` works in **rounds**. A round applies a transaction with
-`d/with` and reads the `:view-changes` of its
-[report](transaction-report.md#transaction-report), which marks each
-row that entered a view with `1` and each row that left with `-1`.
-`actions` calls the rules' functions with those rows, and the
-[operations](transactions.md#transactions) they return are the
-transaction of the next round. When they return none, the database has
-**settled** and `fire` returns it.
+number of rounds.
 
 These are rules that act. A Datalog [rule](query-rules.md#rules),
 which names a group of clauses for a query to call, is a different
 thing with the same name.
 
-The examples use the [warehouse](rules.md#rules) of the engine's page:
-three items, each with a stock and a minimum, and two rules. `reorder`
-gives an item whose stock is below its minimum, and which no order
-refers to, an order for twice its minimum. `approve` marks an order
-for 100 units or more as awaiting approval. A sale has taken the nuts
-down to 40 and the washers down to 5, and `settled` is the database
-that `fire` returned for it. It holds an order for 100 nuts, which
-`approve` marked `:pending`, and an order for 40 washers.
+In the engine a rule is a map holding a query, which is its condition,
+a function `:then`, which is its action, and optionally a function
+`:undo`. `install` registers each rule's query as a
+[materialised view](views.md), and each row of the view is a match.
+`fire` works in rounds. A round applies a transaction with `d/with`
+and reads the `:view-changes` of its
+[report](transaction-report.md#transaction-report), which marks each
+row that entered a view with `1` and each row that left with `-1`.
+`actions` calls the rules' functions with those rows, and the
+[operations](transactions.md#transactions) they return are the
+transaction of the next round. When they return none, the database has
+settled and `fire` returns it.
+
+The examples continue with the [warehouse](rules.md#rules) that the
+engine was shown on: three items, each with a stock and a minimum, and
+two rules. `reorder` gives an item whose stock is below its minimum,
+and which no order refers to, an order for twice its minimum.
+`approve` marks an order for 100 units or more as awaiting approval. A
+sale has taken the nuts down to 40 and the washers down to 5, and
+`settled` is the database that `fire` returned for it. It holds an
+order for 100 nuts, which `approve` marked `:pending`, and an order
+for 40 washers.
 
 <details markdown="1">
 <summary>The engine, which the examples call</summary>
 
-These are the 30 lines of [the engine](rules.md#engine), unchanged.
+These are the 30 lines of [the engine](rules.md#engine), as that page
+lists them.
 
 ```clojure
 (require '[evacol.core :as d])
@@ -158,15 +159,23 @@ arrive, which removes their order, and a sale on the same day leaves
 Two consequences follow from acting on rows that enter.
 
 * **`:find` decides what counts as a new match.** A row is its values.
-  `reorder` returns the item and its minimum and leaves the stock out,
-  so a further fall in stock produces the same row and the rule stays
-  quiet. Had `:find` included `?n`, every sale of a short item would
-  be a new row and a new order.
+  `approve` returns the order and leaves the quantity out, so raising
+  the order for nuts from 100 units to 150 produces the same row and
+  the rule stays quiet. Had `:find` included `?qty`, the change would
+  be a new row, and the rule would put `:pending` back over an
+  approval that was granted.
 * **Rows present at installation are not new.** `install` computes
   each view and reports nothing, so a rule does not act on the matches
   that already exist. To have the rules act on the first facts,
   install the rules on an empty database and load the facts with
   `fire`.
+
+The report for that rise in quantity lists no view. The row of
+`:approve` is the one it was, so no action runs.
+
+```clojure
+(:view-changes (d/with granted [{:db/id nut-order :qty 150}])) ;; => {}
+```
 
 ## `:undo` acts when a row leaves { #undo }
 
@@ -273,8 +282,8 @@ depend on, as [Clara](https://www.clara-rules.org/) and
   database adds and withdraws its facts without a loop.
 * **Priority.** Every rule with a new row acts in the same round, on
   the same database. The order of the rules decides only the order of
-  their operations within the round's transaction. No rule can act
-  before another, or prevent another from acting.
+  their operations within the round's transaction. No rule can act in
+  an earlier round than another, or prevent another from acting.
 * **Effects.** An action returns facts and nothing else. Sending a
   request or writing to storage has no place in the loop, and `fire`
   does not tell the caller which rules acted.
