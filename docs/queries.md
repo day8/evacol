@@ -89,7 +89,7 @@ in place of the set when the query
 A query contains no code. Its operators are symbols that the engine
 looks up in a fixed table, and the table holds only the operators of
 the clauses above, the six
-[aggregate functions](aggregates.md#aggregate-functions) and `pull`.
+[aggregate functions](aggregate-functions.md#aggregate-functions) and `pull`.
 Nothing in a query is evaluated as a function.
 
 The attribute of a pattern is one that the
@@ -298,6 +298,30 @@ the wrong number of arguments, and when an argument is a list, since a
 call does not evaluate its arguments. An error in a clause that a rule
 gave names the rule whose body holds the clause.
 
+**A head that begins with a vector.** The head of a definition can
+begin with a vector of variables, as in
+`[(paid-in [?least ?dept] ?e) …]`. Datomic writes in that vector the
+variables that must arrive bound. EvaCol accepts the form and reads
+the variables of the vector as head variables like the ones after it,
+in the order written, so a call gives one argument for each:
+`(paid-in 100000 ?dept ?e)`. The vector adds no check of its own. What
+a call needs bound is
+[what the clauses of the body need](#clause-order), which in the rule
+below is `?least`, for its predicate. `?dept` stands in the vector
+too, and the call below leaves it unbound and binds it. The vector is
+the first item after the name, holds at least one variable, and is the
+only vector of the head.
+
+```clojure
+(d/q '[:find ?name ?dept
+       :in $ %
+       :where (paid-in 100000 ?dept ?e) [?e :name ?name]]
+     db
+     '[[(paid-in [?least ?dept] ?e)
+        [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?least)]]])
+;; => #{["Maya" :engineering] ["Nora" :sales]}
+```
+
 **The limits.** A call can stand at most 100 rules deep, and one query
 can replace at most 1,000 calls, a number that rules of several
 definitions reach quickly when they call one another, because each
@@ -320,6 +344,89 @@ pattern holds such a variable in two positions is rejected inside
      '[[(reports-to ?p ?boss) [?p :manager ?boss]]])
 ;; => #{["Maya"]}
 ```
+
+## What an aggregate term holds, and how `sum` and `avg` add { #aggregate-rules }
+
+An [aggregate term](aggregates.md#groups) is a list of two items in
+`:find`: the name of one of the
+[six functions](aggregate-functions.md#aggregate-functions), then a
+variable that `:in` or `:where` binds. A list of another shape is no
+aggregate term. A name outside the six, a constant or `_` in place of
+the variable, a variable that nothing binds, and a list of one item or
+of three are each refused when the query is compiled, with
+`Invalid :find term or unbound variable`.
+
+**The basis.** The [basis](aggregates.md#basis) holds each of its
+variables once, in this order: the plain variables of `:find`, the
+argument of each aggregate, then the variables of
+[`:with`](aggregates.md#with). `:with` holds variables that `:in` or
+`:where` binds, and nothing else.
+
+**The values.** `count` and `count-distinct` take values of any type.
+The other four functions refuse a value that is not a finite number,
+with `Expected a finite aggregate number`. The type of a value is no
+part of the check made when the query is compiled. It is tested
+when a row reaches the function, so a query that asks for the greatest
+of a column of strings is refused only once it has a row. A view makes
+the same test on each row that a transaction brings it, and
+[rejects the transaction](views.md#views-can-reject-a-transaction)
+whose row fails.
+
+### An exact total is a number or a `BigInt` { #aggregate-totals }
+
+[`sum` and `avg`](aggregate-functions.md#numeric-behaviour) add the
+values of a group into one total. A **safe integer** is a whole number
+below 2⁵³ in size, which is what JavaScript's `Number.isSafeInteger`
+accepts. While every value and the total are safe integers, the
+total is an ordinary number, and the engine uses ordinary addition and
+subtraction. Otherwise the total is a JavaScript `BigInt`. Binary64 is
+the 64-bit floating-point format of a JavaScript number. Every finite
+binary64 number is an integer multiple of 2⁻¹⁰⁷⁴, and the `BigInt`
+holds the total as a whole number of those units. A total that comes
+back to a safe integer becomes an ordinary number again.
+
+The result is made from the total in one rounding, to the nearest
+binary64 value, and a result that lies halfway between two of them
+goes to the one with the even significand. `sum` rounds the total, and
+`avg` rounds the total divided by the number of rows.
+
+[A view](maintain-aggregates.md#exact-totals) keeps the total of each
+group between transactions and subtracts from it.
+
+### Only a result that rounds to infinity is refused { #aggregate-overflow }
+
+A total can pass the range of binary64 as long as the result that is
+asked for lies inside it. In the example below both readings are the
+largest finite binary64 number. Their exact total is outside the
+range. The average is inside it and is returned. The sum is not, and
+throws.
+
+```clojure
+(def extremes
+  (d/db-with (d/empty-db {:reading {:type :double}})
+             [{:db/id 1 :reading 1.7976931348623157e308}
+              {:db/id 2 :reading 1.7976931348623157e308}]))
+
+(d/q '[:find (avg ?x) :with ?e :where [?e :reading ?x]] extremes)
+;; => #{[1.7976931348623157e308]}
+
+(try
+  (d/q '[:find (sum ?x) :with ?e :where [?e :reading ?x]] extremes)
+  (catch :default error (ex-message error)))
+;; => "Expected a finite aggregate number"
+```
+
+### The exactness is of the addition, not of the values { #aggregate-exactness }
+
+The values already have binary64 precision. A `0.1` stored in a
+`:double` attribute is the binary64 number nearest to one tenth, and
+an exact total of such numbers is not a decimal total. For decimal
+currency, store integer units such as cents and keep the returned
+total within the range of safe integers.
+
+The exact total belongs to `sum` and `avg`. An
+[arithmetic expression](query-predicates.md#arithmetic) in `:where` is
+ordinary JavaScript arithmetic.
 
 ## The limits of a pull expression { #pull-limits }
 
@@ -499,7 +606,7 @@ speak of a match or a row.
 | `Rules are a vector of definitions, each [(name ?variable …) clause …]` | The argument of `%` is not a vector or a list of definitions. | [How rules are checked](#rule-checks) |
 | `A rule is [(name ?variable …) clause …], with at least one variable and one clause` | A definition has no name, no variable in its head or no clause in its body. | [How rules are checked](#rule-checks) |
 | `A rule cannot be named or, which a query reads as its own word` | A rule is named `and`, `or`, `or-join`, `not`, `not-join`, `$`, `%`, `_`, `.` or `...`. | [How rules are checked](#rule-checks) |
-| `The head of rule paid can begin with a vector of the variables that arrive bound, as in [(paid [?a ?b] ?c) …]. The vector comes first and holds at least one variable` | A head holds a vector that is empty or is not its first item. A head can begin with a vector of variables, as in Datomic, and they are read with the others. | [How rules are checked](#rule-checks) |
+| `The head of rule paid can begin with a vector of the variables that arrive bound, as in [(paid [?a ?b] ?c) …]. The vector comes first and holds at least one variable` | The vector of a head is empty, is not the first item after the name, or holds a vector. | [A head that begins with a vector](#rule-checks) |
 | `The head of rule paid lists each of its variables once, and holds no constant. A value is tested in the body, as in [(= ?x 1)], or given by the call` | A head holds a constant, or one variable twice. | [How rules are checked](#rule-checks) |
 | `A clause of a rule is a vector or a list. Rule paid holds :salary` | A body holds something that is neither, such as a keyword. | [How rules are checked](#rule-checks) |
 | `Rule paid lists ?x in its head, and no clause of its body uses it` | A variable of a head stands in no clause of its body. | [How rules are checked](#rule-checks) |
@@ -520,7 +627,7 @@ speak of a match or a row.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Expected at least one :find term` | `:find` names nothing to return. | [The result](query-patterns.md#results) |
-| `Invalid :find term or unbound variable` | A term of `:find` is a variable that `:where` does not bind, an aggregate that the language does not have, or something that is no term. | [The result](query-patterns.md#results) |
+| `Invalid :find term or unbound variable` | A term of `:find` is a variable that `:where` does not bind, a list that is neither an aggregate term nor a pull expression, or something that is no term. | [The result](query-patterns.md#results) and [aggregate terms](#aggregate-rules) |
 | `A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find` | A collection or a tuple form stands beside another term. | [Forms](query-forms.md#find-forms) |
 | `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, or something that is no term. | [Forms](query-forms.md#find-forms) |
 | `A dot ends the scalar form, which is one element and then the dot, as in [:find ?name . :where …]` | A dot stands in `:find` and does not end it. | [Forms](query-forms.md#find-forms) |
@@ -528,8 +635,8 @@ speak of a match or a row.
 | `... ends the collection form, which is a vector of one element and then ..., as in [:find [?name ...] :where …]` | `...` stands in `:find` outside a vector. | [Forms](query-forms.md#find-forms) |
 | `The tuple form holds the elements of one row, as in [:find [?name ?age] :where …]` | The vector of a tuple form is empty, or holds something that is no term. | [Forms](query-forms.md#find-forms) |
 | `A dot ends :find in the scalar form, so it goes before :with, as in [:find (sum ?pay) . :with ?e :where …]` | A dot stands in `:with`. | [`:with`](aggregates.md#with) |
-| `Unbound variable in :with` | `:with` names a variable that `:where` does not bind. | [`:with`](aggregates.md#with) |
-| `Expected a finite aggregate number` | A row reached `sum`, `avg`, `min` or `max` with a value that is not a finite number, or a sum is too large for a JavaScript number. | [The six aggregate functions](aggregates.md#aggregate-functions) and [overflow](aggregates.md#when-a-result-overflows) |
+| `Unbound variable in :with` | `:with` names a variable that neither `:in` nor `:where` binds, or holds something that is no variable. | [`:with`](aggregates.md#with) |
+| `Expected a finite aggregate number` | A row reached `sum`, `avg`, `min` or `max` with a value that is not a finite number, or a sum is too large for a JavaScript number. | [The six aggregate functions](aggregate-functions.md#aggregate-functions) and [a result that rounds to infinity](#aggregate-overflow) |
 | `Expected one of :keys, :strs and :syms, since a row becomes one map` | A query has two of the three sections. | [Rows as maps](query-forms.md#return-maps) |
 | `:keys takes a symbol for each :find element, as in :keys name age` | A name is not a symbol. | [Rows as maps](query-forms.md#return-maps) |
 | `:keys takes a symbol for each :find element, as in :keys name age, and :name is not a section of a query` | A name is written as a keyword, which is read as a section. | [Rows as maps](query-forms.md#return-maps) |
@@ -616,6 +723,7 @@ its result current. `d/q`, a view and a live query are compared under
 | Part of a query | `d/materialise` | Live query | `d/derive` |
 | --- | --- | --- | --- |
 | Inputs and rules | Yes, [fixed when the view is made](views.md#a-views-inputs-are-fixed) | Yes. The inputs are [the arguments of the subscription](re-frame2.md#live-query), and [a handler adds the rules](re-frame2.md#rules). | Yes, [fixed when the attribute is defined](derive.md#inputs) |
+| Aggregates | [Yes](maintain-aggregates.md#maintained-aggregates) | [Yes](re-frame2.md#forms) | Yes, as the value of each entity: `:find ?boss (count ?e)` |
 | Negation | [Yes](differential.md#negation) | Yes | Yes |
 | Disjunction | [Yes](differential.md#or) | Yes | Yes |
 | Optional value | [Yes](differential.md#get-else) | Yes | [Yes](derive.md#derive) |
@@ -697,7 +805,7 @@ In `:in`:
 In `:find`:
 
 * **Other aggregates.** There are
-  [six aggregate functions](aggregates.md#aggregate-functions) and no
+  [six aggregate functions](aggregate-functions.md#aggregate-functions) and no
   way to add one.
 
 The sections that order are EvaCol's own, and they have a limit of
