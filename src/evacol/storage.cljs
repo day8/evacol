@@ -3,14 +3,112 @@
   (:require [evacol.comparison :as cmp]
             [evacol.simd :as simd]))
 
-;; A persistent tree maps each block's first E to an opaque identity. Keep the
-;; writable buffers out of the returned values, even when inspecting a snapshot.
-;; The last snapshot to drop a token also releases its payload for collection.
+;; A table finds its blocks through a directory: the first E of each block
+;; in ascending order, beside the blocks. The table holds an opaque token
+;; and the directory sits behind it here. Keep the writable buffers out of
+;; the returned values, even when inspecting a snapshot. The last snapshot
+;; to drop a token also releases its payload for collection.
 (defonce ^:private buffers (js/WeakMap.))
 
 (deftype ^:private Block [base es vs dictionary])
 
-(defn- block [token] (.get buffers token))
+;; Neither array is written once its token exists. A write makes a new
+;; directory: it copies the array of blocks, and the first IDs when one moves.
+(deftype ^:private Directory [bases blocks ^:mutable code])
+
+(defn- directory [token] (.get buffers token))
+
+;; The token. Two are equal when they lead to the same blocks, so a table
+;; that returns to the blocks it had is equal to the table it was.
+(deftype ^:private Blocks []
+  IEquiv
+  (-equiv [this other]
+    (and (instance? Blocks other)
+         (let [^Directory x (directory this) ^Directory y (directory other)
+               a (.-blocks x) b (.-blocks y) n (alength a)]
+           (and (== n (alength b))
+                (loop [i 0]
+                  (or (== i n)
+                      (and (identical? (aget a i) (aget b i)) (recur (inc i)))))))))
+  IHash
+  (-hash [this]
+    (let [^Directory d (directory this)]
+      (or (.-code d)
+          (set! (.-code d)
+                (areduce (.-blocks d) i h 1 (bit-or (+ (imul 31 h) (hash (aget (.-blocks d) i))) 0)))))))
+
+(defn- seal [bases blocks]
+  (let [token (Blocks.)]
+    (.set buffers token (Directory. bases blocks nil))
+    (js/Object.freeze token)))
+
+(def ^:private no-blocks (seal (array) (array)))
+
+(defn- floor-index
+  "The position of the last first ID at or below e, or -1."
+  [bases e]
+  (loop [lo 0 hi (alength bases)]
+    (if (< lo hi)
+      (let [mid (unsigned-bit-shift-right (+ lo hi) 1)]
+        (if (<= (aget bases mid) e)
+          (recur (inc mid) hi)
+          (recur lo mid)))
+      (dec lo))))
+
+(defn- floor-block
+  "The block whose first ID is the greatest at or below e, or nil."
+  [token e]
+  (let [^Directory d (directory token)
+        i (floor-index (.-bases d) e)]
+    (when-not (neg? i) (aget (.-blocks d) i))))
+
+(defn- bases-of [token]
+  (let [^Directory d (directory token)] (.-bases d)))
+
+(defn- blocks-of [token]
+  (let [^Directory d (directory token)] (.-blocks d)))
+
+(defn- position
+  "Where the block that starts at base stands in the directory, or -1."
+  [token base]
+  (let [bases (bases-of token)
+        i (floor-index bases base)]
+    (if (and (>= i 0) (== base (aget bases i))) i -1)))
+
+(defn- swap-block
+  "The directory with b at position i in place of the block there."
+  [token i ^Block b]
+  (let [^Directory d (directory token)
+        bases (.-bases d)
+        blocks (.slice (.-blocks d))]
+    (aset blocks i b)
+    (seal (if (== (.-base b) (aget bases i))
+            bases
+            (let [out (.slice bases)] (aset out i (.-base b)) out))
+          blocks)))
+
+(defn- splice-blocks
+  "The directory with `removed` blocks taken out at position i and the
+   blocks of `added`, an array in ascending order, in their place."
+  [token i removed added]
+  (let [^Directory d (directory token)
+        fresh (array)]
+    (dotimes [j (alength added)]
+      (let [^Block b (aget added j)] (.push fresh (.-base b))))
+    (seal (.concat (.slice (.-bases d) 0 i) fresh (.slice (.-bases d) (+ i removed)))
+          (.concat (.slice (.-blocks d) 0 i) added (.slice (.-blocks d) (+ i removed))))))
+
+(defn- reduce-blocks
+  "Fold (f acc block) over the blocks in ascending order. A reduced value stops it."
+  [f init token]
+  (let [blocks (blocks-of token)
+        n (alength blocks)]
+    (loop [i 0 acc init]
+      (if (== i n)
+        acc
+        (let [out (f acc (aget blocks i))]
+          (if (reduced? out) @out (recur (inc i) out)))))))
+
 (defn- plus [a b] (+ a b))
 (defn- length [^Block b] (.-length (or (.-vs b) (.-dictionary b))))
 (defn- entity-at [^Block b i]
@@ -72,14 +170,6 @@
         (aset vs i (nth (aget rows (+ start i)) 1)))
       [vs (when (= kind :boolean) #js [false true])])))
 
-(defn- seal [b]
-  (let [token (js-obj)
-        ;; Initialise the identity hash before freezing the token.
-        _ (hash token)]
-    (js/Object.freeze token)
-    (.set buffers token b)
-    token))
-
 (defn- consecutive? [rows start n base]
   ;; Endpoint equality alone cannot rule out a duplicate ID and a gap.
   (loop [i 1]
@@ -87,19 +177,15 @@
         (and (== (+ base i) (nth (aget rows (+ start i)) 0))
              (recur (inc i))))))
 
-(defn- add-block [table rows start end]
+(defn- new-block [kind rows start end]
   (let [n (- end start)
         base (nth (aget rows start) 0)
         span (- (nth (aget rows (dec end)) 0) base)
         es (when-not (and (== span (dec n)) (consecutive? rows start n base))
              (code-buffer (inc span) n))
-        [vs dict] (value-column (:type table) rows start n)
-        b (Block. base es vs dict)]
+        [vs dict] (value-column kind rows start n)]
     (when es (dotimes [i n] (aset es i (- (nth (aget rows (+ start i)) 0) base))))
-    (-> table
-        (update :blocks assoc base (seal b))
-        (update :rows plus n)
-        (update :bytes plus (block-bytes b)))))
+    (Block. base es vs dict)))
 
 (defn- end-of-block
   "Split overflow roughly in half. Keep all values for an E together, even
@@ -122,26 +208,39 @@
               (recur (inc i))
               i)))))))
 
-(defn- pack [table rows]
+(defn- pack
+  "Table t with the pairs of rows, a private array, in new blocks that take
+   the place of `removed` blocks at position i. The directory is made once,
+   however many blocks the rows fill."
+  [t rows i removed]
   (.sort rows (fn [x y] (- (nth x 0) (nth y 0))))
-  (loop [t table i 0]
-    (if (== i (alength rows))
-      t
-      (let [end (end-of-block rows i (:block-size t))]
-        (recur (add-block t rows i end) end)))))
+  (let [n (alength rows)
+        kind (:type t)
+        capacity (:block-size t)
+        added (array)]
+    (loop [start 0 bytes 0]
+      (if (< start n)
+        (let [end (end-of-block rows start capacity)
+              b (new-block kind rows start end)]
+          (.push added b)
+          (recur end (+ bytes (block-bytes b))))
+        (-> t
+            (assoc :blocks (splice-blocks (:blocks t) i removed added))
+            (update :rows plus n)
+            (update :bytes plus bytes))))))
 
 (defn empty-table
   "A persistent table for one attribute. The storage type is fixed for its lifetime."
   [{:keys [type index? block-size] :or {block-size 512}}]
   (when-not (and (js/Number.isSafeInteger block-size) (pos? block-size))
     (throw (ex-info "Expected a positive block size" {:block-size block-size})))
-  {:type type :block-size block-size :blocks (sorted-map)
+  {:type type :block-size block-size :blocks no-blocks
    :rows 0 :bytes 0 :index (when index? {})})
 
 (defn table-info
-  "Typed bytes exclude dictionaries, index entries and tree overhead."
+  "Typed bytes exclude dictionaries, index entries and the directory."
   [{:keys [type rows blocks block-size bytes index]}]
-  {:type type :rows rows :blocks (count blocks) :block-size block-size
+  {:type type :rows rows :blocks (alength (blocks-of blocks)) :block-size block-size
    :bytes bytes :indexed? (some? index)})
 
 (defn retained-info
@@ -158,28 +257,25 @@
                        (if (fresh? buf)
                          (-> m (update :bytes plus (.-byteLength buf)) (update :buffers inc))
                          m)))
-        add-block (fn [m _ token]
-                    (if (fresh? token)
-                      (let [^Block b (block token)
-                            dict (.-dictionary b)]
+        add-block (fn [m ^Block b]
+                    (if (fresh? b)
+                      (let [dict (.-dictionary b)]
                         (cond-> (update m :blocks inc)
                           (.-es b) (add-buffer (.-es b))
                           (.-vs b) (add-buffer (.-vs b))
                           (fresh? dict) (update :dictionary-entries plus (alength dict))))
                       m))]
-    (reduce #(reduce-kv add-block %1 (:blocks %2))
+    (reduce #(reduce-blocks add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
 
 (defn shared-blocks
   "Count unchanged blocks for diagnostics, without returning mutable buffers."
   [before after]
-  (reduce-kv (fn [n k token]
-               (if (identical? token (get (:blocks after) k)) (inc n) n))
-             0 (:blocks before)))
-
-(defn- floor-entry [blocks e]
-  ;; ISorted's descending cursor starts at e or its immediate predecessor.
-  (first (-sorted-seq-from blocks e false)))
+  (let [blocks (:blocks after)]
+    (reduce-blocks (fn [n ^Block b]
+                     (let [i (position blocks (.-base b))]
+                       (if (and (>= i 0) (identical? b (aget (blocks-of blocks) i))) (inc n) n)))
+                   0 (:blocks before))))
 
 (defn- lower-bound [es e]
   (loop [lo 0 hi (alength es)]
@@ -214,30 +310,32 @@
 (defn lookup
   "Find the block, then use arithmetic or binary search to locate e's run."
   [{:keys [blocks]} e]
-  (if-let [[_ token] (floor-entry blocks e)]
-    (let [b (block token)]
-      (if-some [start (first-row b e)]
-        (run-values b start e)
-        #{}))
+  (if-some [b (floor-block blocks e)]
+    (if-some [start (first-row b e)]
+      (run-values b start e)
+      #{})
     #{}))
 
 (defn lookup-one
   "On a single-valued attribute absence is nil. False is a stored value."
   [{:keys [blocks]} e]
-  (when-let [[_ token] (floor-entry blocks e)]
-    (let [b (block token)]
-      (when-some [i (first-row b e)] (value-at b i)))))
+  (when-some [b (floor-block blocks e)]
+    (when-some [i (first-row b e)] (value-at b i))))
 
 (defn column-reader
   "Private to one projection. Keep the current immutable block across IDs.
    Sparse columns and out-of-order index hits can jump to a different block."
   [{:keys [blocks]}]
-  (let [current (volatile! nil)]
+  (let [current (volatile! nil)
+        ^Directory d (directory blocks)
+        bases (.-bases d)
+        all (.-blocks d)]
     (fn [e]
       (let [^Block b @current
             b (if (and b (<= (.-base b) e (entity-at b (dec (length b)))))
                 b
-                (vreset! current (some-> (floor-entry blocks e) val block)))]
+                (vreset! current (let [i (floor-index bases e)]
+                                   (when-not (neg? i) (aget all i)))))]
         (when b
           (when-some [i (first-row b e)] (value-at b i)))))))
 
@@ -256,13 +354,15 @@
    caller only wants to walk them."
   [{:keys [blocks]} many? ids order col arrays?]
   (let [first-id (aget ids (if order (aget order 0) 0))
-        start (or (first (floor-entry blocks first-id)) first-id)
+        ^Directory d (directory blocks)
+        bases (.-bases d)
+        all (.-blocks d)
+        total (alength all)
         n (alength ids)]
-    (loop [i 0 bs (-sorted-seq-from blocks start true)]
-      (when (and bs (< i n))
-        (let [b (block (val (first bs)))
-              more (next bs)
-              end (if more (key (first more)) 4294967296)
+    (loop [i 0 at (max 0 (floor-index bases first-id))]
+      (when (and (< at total) (< i n))
+        (let [b (aget all at)
+              end (if (< (inc at) total) (aget bases (inc at)) 4294967296)
               j (loop [j i]
                   (if (== j n) j
                       (let [ix (if order (aget order j) j)
@@ -274,7 +374,7 @@
                                                (if arrays? (run-array b r e) (run-values b r e))
                                                (value-at b r))))
                               (recur (inc j)))))))]
-          (recur j more))))))
+          (recur j (inc at)))))))
 
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so
@@ -282,18 +382,20 @@
   [{:keys [type blocks]} e]
   (when-not (and (= type :string) (js/Number.isInteger e) (<= 1 e 4294967295))
     (throw (ex-info "Expected a string attribute and a positive uint32 ID" {})))
-  (when-let [[_ token] (floor-entry blocks e)]
-    (let [^Block b (block token)]
-      (when (some? (first-row b e))
-        {:entities (mapv #(entity-at b %) (range (length b)))
-         :strings (vec (array-seq (.-dictionary b)))
-         :codes (when-some [vs (.-vs b)] (vec (array-seq vs)))}))))
+  (when-some [^Block b (floor-block blocks e)]
+    (when (some? (first-row b e))
+      {:entities (mapv #(entity-at b %) (range (length b)))
+       :strings (vec (array-seq (.-dictionary b)))
+       :codes (when-some [vs (.-vs b)] (vec (array-seq vs)))})))
 
 (defn- row-at [^Block b i]
   [(entity-at b i) (value-at b i)])
 
 (defn- block-seq [table rows]
-  (eduction (mapcat (fn [[_ token]] (rows (block token)))) (:blocks table)))
+  ;; What is returned keeps its collection where a caller can read it, so
+  ;; the collection is the positions of the blocks and never the blocks.
+  (let [blocks (blocks-of (:blocks table))]
+    (eduction (mapcat #(rows (aget blocks %))) (range (alength blocks)))))
 
 (defn entries
   "Reducible and seqable [e v] rows in ascending entity order."
@@ -369,7 +471,7 @@
   (persistent!
    (if index
      (reduce-kv (fn [m v entry] (assoc! m v (entry-count entry))) (transient {}) index)
-     (reduce-kv (fn [m _ token] (count-block! m (block token))) (transient {}) blocks))))
+     (reduce-blocks count-block! (transient {}) blocks))))
 
 (defn- count-selected-block! [m ^Block b ids start]
   ;; Hold a matching ID until every value for that entity has contributed.
@@ -393,13 +495,12 @@
 (defn selected-counts
   "Count values for ascending, distinct IDs. Skip blocks outside the selection."
   [{:keys [blocks]} ids]
-  (let [step (fn [[m j :as state] _ token]
-               (let [^Block b (block token)]
-                 (cond
-                   (== j (alength ids)) (reduced state)
-                   (< (entity-at b (dec (length b))) (aget ids j)) state
-                   :else (count-selected-block! m b ids j))))]
-    (persistent! (first (reduce-kv step [(transient {}) 0] blocks)))))
+  (let [step (fn [[m j :as state] ^Block b]
+               (cond
+                 (== j (alength ids)) (reduced state)
+                 (< (entity-at b (dec (length b))) (aget ids j)) state
+                 :else (count-selected-block! m b ids j)))]
+    (persistent! (first (reduce-blocks step [(transient {}) 0] blocks)))))
 
 (defn- code-for [dict x]
   ;; JS identity agrees with value equality for strings. Structured values
@@ -503,10 +604,9 @@
     (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
     (let [pred (cmp/predicates op)
           select-ints (int-selector table op k)]
-      (reduce-kv
-       (fn [acc _ token]
-         (let [b (block token)
-               offsets (when op (matching-offsets b op k pred select-ints))
+      (reduce-blocks
+       (fn [acc b]
+         (let [offsets (when op (matching-offsets b op k pred select-ints))
                n (if offsets (alength offsets) (length b))]
            (loop [i 0 out acc]
              (if (== i n) out
@@ -537,7 +637,7 @@
   "Count rows in one single-valued column. Nil asks for the ordinary ID scan."
   [table op k]
   (let [total (fn [f]
-                (reduce-kv (fn [n _ token] (+ n (f (block token)))) 0 (:blocks table)))]
+                (reduce-blocks (fn [n b] (+ n (f b))) 0 (:blocks table)))]
     (if (nil? op)
       (:rows table)
       (case (:type table)
@@ -559,15 +659,17 @@
   "Use positions only if both sides prove the same consecutive IDs. Discard
    the partial result on any mismatch, including one in the last block."
   [left right init f]
-  (let [blocks (:blocks right)]
-    (when (= (count (:blocks left)) (count blocks))
-      (reduce-kv
-       (fn [acc base token]
-         (let [^Block a (block token) ^Block b (some-> (get blocks base) block)]
-           (if (and b (nil? (.-es a)) (nil? (.-es b)) (== (length a) (length b)))
-             (f acc a b)
-             (reduced nil))))
-       init (:blocks left)))))
+  (let [as (blocks-of (:blocks left))
+        bs (blocks-of (:blocks right))
+        n (alength as)]
+    (when (== n (alength bs))
+      (loop [i 0 acc init]
+        (if (== i n)
+          acc
+          (let [^Block a (aget as i) ^Block b (aget bs i)]
+            (when (and (== (.-base a) (.-base b)) (nil? (.-es a)) (nil? (.-es b))
+                       (== (length a) (length b)))
+              (recur (inc i) (f acc a b)))))))))
 
 (defn paired-count
   "Apply a block-local dictionary code as an additional integer scan mask."
@@ -642,12 +744,11 @@
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
-        (fn [used _ token]
-          (let [^Block b (block token)]
-            (if (and op (.-dictionary b))
-              (emit-dict! out used true b op pred k scratch)
-              (emit-positions! out used b (when op (matching-offsets b op k pred select-ints))))))]
-    (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
+        (fn [used ^Block b]
+          (if (and op (.-dictionary b))
+            (emit-dict! out used true b op pred k scratch)
+            (emit-positions! out used b (when op (matching-offsets b op k pred select-ints)))))]
+    (.subarray out 0 (reduce-blocks append 0 (:blocks table)))))
 
 (defn select-ids
   "Return a fresh ascending vector of matching IDs. No pair or binding objects
@@ -754,7 +855,7 @@
 (defn load-table
   "Pack distinct additions to an empty table from a private array of pairs."
   [table rows]
-  (let [t (pack table rows)]
+  (let [t (pack table rows 0 0)]
     (if-some [index (:index t)]
       (assoc t :index (index-rows index rows))
       t)))
@@ -821,11 +922,13 @@
   (let [[[p w] [q x]] (seq delta)
         e (nth p 0)]
     (when (and (= e (nth q 0)) (= w (- x)))
-      (let [[k token] (floor-entry (:blocks t) e)
-            b (block token)]
-        (when-some [i (single-row b e)]
-          (when-let [patched (replace-value b i (nth (if (pos? w) p q) 1))]
-            (assoc-in t [:blocks k] (seal patched))))))))
+      (let [^Directory d (directory (:blocks t))
+            at (floor-index (.-bases d) e)]
+        (when-not (neg? at)
+          (let [b (aget (.-blocks d) at)]
+            (when-some [i (single-row b e)]
+              (when-let [patched (replace-value b i (nth (if (pos? w) p q) 1))]
+                (update t :blocks swap-block at patched)))))))))
 
 (defn- resize-values
   "Append at the end or remove row i. Keep codes only while their dictionary
@@ -880,30 +983,33 @@
   (let [[pair w] (first delta)
         [e v] pair
         add? (pos? w)]
-    (when-let [[k token] (floor-entry (:blocks t) e)]
-      (let [b (block token) n (length b)
-            i (if add?
-                (when (> e (entity-at b (dec n))) n)
-                (when (> n 1) (single-row b e)))]
-        (when (some? i)
-          (if (and add? (>= n (:block-size t)))
-            (add-block t (array pair) 0 1)
-            (when-let [^Block next-block (resized-block (:type t) b i add? e v)]
-              (let [base (.-base next-block)]
+    (let [^Directory d (directory (:blocks t))
+          at (floor-index (.-bases d) e)]
+      (when-not (neg? at)
+        (let [b (aget (.-blocks d) at) n (length b)
+              i (if add?
+                  (when (> e (entity-at b (dec n))) n)
+                  (when (> n 1) (single-row b e)))]
+          (when (some? i)
+            (if (and add? (>= n (:block-size t)))
+              (pack t (array pair) (inc at) 0)
+              (when-let [next-block (resized-block (:type t) b i add? e v)]
                 (-> t
-                    (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
+                    (update :blocks swap-block at next-block)
                     (update :rows plus w)
                     (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))))
 
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
-   first ID, so routing against a partially updated tree would be ambiguous."
+   first ID, so routing against a partially updated directory would be
+   ambiguous. The key of a group is the first ID of its block as it was."
   [blocks delta]
-  (let [first-key (ffirst blocks)]
+  (let [bases (bases-of blocks)
+        first-key (when (pos? (alength bases)) (aget bases 0))]
     (persistent!
      (reduce-kv
       (fn [m [e :as pair] w]
-        (let [k (or (when first-key (first (floor-entry blocks e))) first-key)
+        (let [k (when first-key (aget bases (max 0 (floor-index bases e))))
               group (get m k)
               bucket (or group #js [(array) 0 nil])]
           (if (pos? w)
@@ -916,13 +1022,13 @@
       (transient {}) delta))))
 
 (defn- trimmed
-  "Table t with block b, at key k, rebuilt without the rows that delta takes
-   away, when nothing is added to the block and its layout can stay. The
+  "Table t with block b, at position at, rebuilt without the rows that delta
+   takes away, when nothing is added to the block and its layout can stay. The
    rows that stay are copied across in one pass: none is made a pair, and
    nothing is sorted or coded again. Nil sends the block to the packer: when
    it would be left empty, when a code of its dictionary would go unused, or
    when its strings would all be distinct."
-  [t k ^Block b losing delta removed]
+  [t at ^Block b losing delta removed]
   (let [n (length b)
         m (- n removed)]
     (when (pos? m)
@@ -960,19 +1066,22 @@
                                     (Block. base (when-not dense? es) values dict)
                                     (Block. base (when-not dense? es) nil values))]
             (-> t
-                (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
+                (update :blocks swap-block at next-block)
                 (update :rows plus (- removed))
                 (update :bytes plus (- (block-bytes next-block) (block-bytes b))))))))))
 
 (defn- rewrite [t k bucket delta]
-  (let [additions (aget bucket 0)]
-    (if-let [token (get (:blocks t) k)]
-      (let [^Block b (block token)
+  (let [additions (aget bucket 0)
+        ;; Earlier groups may have moved this block, which keeps its first ID
+        ;; until its own group is applied.
+        at (if (nil? k) -1 (position (:blocks t) k))]
+    (if-not (neg? at)
+      (let [^Block b (aget (blocks-of (:blocks t)) at)
             losing (aget bucket 2)]
         (or (when-let [patched (replacement b additions (aget bucket 1) delta)]
-              (assoc-in t [:blocks k] (seal patched)))
+              (update t :blocks swap-block at patched))
             (when (zero? (alength additions))
-              (trimmed t k b losing delta (aget bucket 1)))
+              (trimmed t at b losing delta (aget bucket 1)))
             ;; Additions are absent facts, so a row can only match a removal.
             ;; Only a row of an entity that loses one is looked up in delta,
             ;; and a block with no removal keeps every row.
@@ -983,11 +1092,10 @@
                   (when-not (and losing (.has losing (nth pair 0)) (contains? delta pair))
                     (.push additions pair))))
               (pack (-> t
-                        (update :blocks dissoc k)
                         (update :rows plus (- (length b)))
                         (update :bytes plus (- (block-bytes b))))
-                    additions))))
-      (pack t additions))))
+                    additions at 1))))
+      (pack t additions 0 0))))
 
 (defn apply-delta
   "Apply a map from [e v] to +1 or -1. The transaction layer guarantees

@@ -1,0 +1,307 @@
+(ns evacol.blocks-test
+  "A table finds its blocks through a directory that sits behind an opaque
+   token, and storage answers questions about a whole column from the
+   blocks. The first test runs generated transactions over every stored
+   type and three block sizes, and after each one asks every reader of
+   storage for its answer and compares it with one worked out from a plain
+   map of the facts. At the end it asks every earlier database again. The
+   others say when two tables are equal, and that no buffer can be reached
+   from a database or from the rows it hands out. None reads a clock."
+  (:require [cljs.test :refer-macros [deftest is]]
+            [evacol.comparison :as cmp]
+            [evacol.core :as d]
+            [evacol.storage :as s]))
+
+(defn- rng [seed]
+  (let [s (volatile! (inc (mod seed 2147483646)))]
+    (fn [n]
+      (vswap! s #(mod (* 48271 %) 2147483647))
+      (mod (quot @s 7) n))))
+
+(def ^:private attrs
+  "Each attribute with its schema entry and a function that draws a value
+   for an entity. The pools are small, so values repeat, except for :u."
+  {:i [{:type :int} (fn [r _] (- (r 200) 100))]
+   :l [{:type :long} (fn [r _] (* 1000000007 (- (r 40) 20)))]
+   :d [{:type :double} (fn [r _] (/ (- (r 81) 40) 8))]
+   :s [{:type :string} (fn [r _] (str "s" (r 12)))]
+   :u [{:type :string} (fn [r e] (str "u" e "." (r 3)))]
+   :k [{:type :keyword :index? true} (fn [r _] (keyword (str "k" (r 5))))]
+   :b [{:type :boolean} (fn [r _] (odd? (r 2)))]
+   :r [{:type :ref} (fn [r _] (inc (r 3000)))]
+   :x [{:type :any} (fn [r _] (nth [1 "1" :one [1 2] {:a 1} false 2.5] (r 7)))]
+   :is [{:type :int :many? true} (fn [r _] (r 9))]
+   :ks [{:type :keyword :many? true :index? true} (fn [r _] (keyword (str "m" (r 4))))]})
+
+(def ^:private names (vec (sort (keys attrs))))
+(defn- many? [a] (get-in attrs [a 0 :many?]))
+(defn- draw [r a e] ((get-in attrs [a 1]) r e))
+
+;; The model is a map from attribute to entity to the set of its values. A
+;; transaction touches an entity's attribute once, or one value of a
+;; many-valued attribute once, so that the order of its parts means nothing.
+(defn- touch [a e v] (if (many? a) [e a v] [e a]))
+
+(defn- add [state a e v]
+  (let [old (get-in state [:model a e])]
+    (if (or (contains? old v) (contains? (:touched state) (touch a e v)))
+      state
+      (-> state
+          (update :tx conj [:db/add e a v])
+          (update :touched conj (touch a e v))
+          (assoc-in [:model a e] (if (many? a) (conj (or old #{}) v) #{v}))))))
+
+(defn- retract [state a e v]
+  (let [old (get-in state [:model a e])]
+    (if (or (not (contains? old v)) (contains? (:touched state) (touch a e v)))
+      state
+      (-> state
+          (update :tx conj [:db/retract e a v])
+          (update :touched conj (touch a e v))
+          (update-in [:model a] #(if (= #{v} old) (dissoc % e) (assoc % e (disj old v))))))))
+
+(defn- entity [r state e]
+  (reduce (fn [state a]
+            (if (zero? (r 6))
+              state
+              (reduce (fn [state _] (add state a e (draw r a e))) state (range (if (many? a) (inc (r 3)) 1)))))
+          state names))
+
+(defn- transaction
+  "A transaction of one of eight kinds, with the model as it leaves it."
+  [r model top]
+  (let [state {:tx [] :model model :touched #{}}
+        attr (fn [] (nth names (r (count names))))
+        pick (fn [state a] (let [es (vec (sort (keys (get-in state [:model a]))))]
+                             (when (seq es) (nth es (r (count es))))))
+        edit (fn [state _] (let [a (attr)] (if-some [e (pick state a)] (add state a e (draw r a e)) state)))
+        lose (fn [state _] (let [a (attr)]
+                             (if-some [e (pick state a)]
+                               (let [vs (vec (sort-by pr-str (get-in state [:model a e])))]
+                                 (retract state a e (nth vs (r (count vs)))))
+                               state)))]
+    (case (r 8)
+      0 (edit state nil)
+      1 (lose state nil)
+      2 (reduce edit state (range (inc (r 12))))
+      3 (reduce lose state (range (inc (r 12))))
+      ;; New entities after the last, which fill the last block and start others.
+      4 (reduce #(entity r %1 %2) state (range (inc top) (+ top 2 (r 40))))
+      ;; Entities at scattered IDs: before the first block, between blocks, in them.
+      5 (reduce #(entity r %1 %2) state (repeatedly (inc (r 6)) #(inc (r (+ top 3000)))))
+      ;; One attribute loses a run of entities, which empties whole blocks.
+      6 (let [a (attr)
+              es (vec (sort (keys (get model a))))]
+          (if (empty? es)
+            state
+            (let [from (r (count es))]
+              (reduce (fn [state e] (reduce #(retract %1 a e %2) state (get-in model [a e])))
+                      state (subvec es from (min (count es) (+ from 1 (r 30))))))))
+      7 (reduce lose (reduce edit (entity r state (inc top)) (range (r 6))) (range (r 6))))))
+
+(defn- questions
+  "The comparisons to ask of a column, with a value it holds if it has one."
+  [kind values r]
+  (let [v (when (seq values) (nth values (r (count values))))]
+    (concat [[nil nil] ['= ::absent] ['not= ::absent]]
+            (when (some? v) [['= v] ['not= v]])
+            (when (and (some? v) (#{:int :long :double :ref} kind)) (map #(vector % v) '[< <= > >=]))
+            (when (= kind :string) [['starts-with? "s1"] ['ends-with? "0"] ['includes? "1"]]))))
+
+(defn- agrees
+  "Every reader of storage against the model, for each attribute. The
+   readers that take a comparison are asked only when deep? is set."
+  [label r schema db model deep?]
+  (doseq [a names]
+    (let [label (str label ", " a)
+          t (get-in db [:tables a])
+          kind (get-in schema [a :type])
+          by-e (get model a)
+          rows (vec (s/entries t))
+          info (s/table-info t)
+          held (s/retained-info [t])
+          ids (vec (sort (keys by-e)))
+          ;; IDs that are there, IDs that are not, and the ends.
+          sample (vec (distinct (concat (take 3 ids) (take-last 3 ids) [1 4294967295]
+                                        (repeatedly 24 #(inc (r (+ 3000 (or (peek ids) 0))))))))
+          value-of (fn [e] (when-some [vs (get by-e e)] (if (many? a) vs (first vs))))
+          gathered (fn [given order arrays?]
+                     (let [col (js/Array. (count given))]
+                       (when (seq given)
+                         (s/gather! t (many? a) (to-array given) order col arrays?))
+                       (mapv #(let [x (aget col %)] (if (array? x) (set x) x)) (range (count given)))))]
+      ;; The rows themselves: the facts of the model, in entity order.
+      (is (= (into #{} (mapcat (fn [[e vs]] (map #(vector e %) vs))) by-e) (set rows)) label)
+      (is (= (reduce + (map count (vals by-e))) (count rows) (:rows info)) label)
+      (is (= (sort (map first rows)) (map first rows)) label)
+      (is (= rows (vec (d/datoms db a)) (vec (seq (s/entries t)))) label)
+      (is (= ids (vec (s/ids t))) label)
+      (is (= (:bytes info) (:bytes held)) label)
+      (is (= (:blocks info) (:blocks held) (s/shared-blocks t t)) label)
+      ;; One entity.
+      (is (= (mapv #(get by-e % #{}) sample) (mapv #(s/lookup t %) sample)) label)
+      (when-not (many? a)
+        (is (= (mapv value-of sample) (mapv #(s/lookup-one t %) sample)) label)
+        (is (= (mapv value-of sample) (mapv (s/column-reader t) sample)) label)
+        (is (= (mapv value-of (sort sample)) (let [read (s/column-reader t)] (mapv read (sort sample)))) label))
+      (is (= (mapv value-of (sort sample)) (gathered (sort sample) nil false)) label)
+      (is (= (mapv value-of sample)
+             (gathered sample (to-array (sort-by #(nth sample %) (range (count sample)))) true))
+          label)
+      ;; Counts by value, of the whole column and of chosen entities.
+      (is (= (frequencies (map second rows)) (s/value-counts t)) label)
+      (let [chosen (vec (sort (filter #(< % 4294967295) sample)))]
+        (is (= (frequencies (mapcat #(get by-e %) chosen))
+               (s/selected-counts t (js/Uint32Array.from (to-array chosen))))
+            label))
+      ;; One comparison over the column.
+      (doseq [[op k] (when deep? (questions kind (mapv second rows) r))]
+        (let [label (str label " " (pr-str [op k]))
+              hit? (if op #((cmp/predicates op) (second %) k) (constantly true))
+              hits (filterv hit? rows)]
+          (is (= (frequencies hits) (frequencies (s/reduce-matches t op k (fn [out e v] (conj out [e v])) []))) label)
+          (is (= (vec (dedupe (map first hits))) (vec (s/select-ids t op k))) label)
+          (when op
+            (is (= hits (vec (s/scan t op k))) label)
+            (when (= op '=)
+              (is (= (set (map first hits)) (s/seek-value t k)) label)
+              (is (= (set hits) (set (s/seek-rows t k))) label)))
+          (when-not (many? a)
+            (when-some [n (s/count-matches t op k)]
+              (is (= (count hits) n) label)))
+          ;; The comparison beside a value of another column, where both
+          ;; columns hold the same entities in the same blocks.
+          (when (and (= a :i) op (number? k))
+            (doseq [other [:s :k :b :x]]
+              (let [labels (get-in db [:tables other])
+                    of (get model other)
+                    passing (keep (fn [[e]] (when-some [vs (get of e)] (first vs))) hits)]
+                (when-some [counts (s/grouped-matches t op k labels)]
+                  (is (= (frequencies passing) counts) (str label " grouped by " other)))
+                (when (seq passing)
+                  (when-some [n (s/paired-count t op k labels (first passing))]
+                    (is (= (count (filter #(= (first passing) %) passing)) n)
+                        (str label " beside " other))))))))))))
+
+(deftest every-reader-agrees-with-the-facts-after-each-transaction
+  (doseq [[seed block-size people steps] [[5 8 70 40] [17 512 700 12] [23 4096 2600 4] [41 512 30 30]]]
+    (let [r (rng seed)
+          schema (update-vals attrs #(assoc (first %) :block-size block-size))
+          first-id 1001
+          start (reduce #(entity r %1 %2) {:tx [] :model {} :touched #{}}
+                        (range first-id (+ first-id people)))
+          loaded (d/db-with (d/empty-db schema) (:tx start))]
+      (agrees (str "seed " seed " loaded") r schema loaded (:model start) true)
+      (loop [step 0 db loaded model (:model start) chain [[loaded (:model start)]]]
+        (if (< step steps)
+          (let [top (reduce max first-id (mapcat keys (vals model)))
+                {:keys [tx] next-model :model} (transaction r model top)
+                next-db (d/db-with db tx)]
+            (agrees (str "seed " seed " step " step) r schema next-db next-model true)
+            ;; A table that no part of the transaction names is the table it was.
+            (doseq [a names :when (not-any? #(= a (nth % 2)) tx)]
+              (is (identical? (get-in db [:tables a]) (get-in next-db [:tables a]))
+                  (str "seed " seed " step " step " " a)))
+            (recur (inc step) next-db next-model (conj chain [next-db next-model])))
+          ;; Every earlier database still answers as it did when it was made.
+          (doseq [[i [db model]] (map-indexed vector chain)]
+            (agrees (str "seed " seed " value " i " read at the end") r schema db model (zero? (mod i 6)))))))))
+
+(defn- table [spec rows]
+  (s/load-table (s/empty-table spec) (to-array rows)))
+
+(deftest two-tables-are-equal-when-they-hold-the-same-blocks
+  (let [spec {:type :int :block-size 4}
+        rows (mapv #(vector % (* 3 %)) (range 1 9))
+        base (table spec rows)
+        twin (table spec rows)
+        ;; Entity 50 gets a block of its own, and losing it takes the block away.
+        grown (s/apply-delta base {[50 7] 1})
+        back (s/apply-delta grown {[50 7] -1})
+        ;; An edit and its opposite write the block twice.
+        edited (s/apply-delta (s/apply-delta base {[3 9] -1 [3 10] 1}) {[3 10] -1 [3 9] 1})
+        emptied (s/apply-delta base (into {} (map #(vector % -1)) rows))]
+    (is (= 2 (:blocks (s/table-info base)) (:blocks (s/table-info back))))
+    (is (= 3 (:blocks (s/table-info grown))))
+    (is (= base base))
+    (is (= (hash base) (hash base)))
+    ;; The same blocks, reached through a directory made later.
+    (is (not (identical? (:blocks base) (:blocks back))))
+    (is (= base back))
+    (is (= (hash base) (hash back)))
+    (is (= (:blocks base) (:blocks back)))
+    (is (not= base grown))
+    (is (not= (:blocks base) (:blocks grown)))
+    ;; The same facts in blocks of their own are another table.
+    (is (= rows (vec (s/entries twin)) (vec (s/entries edited))))
+    (is (not= base twin))
+    (is (not= base edited))
+    (is (not= (:blocks base) nil))
+    (is (not= (:blocks base) {}))
+    ;; A table with no blocks is the empty table, however it came to have none.
+    (is (= (s/empty-table spec) emptied (s/empty-table spec)))
+    (is (= (hash (s/empty-table spec)) (hash emptied)))
+    (is (= 0 (:blocks (s/table-info emptied)) (:rows (s/table-info emptied))))))
+
+(deftest two-databases-are-equal-when-they-share-their-blocks
+  (let [schema {:n {:type :int :block-size 4} :s {:type :string :block-size 4}}
+        tx (mapv (fn [i] {:db/id i :n i :s (str "s" (mod i 3))}) (range 1 10))
+        db (d/db-with (d/empty-db schema) tx)
+        twin (d/db-with (d/empty-db schema) tx)
+        next-db (d/db-with db [[:db/add 2 :n 20]])
+        restored (d/restore (d/snapshot db))]
+    (is (= db db))
+    (is (= (hash db) (hash db)))
+    (is (= (d/empty-db schema) (d/empty-db schema)))
+    ;; A successor shares the tables it did not write.
+    (is (not= db next-db))
+    (is (identical? (get-in db [:tables :s]) (get-in next-db [:tables :s])))
+    (is (not= (get-in db [:tables :n]) (get-in next-db [:tables :n])))
+    (is (= 2 (s/shared-blocks (get-in db [:tables :n]) (get-in next-db [:tables :n]))))
+    ;; The same facts loaded twice, or saved and loaded, are in other blocks.
+    (is (= (d/snapshot db) (d/snapshot twin) (d/snapshot restored)))
+    (is (not= db twin))
+    (is (not= db restored))
+    (is (not= (get-in db [:tables :n]) (get-in restored [:tables :n])))
+    (is (= [[2 2]] (filterv #(= 2 (first %)) (d/datoms db :n))))))
+
+(defn- buffers-within
+  "How many typed arrays and array buffers can be reached from x by reading
+   properties, the way any code that holds x could."
+  [x]
+  (let [seen (js/Set.)
+        stack (array x)
+        found (volatile! 0)]
+    (while (pos? (alength stack))
+      (let [o (.pop stack)]
+        (when (and (some? o) (#{"object" "array" "function"} (goog/typeOf o)) (not (.has seen o)))
+          (.add seen o)
+          (if (or (js/ArrayBuffer.isView o) (instance? js/ArrayBuffer o))
+            (vswap! found inc)
+            (doseq [k (concat (js/Object.getOwnPropertyNames o) (js/Object.getOwnPropertySymbols o))]
+              (when-some [v (try (unchecked-get o k) (catch :default _ nil))]
+                (.push stack v)))))))
+    @found))
+
+(deftest no-buffer-can-be-reached-from-a-database-or-from-its-rows
+  (let [schema {:n {:type :int :block-size 4} :s {:type :string :block-size 4}
+                :tags {:type :keyword :many? true :index? true :block-size 4}}
+        db (d/db-with (d/empty-db schema)
+                      (mapv (fn [i] {:db/id (* 3 i) :n i :s (str "s" (mod i 3)) :tags [:a (keyword (str "t" (mod i 4)))]})
+                            (range 1 30)))
+        after (d/db-with db [[:db/add 6 :n 60] [:db/retract 9 :s] [:db/add 500 :n 1]])
+        n (get-in after [:tables :n])]
+    ;; The walk does find a buffer where there is one to find.
+    (is (= 1 (buffers-within {:a [1 #js {:b (js/Int32Array. 2)}]})))
+    (doseq [[label x] [["a database" db]
+                       ["its successor" after]
+                       ["a table" n]
+                       ["d/datoms" (d/datoms after :n)]
+                       ["d/datoms as a sequence" (doall (seq (d/datoms after :tags)))]
+                       ["the rows of a table" (s/entries n)]
+                       ["the IDs of a table" (s/ids n)]
+                       ["a scan" (s/scan n '> 3)]
+                       ["a scan as a sequence" (doall (seq (s/scan n '> 3)))]
+                       ["a reader of one column" (s/column-reader n)]
+                       ["what a table reports" [(s/table-info n) (s/retained-info [n]) (d/string-block after :s 6)]]]]
+      (is (zero? (buffers-within x)) label))))
