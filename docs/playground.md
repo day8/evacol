@@ -87,8 +87,9 @@ a row enters, nothing changes, a row leaves.
 
 The four numbers are the view's
 [`:stage-deltas`](differential.md#stage-deltas), one for the step of
-each clause, and a zero among them does not mean that the step did no
-work.
+each clause, and
+[a zero among them](explain.md#reading-the-counts) does not mean that
+the step did no work.
 
 Because every database value is kept, an edit made from an earlier
 node does not disturb the databases that came after it. A transfer

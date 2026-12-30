@@ -112,27 +112,34 @@ database after the transaction.
 <details markdown="1">
 <summary>When both inputs of a step change in one transaction</summary>
 
-The transaction below moves Bob to Sales and gives him his second
-raise. At step 2 the left input changes, because `?e = 102` arrives
+The transaction below is applied to `db0`, where Bob earns $95,000 and
+is not in the view. It moves him to Sales and raises his salary to
+$105,000. At step 2 the left input changes, because `?e = 102` arrives
 with `-1`, and so does the source, because Bob's `:salary` fact is
 replaced.
 
 * The first term joins the left change with the new source. Bob's
-  salary is now 115000, so it gives `?e = 102, ?pay = 115000` with
+  salary is now 105000, so it gives `?e = 102, ?pay = 105000` with
   `-1`.
 * The second term joins the two salary changes with the old left
-  input, which still holds Bob. It gives `?e = 102, ?pay = 105000`
-  with `-1` and `?e = 102, ?pay = 115000` with `+1`.
+  input, which still holds Bob. It gives `?e = 102, ?pay = 95000`
+  with `-1` and `?e = 102, ?pay = 105000` with `+1`.
 
-The two changes for 115000 add up to zero. What remains is the removal
-of `?e = 102, ?pay = 105000`, the one binding that existed before the
-transaction and does not exist after it.
+The two changes for 105000 add up to zero. What remains is the removal
+of `?e = 102, ?pay = 95000`, the one binding that existed before the
+transaction and does not exist after it. The predicate rejects it, as
+it did when the view was built, and the view is untouched.
+
+Had the second term read the new left input, which no longer holds
+Bob, it would have given nothing. The `-1` for 105000 would then have
+passed the predicate and taken out of the view a row that was never in
+it.
 
 ```clojure
-(def both (d/with db1 [{:db/id 102 :dept :sales :salary 115000}]))
+(def both (d/with db0 [{:db/id 102 :dept :sales :salary 105000}]))
 
-(get-in both [:work :seniors :stage-deltas]) ;; => [1 1 1 1]
-(:view-changes both) ;; => {:seniors {[102 "Bob"] -1}}
+(get-in both [:work :seniors :stage-deltas]) ;; => [1 1 0 0]
+(:view-changes both) ;; => {}
 ```
 
 </details>
@@ -141,9 +148,10 @@ transaction and does not exist after it.
 
 **Each pattern step keeps an index of its left input**: every binding
 that has reached the step, with its weight, grouped by the values the
-step uses to find rows in its source. The second term of the join rule
-reads this index. It is what lets a changed fact find the bindings it
-joins with, without the earlier steps running again.
+step uses to find rows in its source, which are the binding's **key**.
+The second term of the join rule reads this index. It is what lets a
+changed fact find the bindings it joins with, without the earlier
+steps running again.
 
 A binding is in the index because it reached the step, whether or not
 it goes on to appear in the result. Step 2 of `:seniors` holds Maya
@@ -193,7 +201,9 @@ that must find rows by something other than entity ID, where no
 reverse index exists, reads an
 [arrangement](execution.md#arrangements). A view builds its
 arrangements when it is registered, stores them in the database value
-and updates each one in every transaction that changes its source.
+and updates each one in every transaction that changes its source. An
+arrangement is part of what the view costs in memory, as the indexes
+of its steps are.
 
 For example, the view below pairs the employees who share a
 department. Its second step knows `?d` and needs every entity with

@@ -139,8 +139,9 @@ of links. A ring of N entities has N links and N² pairs, because every
 entity reaches every entity, itself included.
 
 The pairs are held in the view's result, in the derived attribute's EV
-table and reverse index, and in the closure's two maps of who reaches
-whom. All of these grow with the number of pairs.
+table and reverse index, and in two maps that the closure keeps for
+its own use: the entities that each entity reaches, and the entities
+that reach each entity. All of these grow with the number of pairs.
 
 The work of a transaction follows the same measure. An added link
 costs a search from its source and from each entity that reaches the

@@ -172,7 +172,7 @@ Within one value, the pairs, the entities and the distinct entities
 are therefore equal in number. Building such a view
 [has been measured](measurements.md#counting-by-value).
 
-[`d/explain`](explain.md#explain-keys) reports the form under
+[`d/explain`](differential.md#explain) reports the form under
 `:value-counts`, and [`:stage-deltas`](differential.md#stage-deltas)
 then has a single entry, the number of values whose count changed. In
 the transaction below Maya drops SQL and Nora gains it.
@@ -197,14 +197,6 @@ the transaction below Maya drops SQL and Nora gains it.
 Bob is counted under both of his skills. The count for `:sql` falls by
 one and rises by one, so no count changed and nothing is published.
 `:payroll` has two patterns and a sum, so it is an ordinary view of
-aggregates. So is a view whose query has any of the following.
-
-* A second clause of any kind: another pattern, a predicate, an
-  expression or a negation.
-* A constant, an input or `_` in the pattern, or one variable in both
-  of its positions.
-* A view clause that names a view made by `d/materialise`.
-* A `:find` without the value variable, such as
-  `[:find (count ?e) :where [?e :skill ?skill]]`.
-* A group key or an aggregate other than those named above, such as
-  `[:find ?e (count ?skill) …]` or a `sum`.
+aggregates.
+[Explain and work counts](explain.md#value-count-form) lists what else
+makes a view an ordinary one.

@@ -5,9 +5,11 @@ A view whose `:find` holds a
 steps unchanged. The clauses and the projection produce rows in which
 the pulled column holds an entity ID. A **stage** is a part of a view
 that follows the projection, and a view with a
-[pulled column](views.md#pulled-columns) has one. It turns each row of
-IDs into the row of maps that the view shows, and it is the only part
-of the view that knows about maps.
+[pulled column](view-pull.md#pulled-columns) has one. It turns each
+row of IDs into the row of maps that the view shows, and it is the
+only part of the view that knows about maps. A stage is not a step.
+The name of [`:stage-deltas`](differential.md#stage-deltas) uses the
+word for a step, and that key has no number for a stage.
 
 The stage keeps the map of each entity it has pulled, and which
 entities each map read. A changed fact then leads to the maps that
@@ -102,13 +104,13 @@ for her finds Bob's map through the entities it read.
 ;; => {[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] -1 [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}] 1}
 ```
 
-The entry under `:work` has three keys.
-[`:stage-deltas`](differential.md#stage-deltas) is all zeros, because
-no row of IDs changed: the clause reads `:manager` and nobody's
-manager changed. `:output-count` counts the rows of maps that entered
-and left. `:entities-pulled`, which only a view with a pulled column
-reports, is the number of entities whose map the stage pulled in this
-transaction: here Bob, whose map holds Maya's name.
+The entry under `:work` has three keys. `:stage-deltas` has one
+number, for the one step of the clause, and none for the stage. It is
+`[0]` because no row of IDs changed: the clause reads `:manager` and
+nobody's manager changed. `:output-count` counts the rows of maps that
+entered and left. `:entities-pulled`, which only a view with a pulled
+column reports, is the number of entities whose map the stage pulled
+in this transaction: here Bob, whose map holds Maya's name.
 
 ## The work of the stage follows the change, not the view { #pull-cost }
 
@@ -142,10 +144,14 @@ in what they then pull.
 
 ## A view with a pulled column is advanced last { #pull-order }
 
-Views are advanced in the order in which they were registered, with
-one exception. A view with a pulled column is advanced after every
-other view of the transaction, so that a map which shows a
-[derived attribute](derive.md) reads its final value.
+A view with a pulled column is the exception to
+[the order in which views are advanced](maintain-sources.md#views-on-views).
+It is advanced after every other view of the transaction, so that a
+map which shows a [derived attribute](derive.md) reads its final
+value.
+[A snapshot lists the views in this order](view-reference.md#update-order),
+and the example there registers a view with a pulled column first and
+finds it last.
 
 When a derived attribute is registered or dropped later, no
 transaction reports the facts that arrive or go. The views whose

@@ -71,7 +71,13 @@ With `?pay` dropped, the output of step 3 is `?e = 102` with `-1` and
 
 Step 4 receives nothing and looks up no name. `:view-changes` is
 empty, and the view's result is
-[the same object](views.md#result-identity) as before.
+[the same object](view-transactions.md#result-identity) as before.
+
+The counts are those of
+[the pay cut](differential.md#stage-deltas), `[0 2 0 0]`, for another
+reason. There neither salary passed the test of step 3. Here both
+passed and then cancelled. The counts do not say which happened; the
+salaries under `:changes` do.
 
 ![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](differential-dataflow.svg)
 
@@ -185,7 +191,9 @@ possible.
 * **Both of its inputs changed.** The step then works out its output
   in two parts, one from each input, and the two can hold one binding
   with opposite weights.
-  [The join rule](maintain-joins.md#join-rule) gives the parts.
+  [The join rule](maintain-joins.md#join-rule) gives the parts, and
+  [its last example](maintain-joins.md#which-term) shows two that
+  cancel.
 * **It is an `or`.** A binding that satisfies two branches arrives
   once from each, and
   [its weights add](maintain-clauses.md#or).

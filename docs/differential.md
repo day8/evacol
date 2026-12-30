@@ -42,8 +42,10 @@ engineers who earn at least $100,000.
 
 `d/materialise` compiles its query as `d/q` does, into
 [one step for each clause](execution.md#clause-order), in the order
-the clauses are written. `d/q` runs the steps once and keeps nothing.
-A view keeps its steps and their working state in the database value.
+the clauses are written. `d/q` runs the steps once and keeps no result
+and no state from the run, so its next call finds every match again. A
+view keeps its steps, and the state they hold between transactions, in
+the database value.
 As in a fresh query, an [`or`](maintain-clauses.md#or) is one step
 that holds a pipeline for each branch, and a
 [collection input](maintain-sources.md#inputs) is a step of its own. A
@@ -55,12 +57,12 @@ A step has up to two inputs.
 
 * The **left input** is the [bindings](eav.md#patterns) produced by
   the step before it. The first step receives a single starting
-  binding, which holds the view's scalar inputs and is otherwise
-  empty.
+  binding, which holds the view's scalar and tuple inputs and is
+  otherwise empty.
 * The **right input** is the rows of the step's **source**: the EV
   table of the attribute a pattern names, or the result of the view a
-  view clause names. A predicate and an arithmetic expression have a
-  left input alone.
+  [view clause](view-composition.md#composing-views) names. A
+  predicate and an arithmetic expression have a left input alone.
 
 A pattern step joins its two inputs. For each binding on the left it
 finds the rows on the right that agree with it, and it extends the
@@ -131,9 +133,10 @@ facts take no part.
 ## `:stage-deltas` counts the changes that left each step { #stage-deltas }
 
 The report also says how far the changes travelled. Its `:work` key
-holds one entry for each view that reads an attribute the transaction
-changed, whether or not the view's result changed. For a view defined
-by a query, the entry is a map with these two keys.
+holds one entry for each view that reads an attribute, or another
+view, that the transaction changed, whether or not the view's own
+result changed. For a view defined by a query, the entry is a map with
+these two keys.
 
 * **`:stage-deltas`** is a vector with one number for each step, in
   the order of the steps. Each number counts the changes that left the
@@ -174,9 +177,8 @@ and the view is as it was.
 (:view-changes cut)           ;; => {}
 ```
 
-A zero says that nothing left a step.
-[What the counts say](explain.md#reading-the-counts) sets out what
-else can and cannot be read from them.
+[What the counts say](explain.md#reading-the-counts) sets out what can
+and cannot be read from them.
 
 ## `d/explain` describes a view as it stands { #explain }
 
@@ -209,6 +211,5 @@ The four maps are the four rows of the table of steps, and after the
 first raise the view holds two rows, Maya's and Bob's.
 
 A step's map has more keys than these two, and a view that does more
-than run its steps has more keys beside `:steps`. Each is introduced
-with the thing it describes, and
+than run its steps has more keys beside `:steps`.
 [Explain and work counts](explain.md#explain-keys) lists them all.

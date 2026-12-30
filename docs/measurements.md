@@ -435,9 +435,10 @@ A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
 for each. A short window shows none of this: a window of 20 of the
 same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
 
-Neither table belongs to the run that the measurement conditions at
-the top of this page describe. The first was recorded on 29 December
-2026 and the second on 30 December, on later commits.
+These two tables are later than the timings under Measurement
+conditions. The first was recorded on 29 December 2026 at
+[f145e86](https://github.com/day8/evacol/tree/f145e86) and the second
+on 30 December 2026.
 
 ## Arrangements shared between live queries { #sharing-live-indexes }
 

@@ -55,11 +55,11 @@ keeps no
 A scalar or a tuple input is not a step. Its values are in the
 starting binding.
 
-The input step stands just before the first clause that names one of
-the input's variables, so that the clause finds them bound. There is
-one exception. When that clause is a pattern that can already find its
-value by entity ID, the input step follows the pattern and tests the
-value the pattern found. A collection of departments placed after
+The input step stands where
+[a fresh query puts it](execution.md#clause-order): just before the
+first clause that names one of the input's variables, or just after
+that clause when it is a pattern that can already find its value by
+entity ID. A collection of departments placed after
 `[?e :dept ?dept]`, with `?e` bound, is then one lookup for each
 entity and one test of membership, where binding the department first
 would look each entity up once for every department.
@@ -91,6 +91,8 @@ that binds `?e`, so the input step stands after it.
 ;; => [:input :pattern :pattern]
 (mapv :kind (:steps (d/explain chosen :name-first)))
 ;; => [:pattern :pattern :input]
+(mapv :left-keys (:steps (d/explain chosen :dept-first)))
+;; => [0 1 2]
 (mapv :left-keys (:steps (d/explain chosen :name-first)))
 ;; => [1 3 0]
 
@@ -117,7 +119,7 @@ can start.
 ## A view that reads a view receives its changed rows { #views-on-views }
 
 A step that reads another view through a
-[view clause](views.md#composing-views) receives that view's changed
+[view clause](view-composition.md#composing-views) receives that view's changed
 rows on its right, as a pattern step receives changed facts.
 
 To **advance** a view is to run its pipeline for one transaction.
@@ -129,11 +131,13 @@ so each view is advanced after every view it reads and sees their
 final rows for the transaction.
 
 **A view is advanced only if one of its sources changed.** The sources
-are the attributes and views named in its clauses, and `d/explain`
-lists them under `:dependencies`. When the transaction changed none of
-those attributes and none of those views reported a change, the view
-is skipped. Its state and its result are shared with the earlier
-database, and it has no entry in `:work`.
+are the attributes and views named in its clauses, and for a view with
+a [pulled column](maintain-pull.md#pull-stage) the attributes that its
+pull pattern reads as well. `d/explain` lists them under
+`:dependencies`. When the transaction changed none of those attributes
+and none of those views reported a change, the view is skipped. Its
+state and its result are shared with the earlier database, and it has
+no entry in `:work`.
 
 For example, `:headcount` counts the rows of `:seniors`. Moving Bob to
 Sales takes his row out of `:seniors`, and `:headcount` receives that
@@ -155,6 +159,9 @@ and reports nothing, so `:headcount` is not advanced.
 ;; => {:seniors {:stage-deltas [0 2 0 0] :output-count 0}}
 ```
 
+The one changed row replaces the row `[2]` of `:headcount` by `[1]`,
+which `:output-count` counts as two.
+
 A [derived attribute](derive.md#derive) is advanced in the same
 way, and its changed rows are also written to its EV table.
 `d/closure` is advanced in the same order by
@@ -175,16 +182,11 @@ step runs, and the view's state and result are the objects they were.
 An application with many views pays this one search for each view that
 a transaction passes by.
 
-Three kinds of view do not ask, and run their steps.
-
-* **A view with an `or`**, whose
-  [branches](maintain-clauses.md#or) hold indexes of their own.
-* **A view with a
-  [pulled column](maintain-pull.md#pulled-columns)**, which reads
-  facts that no step reads.
-* **A view that keeps
-  [one count for each value](maintain-aggregates.md#value-counts)**,
-  which has no index to ask.
+A view with an [`or`](maintain-clauses.md#or), a view with a
+[pulled column](maintain-pull.md#pulled-columns) and a view that keeps
+[one count for each value](maintain-aggregates.md#value-counts) do not
+ask, and run their steps: each keeps state that this search does not
+see.
 
 A view that a transaction passes by in this way was still advanced, so
 it has an entry in `:work`, and every count in the entry is zero. For

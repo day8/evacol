@@ -1,7 +1,7 @@
 # How a closure is maintained: a search for an added link, a fresh walk for a removed one
 
-A [transitive closure](recursion.md#closure) is the one view that is
-not a pipeline of steps. It holds every pair of entities joined by a
+A [transitive closure](recursion.md#closure) is the one view that has
+no steps. It holds every pair of entities joined by a
 path of links, to any depth, and no query can say that. So `d/closure`
 is maintained by an algorithm of its own. Like any view it receives
 [signed changes](differential.md#signed-changes), here the changed
@@ -101,7 +101,7 @@ reached user 3.
 An added link can leave the closure as it was. A direct link from
 user 1 to user 4 adds a fact to `:follows` and no pair to
 `:reachable`, because user 1 already reached user 4. The view's result
-is then [the same object](views.md#result-identity) as before.
+is then [the same object](view-transactions.md#result-identity) as before.
 
 ```clojure
 (def shortcut (d/with network [[:db/add 1 :follows 4]]))
@@ -130,13 +130,16 @@ still reached through user 3.
 Nobody reaches user 1, so user 1 alone is examined, and one walk finds
 its set again.
 
-Removing user 1's last link removes its remaining pairs. `network`,
-the earlier database, still has both links and all five pairs.
+Removing user 1's last link removes its remaining pairs. User 1 then
+has no fact at all, stored or derived, so `d/pull` returns `nil`.
+`network`, the earlier database, still has both links and all five
+pairs.
 
 ```clojure
 (def isolated (d/db-with edited [[:db/retract 1 :follows 3]]))
 
 (d/view isolated :reachable) ;; => #{[2 4] [3 4]}
+(d/pull isolated '[*] 1) ;; => nil
 (count (d/view network :reachable)) ;; => 5
 ```
 

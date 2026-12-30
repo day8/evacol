@@ -35,7 +35,7 @@ before the transaction with whether one exists after it.** It can't
 use the join rule, because the answer depends on whether any match
 exists and not on how many there are.
 
-For each lookup key that the transaction's changes touch, the step
+For each key that the transaction's changes touch, the step
 looks for a match in the database before the transaction and in the
 database after it.
 
@@ -90,8 +90,8 @@ his row enters the view.
 
 ## An `or` adds the changes of its branches { #or }
 
-A [disjunction](query-or.md#or) compiles to one step that holds a
-pipeline of its own for each branch. A changed binding that reaches
+A [disjunction](query-or.md#or) is one step with a pipeline for each
+branch. A changed binding that reaches
 the step is sent down every branch. A changed fact goes to the pattern
 steps inside the branches that read its attribute, and each of those
 keeps an index of its left input as any pattern step does. **The

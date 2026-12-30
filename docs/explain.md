@@ -8,8 +8,8 @@ The `:work` key of a
 what one transaction did to each view.
 
 The tables below hold every key of both, the views that have it and
-what its value is. Each key is taught, with an example, in the section
-that its row links to.
+what its value is. A key that a lesson teaches has a link to the
+section that shows it.
 
 The examples use the three employees and the view `:seniors` of
 [Signed changes](differential.md#steps). `db0` is the database in
@@ -50,8 +50,8 @@ throws `Unknown view`.
 | `:dependencies` | Every view. | The set of attributes and views that the view reads. | [Views as sources](maintain-sources.md#views-on-views) |
 | `:rows` | Every view. | The number of rows in the result, whatever its form. With a window, the rows of the window. | [Signed changes](differential.md#explain) |
 | `:steps` | A view made with `d/materialise` or `d/derive`. | A vector with one map for each step, in order. | [The keys of a step](#step-keys) |
-| `:form` | A view whose query asks for a form other than rows. | `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. | [Forms of a view](views.md#forms) |
-| `:names` | A view with `:keys`, `:strs` or `:syms`. | The key of each position. | [Forms of a view](views.md#forms) |
+| `:form` | A view whose query asks for a form other than rows. | `:collection`, `:tuple` or `:scalar`, and `:relation` for rows as maps. | [Forms of a view](view-forms.md#forms) |
+| `:names` | A view with `:keys`, `:strs` or `:syms`. | The key of each position. | [Forms of a view](view-forms.md#forms) |
 | `:value-counts` | A view in the value-count form. | A map of its `:attribute` and its number of `:groups`. | [A count by value](maintain-aggregates.md#value-counts) |
 | `:order` | A view with an order, a limit or an offset. | A map of its order terms under `:by`, its `:offset`, its `:limit` when it has one, and the number of `:rows-in-order` that it keeps. | [Maintaining windows](maintain-windows.md#windows) |
 | `:pulls` | A view with a pulled column. | A vector with one map for each pull expression: its `:variable`, its `:pattern`, the number of `:entities` it holds a map for and the number of `:entities-read` by those pulls. | [Maintaining pulled columns](maintain-pull.md#pulled-columns) |
@@ -78,6 +78,26 @@ not exist.
 ;; => "Unknown view"
 ```
 
+### Which views take the value-count form { #value-count-form }
+
+A view has `:value-counts` when the whole of its `:where` is a single
+pattern with a variable in each position, and its `:find` returns the
+value variable alone or with `(count ?e)` or `(count-distinct ?e)`.
+[A count by value](maintain-aggregates.md#value-counts) teaches the
+form. A view whose query has any of the following is an ordinary view
+of aggregates.
+
+* A second clause of any kind: another pattern, a predicate, an
+  expression or a negation.
+* A constant, an input or `_` in the pattern, or one variable in both
+  of its positions.
+* A view clause that names a view made by `d/materialise`.
+* A `:find` without the value variable, such as
+  `[:find (count ?e) :where [?e :skill ?skill]]`.
+* A group key or an aggregate other than `count` and
+  `count-distinct` of the entity, such as `[:find ?e (count ?skill) …]`
+  or a `sum`.
+
 ## The keys of a step { #step-keys }
 
 Each map in `:steps` has the keys below. A key that does not apply to
@@ -89,7 +109,7 @@ the step is absent.
 | `:source` | A pattern. | The attribute or view that the pattern reads. | [Signed changes](differential.md#explain) |
 | `:negative?` | A pattern. | Whether the pattern is negated. | [Negation](maintain-clauses.md#negation) |
 | `:access` | A pattern and an input step. | The pattern's access path, one of six keywords. An input step has `:given`. | [Access paths](execution.md#access-paths) |
-| `:cols` | A pattern and an input step. | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. For an input step, the positions among its `:variables`. | [Access paths](execution.md#access-paths) |
+| `:cols` | A pattern and an input step. | The positions of the source row that are known when the step runs. For an attribute, `0` is the entity ID and `1` is the value. For an input step, the positions among its `:variables`. | |
 | `:left-keys` | Every step but an `or`. | The number of keys in the step's index of its left input. It is `0` for a predicate, an expression and an input step, which keep no index. | [The index of a step](maintain-joins.md#what-a-step-retains) |
 | `:retain` | A step at which a variable bound so far is no longer needed. | The variables that the step's output keeps. | [A variable in `:find`](maintain-cancellation.md#find-keeps-variables) |
 | `:expr` | A predicate and an expression. | The form of the predicate or expression. | |
@@ -134,9 +154,11 @@ recent advance in the same form, under `:last-work`.
 
 ## What the counts say, and what they do not { #reading-the-counts }
 
-The six transactions below are applied to `:seniors`, each to the
-database named in its line, and the table sets their counts beside
-their effect.
+A count says how many changes left a step and nothing more. It does
+not say whether the step did any work, or why nothing left it, and an
+entry of zeros is not the same as no entry. The six transactions below
+are applied to `:seniors`, each to the database named in its line, and
+the table sets their counts beside their effect.
 
 ```clojure
 (defn deltas [db tx]

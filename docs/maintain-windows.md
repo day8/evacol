@@ -6,7 +6,7 @@ its pipeline of steps unchanged. The clauses and the projection
 produce the rows of the query as
 [signed changes](differential.md#signed-changes), as for any view. One
 more stage follows the projection. It keeps every row in order, and
-the [window](views.md#windows) it cuts from them is the result that
+the [window](view-windows.md#windows) it cuts from them is the result that
 the view shows.
 
 A transaction puts its changed rows into the order. It reads the
@@ -126,7 +126,7 @@ reads all of them and builds a new vector.
 costs at three sizes, beside a window of 20 rows and a view with no
 order.
 
-## Pulled maps and the forms of `:find` are made from the window { #window-pull-and-forms }
+## With a pulled column, only the entities of the window are pulled { #window-pull }
 
 With a [pulled column](maintain-pull.md#pulled-columns), the stage
 that pulls follows the stage that keeps the order. It receives the
@@ -136,7 +136,7 @@ entity below the window pulls nothing, and the view reports
 [`:entities-pulled`](maintain-pull.md#pull-stage) as `0` for it.
 The one thing it does for a row outside the window is to test, as the
 row enters the result, that each pulled position holds
-[an entity ID](views.md#pulled-columns). That reads the row and pulls
+[an entity ID](view-reference.md#pulled-column-limits). That reads the row and pulls
 nothing.
 
 For example, the view below shows the two best paid as maps. The stage
@@ -162,8 +162,10 @@ and pulls nothing.
 ;; => {:stage-deltas [0] :output-count 0 :entities-pulled 0}
 ```
 
-A [form of `:find`](views.md#window-forms) is made from the window
-after both stages. The window is a vector already, so the collection
+## A form of `:find` is made from the window { #window-forms }
+
+A [form of `:find`](view-windows.md#window-forms) is made from the
+window after both stages. The window is a vector already, so the collection
 form takes the one value of each row and the tuple and the scalar form
 take the first row, for which the stage keeps a window of one. Under
 `:keys` the view keeps the maps in a second vector, each at the place
