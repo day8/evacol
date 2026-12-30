@@ -258,16 +258,16 @@ it is open, an edit reaches the page at a cost that does not grow with
 the list.
 
 The figures are for a page of 20, timed in Chromium. The last two
-rows are there to compare. A live query of the same rows with no order
-shows what any live query costs to open, and the same query run once
-with `d/q` keeps nothing.
+rows are there to compare. A live query that finds the same pay and
+people, with no order and no pull, shows what any live query costs to
+open, and the page's query run once with `d/q` keeps nothing.
 
 | | 2,000 people | 20,000 people |
 | --- | ---: | ---: |
-| One edit that moves a row into a page on screen | 20 µs | 29 µs |
-| Open another page as a live query | 5.3 ms | 35 ms |
-| Open a live query of the same rows with no order | 3.6 ms | 26 ms |
-| A fresh query for the page, run once | 1.27 ms | 14.6 ms |
+| One edit that moves a row into a page on screen | 49 µs | 50 µs |
+| Open another page as a live query | 3.8 ms | 38 ms |
+| Open a live query of the same pay and people, with no order and no pull | 2.8 ms | 30 ms |
+| A fresh query for the page, run once | 1.7 ms | 16 ms |
 
 A screen that stays on one page is well served by a live query for
 that page. A screen that moves between pages should not open a live
@@ -297,13 +297,13 @@ page pulls 20, so its length is a choice: long enough for the pages a
 user is likely to reach. The same subscription serves a screen that
 shows many pages of one list at once. Twenty live queries of a page
 each keep all the rows in order, and at 20,000 people an edit costs
-the twenty of them 0.5 ms together, where it costs one window of 400
-rows 40 µs.
+the twenty of them 1 ms together, where it costs one window of 400
+rows 0.13 ms.
 
 **For a list that is paged through quickly, run a fresh query for
 each page.** A page that is on screen for a moment gains little from
-being kept current, and the table gives a fresh query for it as a
-quarter to two fifths of what opening a live one costs. A handler that
+being kept current, and the table gives a fresh query for it as about
+two fifths of what opening a live one costs. A handler that
 calls `d/q` on the database value with the limit and the offset is
 such a query. It runs again whenever app-db changes while its page is
 on screen, so it suits a page that is soon left or a list that
