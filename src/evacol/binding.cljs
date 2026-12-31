@@ -45,10 +45,3 @@
   [weights k w]
   (let [n (exact (+ (get weights k 0) w) k)]
     (if (zero? n) (dissoc! weights k) (assoc! weights k n))))
-
-(defn adjust
-  "A set of rows after a change, in which a row that enters has a weight
-   above zero and a row that leaves has one below."
-  [rows delta]
-  (persistent! (reduce-kv (fn [s row w] (if (pos? w) (conj! s row) (disj! s row)))
-                          (transient rows) delta)))

@@ -221,5 +221,8 @@
               ;; An aggregate can change its groups and leave its rows as they were.
               result (if (zero? (count output))
                        (:result state)
-                       (binding/adjust (:result state) output))]
+                       (persistent!
+                        (reduce-kv (fn [rows row w]
+                                     (if (pos? w) (conj! rows row) (disj! rows row)))
+                                   (transient (:result state)) output)))]
           [(assoc state :result result) output distinct])))))
