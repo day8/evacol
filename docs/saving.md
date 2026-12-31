@@ -86,10 +86,21 @@ two paths gave databases with equal snapshots.
 Three keys of a snapshot hold the contents of the database.
 
 * `:schema` is the schema.
-* `:facts` is a map from each attribute of the schema to the set of
+* `:facts` is a map from each attribute of the schema to the vector of
   its `[entity value]` pairs. An attribute with no facts has an empty
-  set.
+  vector.
 * `:max-id` is the allocation mark.
+
+The pairs of an attribute are in a vector, in entity ID order,
+because that is how its table holds them. `d/snapshot` reads each
+table out as it stands, where putting the pairs in a set would hash
+every fact of the database.
+
+Under a single-valued attribute an entity has one pair, so the vector
+is the same however the database was built. Under a many-valued
+attribute the pairs of one entity stand together, in the order in
+which the table stores that entity's values. That order depends on
+how the values were written.
 
 The mark is saved because it cannot be computed from the facts: the
 entity with the highest ID may have been retracted. Everything that
@@ -106,27 +117,37 @@ The smallest example is a database with one attribute and one fact.
 ```clojure
 (d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
                        [{:db/id 102 :salary 95000}]))
-;; => {:format :evacol/v1 :max-id 102 :schema {:salary {:type :int}} :facts {:salary #{[102 95000]}} :definitions []}
+;; => {:format :evacol/v1 :max-id 102 :schema {:salary {:type :int}} :facts {:salary [[102 95000]]} :definitions []}
 ```
 
-The next snapshots are of `loaded` and of `trimmed`, which is `loaded`
-without Nora, the entity with the highest ID.
+The next snapshots are of `loaded`, of `skilled`, which is `loaded`
+with three skills, and of `trimmed`, which is `loaded` without Nora,
+the entity with the highest ID.
 
 ```clojure
 (def snap (d/snapshot loaded))
 
 (get-in snap [:facts :dept])
-;; => #{[101 :engineering] [102 :engineering] [103 :sales]}
-(get-in snap [:facts :skill]) ;; => #{}
+;; => [[101 :engineering] [102 :engineering] [103 :sales]]
+(get-in snap [:facts :skill]) ;; => []
+
+(def skilled
+  (d/db-with loaded [{:db/id 102 :skill [:sql :design]}
+                     [:db/add 101 :skill :clojure]]))
+
+(get-in (d/snapshot skilled) [:facts :skill])
+;; => [[101 :clojure] [102 :sql] [102 :design]]
 
 (def trimmed (d/db-with loaded [[:db/retractEntity 103]]))
 
-(get-in (d/snapshot trimmed) [:facts :name]) ;; => #{[101 "Maya"] [102 "Bob"]}
+(get-in (d/snapshot trimmed) [:facts :name]) ;; => [[101 "Maya"] [102 "Bob"]]
 (:max-id (d/snapshot trimmed)) ;; => 103
 ```
 
-Nobody has a skill, and `:skill` has its empty set. The highest ID
-among the facts of `trimmed` is `102`, and its mark is still `103`.
+In `loaded` nobody has a skill, and `:skill` has its empty vector. In
+`skilled` Maya's pair comes before Bob's although her skill was added
+last, and Bob's two pairs stand together. The highest ID among the
+facts of `trimmed` is `102`, and its mark is still `103`.
 
 ## `d/restore` rebuilds the database from a snapshot { #restore }
 
@@ -135,7 +156,8 @@ among the facts of `trimmed` is `102`, and its mark is still `103`.
 [initial batch](#load-an-initial-batch). Every value is checked
 against the schema as in any transaction, and a fact must name real
 IDs: a negative number is an error here and not a temporary ID. The
-reference lists
+pairs of an attribute may come in any order, so a program can put a
+snapshot together itself. The reference lists
 [what `d/restore` refuses](transaction-reference.md#messages-restore).
 
 The restored database continues allocating where the saved one
@@ -163,16 +185,54 @@ attribute must itself be readable EDN to survive that journey.
 ;; => {[104 "Omar"] 1}
 ```
 
-The restored database has the same facts, and its snapshot equals the
-original. The two database values are not `=`, because each has
-storage of its own. In `revived`, a new employee is `104` and not
-`103`, the ID that Nora had.
+The restored database has the same facts. Nobody in `loaded` has a
+skill, so its snapshot equals the original as it stands. That need
+not hold where a many-valued attribute has facts: a restore writes
+every value again, and the restored database may store an entity's
+values in another order than the saved one did. Its snapshot is then
+compared with the original as any two are,
+[with each vector as a set](#compare).
 
-Whether two databases hold the same facts is a comparison of the
-`:schema` and `:facts` of their snapshots, which reads all of the
-data. The whole snapshots are equal only when the allocation marks are
-equal too, and two databases can reach the same facts with different
-marks.
+The two database values are not `=`, because each has storage of its
+own. In `revived`, a new employee is `104` and not `103`, the ID that
+Nora had.
 
 A snapshot holds the facts of one database. To keep a history, keep
 each database value, or a snapshot of each, that the history needs.
+
+## Two snapshots are compared with each vector of facts as a set { #compare }
+
+Two databases hold the same facts when the `:schema` of their
+snapshots are equal and each attribute has the same pairs in both.
+The order of the values of one entity is not part of the facts, so the
+vectors of a many-valued attribute are compared as sets. Where no
+many-valued attribute has facts, the snapshots can be compared as they
+stand.
+
+For example, `facts-of` below makes a set of every vector. `together`
+and `in-turn` give Bob the same two skills, the first in one
+transaction and the second in two.
+
+```clojure
+(defn facts-of [db]
+  (update-vals (:facts (d/snapshot db)) set))
+
+(def together (d/db-with loaded [{:db/id 102 :skill [:sql :design]}]))
+
+(def in-turn
+  (-> loaded
+      (d/db-with [[:db/add 102 :skill :sql]])
+      (d/db-with [[:db/add 102 :skill :design]])))
+
+(get-in (d/snapshot together) [:facts :skill]) ;; => [[102 :sql] [102 :design]]
+(get-in (d/snapshot in-turn) [:facts :skill]) ;; => [[102 :design] [102 :sql]]
+(= (d/snapshot together) (d/snapshot in-turn)) ;; => false
+(= (facts-of together) (facts-of in-turn)) ;; => true
+```
+
+The two tables store Bob's skills in different orders, so the
+snapshots differ, and the sets of pairs are equal.
+
+The comparison reads all of the data. Two whole snapshots are equal
+only when the allocation marks are equal too, and two databases can
+reach the same facts with different marks.

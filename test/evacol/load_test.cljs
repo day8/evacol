@@ -11,14 +11,21 @@
    :tags {:type :any :many? true :block-size 4}
    :name {:type :string}})
 
+(defn- saved
+  "The snapshot of db with the facts of each attribute as a set. A vector
+   has the values of one entity in the order they are stored, which the
+   loader and the ordered editor do not share."
+  [db]
+  (update (d/snapshot db) :facts update-vals set))
+
 (defn- check-load [tx]
   (let [blank (d/empty-db schema)
         loaded (d/db-with blank tx)
         reference (:db-after (d/with blank tx))
         retract [[:db/retractEntity 2]]]
-    (is (= (d/snapshot reference) (d/snapshot loaded)))
-    (is (= (d/snapshot (d/db-with reference retract))
-           (d/snapshot (d/db-with loaded retract))))
+    (is (= (saved reference) (saved loaded)))
+    (is (= (saved (d/db-with reference retract))
+           (saved (d/db-with loaded retract))))
     (doseq [id [1 2 3 4 5 7 19 32 100 4294967295]]
       (is (= (d/pull reference '[*] id) (d/pull loaded '[*] id))))
     (doseq [query ['[:find ?e :where [?e :enabled false]]
@@ -173,7 +180,7 @@
               checkpoint (d/snapshot child)
               copy (d/restore checkpoint)]
           (is (= 6 @calls))
-          (is (= checkpoint (d/snapshot (:db-after expected)) (d/snapshot copy)))
+          (is (= (saved child) (saved (:db-after expected)) (saved copy)))
           (is (= (:views child) (:views (:db-after expected)) (:views copy)))
           (is (= (merge (:changes expected) (:view-changes expected))
                  (transition/changes (transition/handoff base child))))
@@ -271,8 +278,8 @@
         trimmed (reduce (fn [db [_ e a v]] (d/db-with db [[:db/retract e a v]]))
                         stepwise (shuffled dropped))]
     (is (< 60 (count dropped) (count kept)))
-    (is (= (d/snapshot batch) (d/snapshot trimmed)))
-    (is (not= (d/snapshot batch) (d/snapshot stepwise)))
+    (is (= (saved batch) (saved trimmed)))
+    (is (not= (saved batch) (saved stepwise)))
     (doseq [a (keys entry-schema)]
       (is (= (expected-index batch a) (index-of batch a) (index-of trimmed a)) (str a))
       ;; Both forms of entry are present, so the comparison covers each.

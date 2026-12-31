@@ -610,7 +610,22 @@ listed with what its tests cover.
   a snapshot that is printed, read back and restored, an edit compared
   with its parent without walking a maintained index, a view dropped
   from one database alone, and an arrangement that lives as long as a
-  view reads it.
+  view reads it. The other tests are about the facts of a snapshot,
+  with a single-valued and a many-valued attribute of each type. The
+  same facts are built by the loader, by the ordered editor, an entity
+  at a time, with additions and retractions on the way, and through a
+  restore. Each single-valued attribute must be stored in entity ID
+  order by every route. Each vector of a snapshot must be the table as
+  it is stored, and the snapshots must be equal once each vector is
+  made a set, while the snapshots themselves must differ, because the
+  routes do not store the values of one entity in one order. A
+  snapshot must survive text with values of every type, restore the
+  facts, the views, the derived attributes, the closures and the
+  allocation mark, and be read with its vectors in any order.
+  `d/restore` must refuse, by its own message, a set where a vector
+  belongs, a pair that is not a vector of two, two pairs for one
+  entity of a single-valued attribute, an entity or a reference that
+  is no ID, a value of another type and a snapshot without `:max-id`.
 * [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
   string columns: `d/string-block`, codes that widen and narrow on a
   branch, replacements in batches that copy no unchanged column,

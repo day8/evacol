@@ -316,14 +316,14 @@ Explained in [Explain and work counts](explain.md#explain-keys).
 ### `(d/snapshot db)` { #snapshot }
 
 Returns the database as plain data that can be printed, stored and
-compared.
+[compared](saving.md#compare).
 
 | Key | Value |
 | --- | --- |
 | `:format` | `:evacol/v1` |
 | `:max-id` | The [allocation mark](new-entities.md#allocation-mark), the highest entity ID the database has used. |
 | `:schema` | The schema, without derived attributes. |
-| `:facts` | A map from attribute to a set of `[entity value]` pairs. |
+| `:facts` | A map from attribute to a vector of `[entity value]` pairs in entity ID order. The values of one entity of a many-valued attribute come in the order they are stored, so [two snapshots are compared](saving.md#compare) with each vector as a set. |
 | `:definitions` | A vector with one entry per view, in [the order in which a transaction brings the views up to date](view-reference.md#update-order): `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attr]`. |
 
 The results of views, the facts of derived attributes, the reverse
@@ -335,9 +335,9 @@ them.
 Returns a database built from a snapshot. It checks the schema and
 every fact again, then registers each definition in order, which
 recomputes each view. New entities of the restored database get IDs
-above `:max-id`. A snapshot without `:max-id`, written by an earlier
-version, is accepted, and the highest ID among its facts is used.
-Throws when the format is not recognised or the data is malformed.
+above `:max-id`, and above the highest ID among the facts. The pairs
+of an attribute may come in any order. Throws when the format is not
+recognised, a key is missing or the data is malformed.
 
 Both are explained in [Load, save and restore](saving.md#snapshot).
 
