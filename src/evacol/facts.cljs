@@ -253,9 +253,68 @@
 (defn- cell-at [pending e a]
   (get (get (:cells pending) e) a))
 
-(defn- values-at [db pending a e]
-  (or (cell-at pending e a)
-      (if (neg? e) #{} (storage/lookup (table db a) e))))
+;; The cell staged for one entity under one attribute is the set of its
+;; values: those it has stored, with what the operations so far add and
+;; take away. What the set gained and lost are the changes, in the order
+;; of the set.
+;;
+;; For an entity with more than eight stored values the set is not made
+;; while the transaction only gives it values, or takes one away and does
+;; nothing else. Its cell is then an array of two: a map from each value
+;; that came to 1, or from the one that went, as it is stored, to -1, and
+;; how many more times the stored values may be searched. Storage says
+;; how many times that is at first: eight where a search is one scan of
+;; the values of the entity alone, and one anywhere else. Any other write
+;; makes the set, and so does a search that may not be made.
+;;
+;; The changes must come out in the order that the set would give. A set
+;; of more than eight items orders them by hash, and so does a map that
+;; is a hash map from its first entry, as `no-edits` is. A set of up to
+;; eight orders them by when they entered it, which only the set knows,
+;; so those entities keep the set. So do the values of a unique
+;; attribute, which a lookup ref and an upsert value read as a set.
+(def ^:private no-edits (.-EMPTY PersistentHashMap))
+
+(defn- stage
+  "pending with the value v of a added to e, or without add? taken away.
+   A cell of edits answers from them when it can. For any other value it
+   asks storage whether e has it: a reverse index says no in one probe,
+   and otherwise the values of e are searched once."
+  [db pending e a v add?]
+  (let [t (table db a)
+        cell (or (cell-at pending e a)
+                 (let [few (if (neg? e) #{} (storage/lookup-few t e))]
+                   (cond
+                     (not (number? few)) few
+                     (get-in db [:schema a :unique?]) (storage/lookup t e)
+                     :else (array no-edits few))))
+        edits (when (array? cell) (aget cell 0))
+        seeks (when edits (aget cell 1))
+        w (get edits v)
+        ;; The set is made for a value that the edits do not name, when no
+        ;; search is left or the value is to go from a cell with edits.
+        cell (if (and edits (nil? w) (or (zero? seeks) (not (or add? (zero? (count edits))))))
+               (reduce-kv (fn [s x sign] (if (pos? sign) (conj s x) (disj s x))) (storage/lookup t e) edits)
+               cell)]
+    (assoc-in pending [:cells e a]
+              (cond
+                (not (array? cell)) (if add? (conj cell v) (disj cell v))
+                ;; An edit that this operation repeats stays, and one that
+                ;; it undoes goes.
+                (some? w) (if (= add? (pos? w)) cell (array (dissoc edits v) seeks))
+                :else (let [was (storage/held t e v)]
+                        (array (cond
+                                 (= add? (some? was)) edits
+                                 add? (assoc edits v 1)
+                                 :else (assoc edits was -1))
+                               ;; An index that says no has searched
+                               ;; nothing. After a value has gone, the next
+                               ;; value that the edits do not name makes
+                               ;; the set.
+                               (cond
+                                 (and (nil? was) (:index t)) seeks
+                                 (or add? (nil? was)) (dec seeks)
+                                 :else 0)))))))
 
 (defn- hold
   "Record that e was given the value v of the unique attribute a."
@@ -407,19 +466,16 @@
     (when-not in-place? (throw again))
     (if (empty? referrers)
       pending
-      (let [cells (reduce (fn [cells pair]
-                            (let [e (nth pair 0)
-                                  a (nth pair 1)
-                                  fields (get cells e)
-                                  cell (get fields a)]
-                              (if (contains? cell k)
-                                (assoc cells e (assoc fields a (conj (disj cell k) g)))
-                                cells)))
-                          (:cells pending) referrers)
+      (let [pending (reduce (fn [p pair]
+                              (let [e (nth pair 0)
+                                    a (nth pair 1)
+                                    cell (cell-at p e a)]
+                                (if (if (array? cell) (get (aget cell 0) k) (contains? cell k))
+                                  (stage db (stage db p e a k false) e a g true)
+                                  p)))
+                            pending referrers)
             there (get inbound g)]
-        (assoc pending
-               :cells cells
-               :inbound (assoc (dissoc inbound k) g (if there (into there referrers) referrers)))))))
+        (assoc pending :inbound (assoc (dissoc inbound k) g (if there (into there referrers) referrers)))))))
 
 (defn- add-fact
   "Stage one added fact about s: an ID, the key of a new entity that a
@@ -448,12 +504,11 @@
     (when (and (:unique? spec) (nil? h))
       (when-some [held (.-held alloc)]
         (set! (.-held alloc) (hold held a v e))))
-    (cond-> (assoc-in pending [:cells e a]
-                      (if (:many? spec) (conj (values-at db pending a e) v) #{v}))
+    (cond-> (if (:many? spec) (stage db pending e a v true) (assoc-in pending [:cells e a] #{v}))
       ref? (update-in [:inbound v] (fnil conj #{}) [e a]))))
 
 (defn- drop-value [db pending e a v]
-  (assoc-in pending [:cells e a] (disj (values-at db pending a e) v)))
+  (stage db pending e a v false))
 
 (defn- retract-fact
   "Take the value v of a away from e. A lookup ref that names no entity
@@ -767,9 +822,16 @@
      (fn [out e fields]
        (let [fields (if refs?
                       (reduce-kv (fn [m a after]
-                                   (if (and (= :ref (get-in schema [a :type])) (some neg? after))
-                                     (assoc m a (into #{} (map #(real-id real %)) after))
-                                     m))
+                                   (let [edits (when (array? after) (aget after 0))]
+                                     (if (and (= :ref (get-in schema [a :type])) (some neg? (if edits (keys edits) after)))
+                                       (assoc m a
+                                              ;; Edits with a temporary ID are all values
+                                              ;; that came. More than eight values are then
+                                              ;; left, which a set would order by hash too.
+                                              (if edits
+                                                (array (reduce-kv #(assoc %1 (real-id real %2) %3) no-edits edits) 0)
+                                                (into #{} (map #(real-id real %)) after)))
+                                       m)))
                                  fields fields)
                       fields)]
          ;; A later operation of the transaction can have taken away
@@ -844,11 +906,14 @@
         (reduce-kv
          (fn [d a after]
            (if (get-in db [:schema a :many?])
-             (let [before (storage/lookup (table db a) e)]
-               (if (= before after)
-                 d
-                 (let [d (reduce #(note-change %1 a [e %2] -1) d (set/difference before after))]
-                   (reduce #(note-change %1 a [e %2] 1) d (set/difference after before)))))
+             (if (array? after)
+               ;; The values that came, or the one that went.
+               (reduce-kv (fn [d v w] (note-change d a [e v] w)) d (aget after 0))
+               (let [before (storage/lookup (table db a) e)]
+                 (if (= before after)
+                   d
+                   (let [d (reduce #(note-change %1 a [e %2] -1) d (set/difference before after))]
+                     (reduce #(note-change %1 a [e %2] 1) d (set/difference after before))))))
              (let [before (storage/lookup-one (table db a) e)
                    v (first after)]
                (if (= before v)
@@ -928,7 +993,8 @@
                   (let [fields (or (.get edits e) (get dir e) #{})]
                     (if added?
                       (when-not (contains? fields a) (.set edits e (conj fields a)))
-                      (when (or (not many?) (empty? (storage/lookup t e)))
+                      ;; The first of its values, if it has one, says so.
+                      (when (or (not many?) (nil? (storage/lookup-one t e)))
                         (.set edits e (disj fields a)))))))
       (when-some [e (when single? @broken)]
         (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
