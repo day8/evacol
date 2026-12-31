@@ -246,7 +246,7 @@ first of them uses the loader. The time a load takes has been
 | `:format` | The keyword `:evacol/v1`. |
 | `:max-id` | The [allocation mark](new-entities.md#allocation-mark): the highest entity ID that the database or one of its ancestors has used. |
 | `:schema` | The schema, without derived attributes. `:index? true` appears on every `:ref` and `:unique?` attribute. |
-| `:facts` | A map whose keys are exactly the attributes in `:schema`. Under each is the set of that attribute's `[entity value]` pairs, which is empty for an attribute with no facts. |
+| `:facts` | A map whose keys are exactly the attributes in `:schema`. Under each is the vector of that attribute's `[entity value]` pairs, which is empty for an attribute with no facts. `d/snapshot` writes the pairs in entity ID order, and the pairs of one entity of a many-valued attribute in the order its values are stored, which depends on how they were written. `d/restore` reads the pairs in any order, and reads a pair that comes twice under a many-valued attribute as one fact. |
 | `:definitions` | A vector with one entry for each view. The view reference says [what an entry holds, in what order the entries stand and what `d/restore` does with them](view-reference.md#snapshots). |
 
 A snapshot leaves out view results, derived facts, reverse indexes,
@@ -265,8 +265,9 @@ index on `:manager`, and the snapshot of `team` shows one.
 (get-in (d/snapshot team) [:schema :manager]) ;; => {:type :ref :index? true}
 ```
 
-A snapshot with no `:max-id` is accepted. The mark of the restored
-database is then the highest ID among the facts.
+`d/restore` requires all five keys. Where `:max-id` is below the
+highest ID among the facts, the mark of the restored database is that
+ID.
 
 ## Storage, views and derived attributes in a database value { #beyond-the-facts }
 
@@ -372,6 +373,6 @@ for `:schema`, `Entity IDs must be positive uint32 integers` and
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
-| `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is present and is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
-| `Invalid snapshot table` | The facts of an attribute are not a set, an element of the set is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is missing or is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot table` | The facts of an attribute are not a vector: a set of pairs is refused. Or an element of the vector is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
 | `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [What a snapshot saves of a view](view-reference.md#snapshots) |

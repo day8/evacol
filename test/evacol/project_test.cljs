@@ -394,7 +394,7 @@
       (is (= [mismatch mismatch mismatch] (refusals #(d/with % [[:db/add 1 :xs x]])))
           (str "a many-valued attribute, " x))
       (is (= [mismatch mismatch mismatch]
-             (refusals #(d/restore (assoc-in (d/snapshot %) [:facts :x] #{[1 x]}))))
+             (refusals #(d/restore (assoc-in (d/snapshot %) [:facts :x] [[1 x]]))))
           (str "a snapshot, " x)))
     ;; 1/0, 0/0 and -1/0.
     (doseq [x [1 0 -1]

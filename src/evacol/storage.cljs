@@ -413,6 +413,13 @@
                                   (eduction (map #(row-at b %)) (range from (min n (+ from 512)))))
                                 (range 0 n 512)))))))
 
+(defn pairs
+  "The [e v] rows of a table in ascending entity order, as a vector."
+  [table]
+  (persistent!
+   (reduce-blocks (fn [out b] (reduce #(conj! %1 (row-at b %2)) out (range (length b))))
+                  (transient []) (:blocks table))))
+
 ;; A reverse-index entry is the bare ID while one entity has the value and a
 ;; set of IDs once two or more have it. A value that no entity has gets no
 ;; entry, so equal facts give equal indexes however they arrived. Every

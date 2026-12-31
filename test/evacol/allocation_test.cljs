@@ -318,11 +318,12 @@
     (is (= 103 (:max-id checkpoint)))
     (is (= checkpoint (d/snapshot copy)))
     (is (= 104 (next-id db) (next-id copy)))
-    ;; A snapshot written before IDs were allocated has no mark. The
-    ;; highest ID in its facts, entity or reference, stands in for it.
-    (let [old (dissoc checkpoint :max-id)]
-      (is (= 103 (next-id (d/restore old))))
-      (is (= 301 (next-id (d/restore (update-in old [:facts :manager] conj [101 300]))))))
+    ;; A snapshot without the mark is refused. Under a mark below the
+    ;; facts, the highest ID in them, entity or reference, stands in for it.
+    (is (= "Invalid snapshot structure or format" (message #(d/restore (dissoc checkpoint :max-id)))))
+    (let [low (assoc checkpoint :max-id 0)]
+      (is (= 103 (next-id (d/restore low))))
+      (is (= 301 (next-id (d/restore (update-in low [:facts :manager] conj [101 300]))))))
     ;; A saved mark below the facts is raised to them.
     (is (= 103 (next-id (d/restore (assoc checkpoint :max-id 5)))))
     (is (= 9001 (next-id (d/restore (assoc checkpoint :max-id 9000)))))

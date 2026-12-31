@@ -242,13 +242,15 @@ a database built from it.
 (def saved (d/snapshot staff))
 (def restored (d/restore saved))
 
-(get-in saved [:facts :salary]) ;; => #{[101 120000] [102 95000] [103 105000]}
+(get-in saved [:facts :salary]) ;; => [[101 120000] [102 95000] [103 105000]]
 (vec (d/datoms restored :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 (= saved (d/snapshot restored)) ;; => true
 ```
 
-The snapshot holds the salaries as a set of `[entity value]` pairs,
-which is plain data. The database built from it holds the same
-salaries, and a snapshot of that database equals the first.
+The snapshot holds the salaries as a vector of `[entity value]` pairs
+in entity ID order, which is plain data. The database built from it
+holds the same salaries, and here a snapshot of that database equals
+the first.
 [Load, save and restore](saving.md#snapshot) describes what a snapshot
-holds and how `d/restore` rebuilds a database from it.
+holds, how `d/restore` rebuilds a database from it and
+[how two snapshots are compared](saving.md#compare).
