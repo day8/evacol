@@ -19,7 +19,13 @@ The files of these entries are under `test/evacol/`. `npm test` and
   entity IDs, numeric comparisons, block sharing across branches and
   retained parents. A deterministic test compares transactions with a
   plain set of pairs, both with and without a
-  [reverse index](indexes.md#reverse-index). The
+  [reverse index](indexes.md#reverse-index). Another reads a column
+  for a batch of IDs, as [a pull does](pull-reference.md#reading), and
+  compares what it gathers with the rows the table was loaded from:
+  for IDs in one block, in neighbouring blocks and many blocks apart,
+  before the first block and past the last, IDs that no row has, an ID
+  given several times and IDs out of order, in tables of no block, of
+  one and of more than a thousand. The
   [removal tests](https://github.com/day8/evacol/blob/main/test/evacol/trim_test.cljs)
   take rows out of blocks of numbers, keywords and strings, of one
   value and of many, and pin
@@ -183,6 +189,11 @@ The files of these entries are under `test/evacol/`. `npm test` and
   order or a limit, and to refuse it by name in a set of rows, as a
   view does in every form. Two maps of nine keys in one set, each
   above such a chain of its own, are checked to be refused by name.
+  A pattern of attributes is read from the columns and `*` through the
+  [entity directory](ea.md#how-pull-uses-the-entry), so one test sets
+  `d/pull` and `d/pull-many` of seven such patterns beside maps made
+  from `*` alone, for one ID and for many, in order, reversed,
+  scattered, far apart, repeated and with no facts.
   Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
@@ -516,7 +527,8 @@ listed with what its tests cover.
   a load into an empty database.
 * [consumers_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/consumers_test.cljs):
   projections of several attributes of the entities that match, with
-  many-valued attributes and rows of nine entries or more, hits of a
+  many-valued attributes and rows of nine entries or more, each set
+  beside a map that `assoc` built from a pull of `*`, hits of a
   reverse index, and counts of entities, among them a count through a
   reference.
 * [core_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/core_test.cljs):
