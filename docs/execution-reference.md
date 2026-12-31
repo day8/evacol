@@ -118,10 +118,11 @@ reading of the whole set: the set is checked to be immutable data and
 the head of every definition is checked, whether or not the query
 calls it. That reading grows with the size of the set. It is paid
 where a query is compiled and not where its plan is found, so a query
-that is asked again does not read its rules. Rules that had to be
-copied, because they were given as a lazy sequence or held something
-that can change, are read in full on every call, and their query is
-compiled on every call.
+that is asked again does not read its rules, and a call that
+[compiles its query again](#compile-again) reads them again. Rules
+that had to be copied, because they were given as a lazy sequence or
+held something that can change, are read in full on every call, and
+their query is compiled on every call.
 
 For example, the second call below passes rules that are another
 object and equal the first in every item.
