@@ -130,8 +130,8 @@ measurements show the range.
 
 | Query | Returns | JavaScript | SIMD enabled |
 | --- | --- | ---: | ---: |
-| Salaries of at least 110,000 among 65,536 employees | One count | 0.045 ms | 0.021 ms |
-| Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.551 ms | 0.516 ms |
+| Salaries of at least 110,000 among 65,536 employees | One count | 0.045 ms | 0.020 ms |
+| Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.505 ms | 0.515 ms |
 
 The first row is a count,
 [measured in Chromium](measurements.md#counts-and-page-reads). For
@@ -145,7 +145,8 @@ shortened here too, but the query also has to collect the matching IDs
 and build a row for each of them in the result set. That work is the
 same under both settings. The time includes copying the values into
 WebAssembly memory and constructing the result set. At 4,096 people
-the two medians were 0.172 ms and 0.152 ms.
+the two medians were 0.167 ms and 0.162 ms, so the two settings were
+level at both sizes.
 
 Both rows are medians. They come from different runs, with different
 sizes, thresholds and JavaScript hosts, so each row compares only its
