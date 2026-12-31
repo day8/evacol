@@ -46,9 +46,11 @@ The command runs `scripts/tutorial.mjs`, which turns each page named
 in its list into a ClojureScript namespace. It then compiles those
 namespaces and runs them in Node.
 
-* **Which fences run.** Only a fence tagged `clojure` that starts at
-  the left margin. A fence with any other tag, such as `edn`, `text`,
-  `sh` or `cljs`, is skipped.
+* **Which fences run.** Only a fence tagged `clojure` that is written
+  with three backticks at the left margin. A fence that is not run
+  says so by its tag: `edn` for data, `text` for a figure, printed
+  output or code that is not meant to run, `sh` or `powershell` for a
+  command.
 * **Each page is one session.** The `clojure` fences of a page are
   joined from top to bottom into one namespace, so a later block can
   use what an earlier one defined. A `(require '[…])` on a line of its
@@ -72,13 +74,39 @@ line. The script also rejects an unclosed fence, a `;; =>` with no
 expression or no expected value, and a listed page that has no
 `;; =>` at all.
 
+The script refuses, with the page and the line, what it would
+otherwise skip without a word:
+
+* **A fence of code that it would not read.** A `clojure` fence that
+  is indented, as in a list item or a callout, that stands in a
+  quotation or that is written with more than three backticks, and a
+  fence whose tag is another spelling of Clojure, such as `clj` or
+  `cljs`. A block of code that folds is written
+  `<details markdown="1">` with its fences at the margin.
+* **A fence that does not say what it is.** A fence with no tag or
+  with a tag that is not among those above, and any fence written
+  with `~~~`. A fence that is not run may be indented.
+* **A value that it would not compare.** A value after `;; =>` in a
+  fence that is not run, or outside every fence, as in an indented
+  block or in `<pre>`. A comment in a fence that is run which holds
+  `=>` and is not written `;; =>`. A form that begins with `(` at the
+  left margin of an `edn` fence.
+* **A page that nothing runs.** The pages that are in no list of
+  pages that are run are held to the same rules, and such a page holds
+  no fence of Clojure. The script's table of exceptions names
+  `datascript-benchmarks.md`, `start.md` and this page, each with the
+  number of such fences it holds and the reason that nothing runs
+  them, and a page with another number fails. A page that is listed
+  twice fails too.
+
 All the pages run in one Node process. A setting that is global to
 the process, such as the [SIMD switch](simd.md#enabling), carries over
 from one page to the pages that run after it.
 
 The check establishes that the examples return the values shown, in a
-development build under Node. It does not cover a page that is missing
-from the script's list or a fence with another tag. Code that needs
+development build under Node. It does not cover the fences of Clojure
+that the script's table excuses, a fence tagged as not run, or code
+outside a fence that shows no value after `;; =>`. Code that needs
 re-frame2 cannot run here. The
 [integration check](#live-pages) runs the pages on live queries and
 compares the values they show in the same way. The check compares
@@ -689,20 +717,24 @@ anything is compiled, with the page and the line:
 
 * **A fence of code that it would not read.** It reads a fence that is
   written with three backticks at the left margin and tagged exactly
-  `cljs`. A fence that is indented or written with `~~~` is refused,
-  and so is one whose tag holds `clj` or `clojure` and is anything but
-  `cljs`, such as `clojure` or `cljs title="…"`. A fence with another
-  tag, such as `sh`, or with none is not code of the page and is not
-  read.
+  `cljs`. A `cljs` fence that is indented or in a quotation is
+  refused, and so is one whose tag holds `clj` or `clojure` and is
+  anything but `cljs`, such as `clojure` or `cljs title="…"`. A fence
+  that is not code of the page takes one of the tags of
+  [a fence that is not run](#documentation-examples) and is not read.
+  A fence with any other tag, or with none, is refused, and so is any
+  fence written with `~~~`.
 * **A value that it would not compare.** A value is written after
   `;; =>`. A comment in a fence of code that holds `=>` in any other
-  form, such as `; =>`, is refused.
+  form, such as `; =>`, is refused, and so is a value after `;; =>`
+  in a fence that is not read or outside every fence.
 * **A typed form that registers.** A form that is run is refused when
   it holds a symbol whose name begins `reg-`, under any alias and at
   any depth. It would put its handler in place of the project's for
   the rest of the run.
 
-The check covers the five pages named in the script. Like the
+The check covers the five pages of its list, which is in
+`scripts/lesson-check.mjs` beside what the two checks share. Like the
 tutorial, it compares values only: a statement in prose or a timing is
 compared with nothing.
 
@@ -795,6 +827,16 @@ selector, follows the redirects from retired URLs, opens the
 playground and the benchmark explorer, steps through both animated
 explainers, confirms that every page is in the sidebar and runs one
 search.
+
+Before it opens the browser, the site check measures every page, and a
+page of more than 300 lines, or of more than six sections that begin
+`##`, fails it with the page, the count and the ceiling, because a
+page that long should become two. A page that is looked up and not
+read through, such as a reference, has no ceiling. A page that is over
+the ceiling and not yet divided is held to the number in the table,
+for the lines or the sections that it is over. Both kinds are listed,
+each with its reason, in the one table of
+[scripts/page-size.mjs](https://github.com/day8/evacol/blob/main/scripts/page-size.mjs).
 
 `npm run size` builds three advanced bundles of a small re-frame2 app.
 Before printing their [sizes](measurements.md#browser-bundle-size), it

@@ -211,8 +211,10 @@ designs side by side.
 | Attribute and a range of values | Read a run of AVE | Scan the V column |
 | Entity alone | Read a run of EAV | Read the entity directory, then each EV table it names |
 
-A query can also build an index of its own, an
-[arrangement](execution-paths.md#arrangements), when a join needs one.
+A query can also build an index of its own while it runs, when a join
+has to find facts by value and the attribute has no reverse index.
+That index is an [arrangement](execution-paths.md#arrangements): it
+maps each value to the facts that hold it.
 
 ### An EV table gives the access of AEV { #ev-per-a }
 

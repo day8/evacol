@@ -3,10 +3,21 @@ import assert from 'node:assert/strict'
 import {readdir} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {ceiling, oversize, sizes} from './page-size.mjs'
 
 const root = new URL('../out/site/', import.meta.url)
 const base = new URL('https://day8.github.io/evacol/')
 const docs = await readdir(new URL('../docs/', import.meta.url))
+
+// A page past the ceiling on its size fails the check before a browser opens.
+const measured = await sizes()
+const tooLong = oversize(measured)
+if (tooLong.length) {
+  console.error(tooLong.join('\n\n'))
+  console.error('\nFAIL the size of the pages is not as the check requires in ' +
+    tooLong.length + (tooLong.length === 1 ? ' place' : ' places'))
+  process.exit(1)
+}
 
 async function checkLesson(page) {
   const facts = page.locator('#staff .ec-fact code')
@@ -216,7 +227,9 @@ try {
   await page.locator('input[name=search]').fill('SIMD')
   await page.getByRole('option').filter({hasText: /SIMD/i}).first().waitFor()
   assert.deepEqual([...new Set(errors)], [])
-  console.log('Checked', ids.size, 'pages,', links.length, 'internal links and site search')
+  console.log('Checked', ids.size, 'pages,', links.length, 'internal links and site search,',
+    'and the size of', measured.length, 'pages against a ceiling of', ceiling.lines,
+    'lines and', ceiling.sections, 'sections')
 } finally {
   await browser.close()
 }
