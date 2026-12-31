@@ -37,8 +37,6 @@ export const exceptions = [
   ['datascript-benchmarks.md', none, none, 'the record of the DataScript comparison: a table and its conditions for each benchmark'],
   ['measurements.md', none, none, 'a record of measured costs: a section for each measurement'],
   ['reverse-indexes.md', none, none, 'the record of one benchmark run: a table for each query, the load and the memory'],
-  ['blocks.md', 633, 8, divided],
-  ['indexes.md', 335, 7, divided],
   ['testing.md', 881, std, divided],
   ['eav.md', 362, 8, over + '; the first lesson, with an interactive example in each section, and nobody is dividing it yet'],
   ['rules.md', std, 7, over + ', by one section; nobody is dividing it yet'],

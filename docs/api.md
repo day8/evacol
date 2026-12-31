@@ -367,9 +367,10 @@ a block that stores its strings directly. Returns `nil` when `e` has no
 value for `attr`. Throws when `attr` is not a `:string` attribute or
 `e` is not a valid entity ID.
 
-The two measuring functions are explained in
-[Blocks](blocks.md#measuring), and `d/string-block` under
-[string columns](blocks.md#string-columns) on the same page.
+`d/table-info` is explained in [Blocks](blocks.md#measuring),
+`d/retained-info` in [Block updates](block-updates.md#retained-info)
+and `d/string-block` under
+[string columns](block-values.md#string-columns).
 
 ## `evacol.live` { #live }
 
