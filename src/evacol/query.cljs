@@ -119,7 +119,7 @@
               (fail "Expected [entity known-attribute value]" clause))
             [a [e v]]))
         vars (set (filter variable? terms))
-        cols (vec (keep-indexed #(when (known? bound %2) %1) terms))
+        cols (filterv #(known? bound (terms %)) (range (count terms)))
         key-terms (mapv terms cols)
         access (cond
                  (empty? cols) :scan
@@ -225,7 +225,7 @@
     ;; A vector that lists nothing shares nothing: the or-join is a test
     ;; that some branch matches.
     (when (and join? (not (and (vector? shared) (every? variable? shared)
-                               (or (empty? shared) (apply distinct? shared)))))
+                               (= (count shared) (count (set shared))))))
       (fail "Expected (or-join [?variable …] branch …)" clause))
     (let [listed (set shared)
           compiled
@@ -359,7 +359,7 @@
         row (fn [positions items]
               (when (< (count items) (count positions))
                 (fail "A tuple input must be a vector, a list or a sequence with a value for each position" form))
-              (into [] (keep-indexed #(when (variable? %2) (nth items %1))) positions))
+              (into [] (comp (filter #(variable? (nth positions %))) (map #(nth items %))) (range (count positions))))
         elements (fn [value]
                    ;; Nil, a string, a number, a keyword and a JavaScript array
                    ;; or object are no collection.
@@ -393,7 +393,7 @@
   "Join the rows of a collection or relation input. They never change, so
    the lookup on the positions already bound is built here, once."
   [bound {:keys [terms rows]}]
-  (let [cols (vec (keep-indexed #(when (contains? bound %2) %1) terms))
+  (let [cols (filterv #(contains? bound (terms %)) (range (count terms)))
         key-terms (mapv terms cols)]
     (given-rows {:kind :input :access :given :terms terms :cols cols :elements 0
                  :given nil
@@ -433,18 +433,23 @@
     ;; :with shows its variables. Unseen, its elements change nothing.
     (reduce join acc (filter #(some shown (:terms %)) (:pending acc)))))
 
+(defn- scan-test
+  "[op k] when a step compares v, the value of a column of type kind, with
+   a constant or with an input, and the column can scan for the comparison."
+  [seed kind v step]
+  (let [[op x y] (:expr step)
+        k (resolve-term seed y)]
+    (when (and (= x v) (or (not (variable? y)) (contains? seed y)) (cmp/scannable? kind op k))
+      [op k])))
+
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
   ;; Keep the ordinary expression in the differential program for later edits.
-  (let [[op t y] (:expr guard)
-        c (resolve-term seed y)
-        [e v] (:terms p)]
-    (if (and (= :scan (:access p)) (not (:negative? p))
-             (contains? (:tables db) (:source p))
-             (variable? v) (= t v) (not= e v)
-             (or (not (variable? y)) (contains? seed y))
-             (cmp/scannable? (get-in db [:schema (:source p) :type]) op c))
-      (assoc-in steps [0 :scan-filter] [op c])
+  (let [[e v] (:terms p)]
+    (if-let [tested (and (= :scan (:access p)) (not (:negative? p))
+                         (contains? (:tables db) (:source p)) (variable? v) (not= e v)
+                         (scan-test seed (get-in db [:schema (:source p) :type]) v guard))]
+      (assoc-in steps [0 :scan-filter] tested)
       steps)))
 
 (defn- prune-bindings [steps clauses find with]
@@ -534,7 +539,7 @@
         limit (given limit :limit)]
     (when (and (some? order-by) (empty? order-by))
       (fail "Expected at least one term after :order-by" :order-by))
-    (when-not (or (empty? by) (apply distinct? (map first by)))
+    (when-not (= (count by) (count (set (map first by))))
       (fail "An :order-by names each element once" (into [:order-by] order-by)))
     (assoc (ordered/compile (mapv (fn [[element direction]] [(place element) direction]) by)
                             (count find) (first-rows single? limit) (given offset :offset))
@@ -580,7 +585,7 @@
           seed (if scalar? (zipmap forms inputs) (into {} (keep :seed) bindings))
           relations (when-not scalar? (not-empty (filterv :terms bindings)))
           names (if scalar? forms (filter variable? (flatten forms)))
-          _ (when-not (or (nil? (next names)) (apply distinct? names))
+          _ (when-not (= (count names) (count (set names)))
               (fail "An :in variable is bound twice" query))
           given (if scalar? (set forms) (set (keys seed)))
           ;; A form other than plain rows is a way to show the rows found.
@@ -809,15 +814,11 @@
         (let [{:keys [source negative? terms retain]} (get steps i)
               [e v] terms
               guard (get steps (inc i))
-              [op x y] (:expr guard)
-              k (resolve-term seed y)
               after (get steps (+ i 2))
-              [op2 x2 y2] (:expr after)
-              k2 (resolve-term seed y2)
               kind (get-in db [:schema source :type])
-              fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
+              [op k :as tested] (scan-test seed kind v guard)
+              [op2 k2 :as twice] (scan-test seed kind v after)
               drops? (fn [step] (and (:retain step) (not (some #{v} (:retain step)))))
-              tested? (and (= x v) (fixed? y) (cmp/scannable? kind op k))
               scan (when (and (= e entity) (not negative?) (not= e v)
                               (contains? (:tables db) source))
                      (cond
@@ -825,10 +826,8 @@
                        (or (not (variable? v)) (contains? seed v))
                        [source '= (resolve-term seed v)]
                        (and retain (not (some #{v} retain))) [source nil nil]
-                       (and tested? (drops? guard)) [source op k]
-                       (and tested? (= x2 v) (fixed? y2) (drops? after)
-                            (cmp/scannable? kind op2 k2))
-                       [source op k op2 k2]))]
+                       (and tested (drops? guard)) [source op k]
+                       (and tested twice (drops? after)) [source op k op2 k2]))]
           (if scan
             ;; A scan with a comparison takes its guards with it.
             (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan))
@@ -1112,16 +1111,9 @@
                 [e v] terms
                 table (get-in db [:tables source])
                 free? (and (variable? v) (not (contains? seed v)))
-                [op x y] (:expr (get steps (inc i)))
-                k (resolve-term seed y)
-                fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
-                guarded? (and free? (= x v) (fixed? y)
-                              (cmp/scannable? (:type table) op k))
+                [op k :as guarded?] (when free? (scan-test seed (:type table) v (get steps (inc i))))
                 ;; A second comparison of the same value, as in a range.
-                [op2 x2 y2] (:expr (get steps (+ i 2)))
-                k2 (resolve-term seed y2)
-                twice? (and guarded? (= x2 v) (fixed? y2)
-                            (cmp/scannable? (:type table) op2 k2))]
+                [op2 k2 :as twice?] (when guarded? (scan-test seed (:type table) v (get steps (+ i 2))))]
             (cond
               (and table (= entity e) (not negative?)
                    (not (get-in db [:schema source :many?]))
