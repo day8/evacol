@@ -1,23 +1,21 @@
 # EvaCol and DataScript timed on the same workloads { #evacol-vs-datascript }
 
-**EvaCol was faster on every fresh query but one, on grouped counts
-and on bulk loads in this run. DataScript was faster at individual
-inserts and removals, and at building the closure of the two larger
-trees. The two were level on inserts in batches of 64. They were
-also level on the join that returns every follow, the one fresh
-query on which EvaCol did not have the lower median.**
+**EvaCol was faster on every fresh query, on grouped counts and on
+bulk loads in this run. DataScript was faster at individual inserts
+and removals, and by less than a tenth at building the closure of
+the two larger trees.**
 Counting the salaries above $50,000 among 20,000 people took
-0.01953 ms in EvaCol and 13.9 ms in DataScript. Loading 16,384
-employees in a single transaction took 16.2 ms in EvaCol and 188.5 ms
+0.01797 ms in EvaCol and 13.6 ms in DataScript. Loading 16,384
+employees in a single transaction took 15.4 ms in EvaCol and 175 ms
 in DataScript. Fetching 1,024 people together with their leaders took
-0.09375 ms in EvaCol and 1.75 ms in DataScript. Creating 1,024 people
-with temporary IDs in one transaction took 1.7 ms in EvaCol and
-28.2 ms in DataScript. Updating 1,024 people from maps keyed by a
-unique email address took 6.9 ms in EvaCol and 14.4 ms in DataScript.
-Finding the people with any of 16 surnames among 20,000 took 3.875 ms
-in EvaCol and 6.6 ms in DataScript.
-Adding 1,024 people with one transaction per person took 19.6 ms in
-EvaCol and 13.8 ms in DataScript. The biggest
+0.1125 ms in EvaCol and 2.3 ms in DataScript. Creating 1,024 people
+with temporary IDs in one transaction took 2.5 ms in EvaCol and
+46 ms in DataScript. Updating 1,024 people from maps keyed by a
+unique email address took 9 ms in EvaCol and 21.3 ms in DataScript.
+Finding the people with any of 16 surnames among 20,000 took 5.25 ms
+in EvaCol and 8.7 ms in DataScript.
+Adding 1,024 people with one transaction per person took 26.5 ms in
+EvaCol and 21.1 ms in DataScript. The biggest
 differences came from how much of the answer the caller needed and
 whether it could reuse work from a previous query.
 
@@ -166,8 +164,8 @@ that begins with the 2,500 people named Ivan. From an Ivan to the
 people that Ivan follows, `:follows` is read by entity ID. From an
 Ivan to that Ivan's followers the lookup is by value, through the
 reverse index that every reference has. The two directions took
-2.5 ms and 2 ms. A second step along the reference added 1 ms,
-and the age of the person reached added 0.5 ms.
+2.8 ms and 3.1 ms. A second step along the reference added 1.2 ms,
+and the age of the person reached added 0.8 ms.
 
 The fifth and sixth rows return the same 1,252 pairs, the men an Ivan
 follows. Their clauses are the same and only the order differs.
@@ -186,17 +184,15 @@ EvaCol runs the clauses
 [in the order written](execution.md#clause-order), and each step
 extends every binding that the step before it produced. About 10,000
 of the 20,000 people are men, so the second order carries four times
-as many bindings into the join as the first. It took 7.3 ms where
-the first took 2.2 ms. DataScript also took longer in the second
-order, 11.4 ms against 6.1 ms.
+as many bindings into the join as the first. It took 9.3 ms where
+the first took 2.5 ms. DataScript also took longer in the second
+order, 15.9 ms against 10.4 ms.
 
 The seventh row has no clause that narrows it. It reads all 19,999
 follows and returns each with the age of the person followed. It is
-the one fresh query of this run on which EvaCol did not have the
-lower median: 19.6 ms against 19.3 ms in DataScript at 20,000 people,
-and 1.638 ms against 1.462 ms at 2,000. The difference is within what
-runs of the suite vary by. In six further runs of it, the lower
-median went to EvaCol in five at 20,000 people and in four at 2,000.
+the row of the table on which the two libraries were closest:
+21.2 ms against 30.6 ms in DataScript at 20,000 people, and 1.5 ms
+against 1.65 ms at 2,000.
 
 The last two rows join on a value that is not a reference, and
 neither database indexes it. To find everyone with the surname of
@@ -208,7 +204,7 @@ candidate pairs. The test on the second name and the comparison of
 IDs then reduce them to 30,327. EvaCol groups the Ivans by age and
 [reads the age column once](execution-paths.md#arrangements) to find those
 people, and it still creates a binding for every candidate. The query
-took 139.6 ms in EvaCol and 169.2 ms in DataScript, the longest in
+took 123.6 ms in EvaCol and 209.1 ms in DataScript, the longest in
 the table for both.
 
 [Access paths and joins](execution-paths.md#joins) describes the access path that
@@ -328,21 +324,24 @@ EvaCol [replaces each call by the clauses of its rule](query-rules.md#rules)
 when it compiles the query, and keeps the compiled steps for the
 query and its rules. A query with rules then runs the steps of the
 query written out, so nothing in the query separates the two rows of
-a pair. The two EvaCol medians of every pair were within a tenth of
-each other, at both sizes. So were the two times on 22 of the 24
-pages. On the other two the query with the rule was the slower, by
-17% and by 24%, which the steps do not account for, since they are
-the same. A rule
+a pair. The two EvaCol medians were within a tenth of each other in
+seven of the eight pairs, taking both sizes, and so were the two
+times on 22 of the 24 pages. The eighth pair is the rule that calls
+two others, at 20,000 people, where the query with the rule had the
+lower median, 0.7 ms against 0.825 ms. On the two pages that
+differed by more than a tenth, the query with the rule was the
+quicker on one, by 18%, and the slower on the other, by 23%. The
+steps account for neither, since they are the same. A rule
 of two definitions becomes an
 [`or-join`](query-or.md#or-join) with a branch for each, so the last
 two pairs are the [disjunctions above](#inputs-and-disjunction) under
 another name.
 
 DataScript evaluates a rule while the query runs. Its query with
-rules had the higher median in every pair, at both sizes, and took
-longer than the query written out on 21 of the 24 pages. The
-exceptions were two pages of the rule that calls two others, at
-20,000 people, and one page of the last pair at 2,000.
+rules had the higher median in seven of the eight pairs, taking both
+sizes, and took longer than the query written out on 21 of the 24
+pages. The exception is the last pair at 20,000 people, where the
+query with the rule was the quicker on all three pages, by 3% to 6%.
 
 A [view](views.md) over a query with rules is the view of the query
 written out, and is updated from the changed facts alone.
@@ -412,11 +411,7 @@ In the first four rows the people are a
 [collection of IDs](query-inputs.md#collection-inputs), 40 in order or
 1,024 scattered, and the pattern is flat or follows the reference to
 the leader. In the next two the query finds the 2,500 people named
-Ivan by scanning the names. When these figures were recorded, a query
-with a collection input was compiled on every call, and for 40 people
-that was most of EvaCol's time. Such a query is now
-[compiled once](execution.md#plan-reuse), which these figures do not
-show.
+Ivan by scanning the names.
 
 The last row is the same result got the older way: a query for the
 IDs of the Ivans, then one `d/pull-many` over the sorted IDs. It
@@ -499,7 +494,7 @@ rows, each map goes into a set, and a set hashes its members. As a
 collection, EvaCol reads the maps of the distinct entities in one
 pass and hashes nothing. The last row is the older way to get that
 vector, a query for the IDs and then one `d/pull-many`. The
-collection took 1.1 ms, the rows 3.4 ms and the two calls 1.75 ms.
+collection took 1.25 ms, the rows 3.95 ms and the two calls 2.05 ms.
 
 A [view shows the form](view-forms.md#forms) that its query asks for. The
 rows below make one edit and read the result, from a fresh query in
@@ -522,9 +517,9 @@ A view keeps the rows and makes the form from them. One row enters
 the count's result and one leaves, and the number shown is the new
 row's. The vector of IDs is built again from its 2,501 rows whenever a
 row enters or leaves, so its time grows with its length. It took
-67.97 µs where the count took 12.5 µs, and the difference is the
+0.1004 ms where the count took 19.14 µs, and the difference is the
 cost of building the vector. With 251 IDs, among 2,000 people, the
-two took 17.97 µs and 14.06 µs. The vector of maps pulls the one
+two took 22.66 µs and 20.31 µs. The vector of maps pulls the one
 entity that changed and is built again in the same way.
 
 ### Rows in order, and a window of them { #order-and-limit }
@@ -555,13 +550,14 @@ EvaCol [selects a short window without sorting the
 rows](execution-results.md#windows), and sorts all of them when the window is
 the whole result. It finds the rows first, as any query does, and for
 a short window that is most of the time: the 20 highest salaries took
-8.825 ms and every salary in order 14.3 ms. The last three rows are the window of 20 in
+9.25 ms and every salary in order 12.4 ms. The last three rows are the window of 20 in
 [other forms](query-order.md#ordered-forms). For the pulled maps, EvaCol
 pulls the 20 people of the window, and the DataScript side does the
 same with one `pull-many` after its sort. For rows as maps, the
 DataScript side makes maps of the 20 rows it kept. For the first row,
 it finds the row with one pass over the result and sorts nothing, and
-that row is the closest of the seven, 9.55 ms against 11.2 ms.
+that row is one of the two closest of the seven, 8.4 ms against
+11.2 ms.
 
 A [view with an order](view-windows.md#windows) keeps every row in order and
 shows the window. The rows below edit one fact and read the view. The
@@ -592,8 +588,8 @@ again on each library.
 The view rows time EvaCol alone, and each includes the transaction
 that makes the edit. The second row is what the view replaces: the
 same edit, a read of a view with no order, and a sort and a take of
-20 in the caller. It took 12.7 ms at 20,000 people and 0.8 ms at
-2,000. The window took 20.31 µs and 17.97 µs, so its cost does not
+20 in the caller. It took 10.9 ms at 20,000 people and 0.9125 ms at
+2,000. The window took 17.97 µs and 21.09 µs, so its cost does not
 follow the number of rows. A window of 20 costs about the same
 whether the edit falls below it or moves a row into it, since either
 one replaces a row among the rows in order and then reads at most 20
@@ -603,10 +599,10 @@ other 19, and a view of the first row keeps a window of one. The view
 of pulled maps pulls a person only when a row enters the window or a
 map in it changes. The last row is a view with no limit, whose window is
 every row: each change builds that vector again, so its time grows
-with the number of rows, from 56.25 µs at 2,000 people to 0.4562 ms
+with the number of rows, from 56.25 µs at 2,000 people to 0.3625 ms
 at 20,000. Each view is built once, and a view with an order took
-62.6 ms to build where the plain view of the same rows in
-[the next section](#sorting-in-the-caller) took 53.1 ms.
+33.2 ms to build, about what the plain view of as many rows in
+[the next section](#sorting-in-the-caller) took, 32.2 ms.
 [How a window is maintained](maintain-windows.md#windows) describes the
 work behind these rows.
 
@@ -638,7 +634,7 @@ sorts the rows with a comparator and takes the first 20.
 The first row runs the query again after the edit, and the third
 reads a view of the same rows. Both sort every row. Reading the view
 costs nothing and the edit costs microseconds, so the third row's
-12.3 ms at 20,000 people is the sort.
+15.8 ms at 20,000 people is the sort.
 
 The last three rows end with the maps of the 20 people. The fourth
 row takes the 20 IDs from the sorted rows and gives them to a query
@@ -646,7 +642,7 @@ with a [collection input](query-inputs.md#collection-inputs) that pulls
 their maps, so 20 maps are pulled however long the list is, and the
 row's time is the third's to within the noise of the run. The last
 two rows keep a view with every person's map beside the age and sort
-that. The view of maps takes nearly twice as long to build and holds
+that. The view of maps takes about three times as long to build and holds
 a map for each person. Its sort is slower too, because a tie between two
 ages is settled by an ID that is read out of a map. Pulling the page
 alone removes the cost of the maps and leaves the cost of the sort.
@@ -702,7 +698,7 @@ before either is timed.
 
 <!-- /results:nested -->
 
-EvaCol had the lower median on every pull of a batch, by 6.5 to 27
+EvaCol had the lower median on every pull of a batch, by 8.8 to 30
 times. `d/pull-many` reads
 [one level of the pattern at a time](pull-many.md#nested-batches) for the
 whole request. For the third row it reads the names and the leaders of
@@ -712,12 +708,12 @@ and placed in the result of everyone that person leads.
 
 The second row asks for the first row's 40 people with a separate
 `d/pull` for each. One entity leaves no batch to read together, and
-the two libraries were level on it, at 69.53 µs and 75 µs for
-the 40 calls.
+EvaCol's lead is the smallest of the table: it took 0.03828 ms and
+DataScript 0.1094 ms for the 40 calls.
 
 The fifth row builds the result of the third without a nested pattern:
 one flat `d/pull-many` for the people, a second for their leaders and
-a merge in application code. It took 0.6 ms, more than six times as
+a merge in application code. It took 0.6563 ms, nearly six times as
 long as the nested pull.
 
 The sixth and seventh rows follow a reference that leads to several
@@ -725,7 +721,7 @@ people. The sixth goes forwards, to the three people each person
 follows. The seventh goes
 [backwards](pull-references.md#reverse) along `:leader`, to the three people each
 person leads, through the reverse index. Going backwards took about
-a sixth longer than going forwards.
+two fifths longer than going forwards.
 
 The last two rows are [recursive](pull-recursion.md#recursion). The eighth
 returns each of the 1,024 people with their leader, that leader's
@@ -861,9 +857,10 @@ of building a result.
 ## The cost of transactions, singly and in batches { #how-much-does-each-transaction-cost }
 
 DataScript was faster at individual inserts and removals. EvaCol was
-faster when the same people were added in one transaction, and by a
-fifth when the removals were made in one transaction. With 64 people
-to a transaction the two were level, 12 ms against 11.9 ms.
+faster when the same people were added in one transaction, and took
+three tenths less time when the removals were made in one
+transaction. With 64 people to a transaction EvaCol took a fifth
+less, 13.5 ms against 16.7 ms.
 
 <!-- results:writes -->
 
@@ -898,8 +895,8 @@ whole transaction.
 ### The effect of a smaller block { #does-a-smaller-block-help }
 
 With 64 rows per block in place of the default 512, EvaCol removed
-people one at a time in about half the time. Adding them one at a
-time took the same time with either size, to within the spread of
+people one at a time in about a tenth less time. Adding them one at
+a time took the same time with either size, to within the spread of
 the run.
 
 <!-- results:blocks -->
@@ -945,11 +942,11 @@ final facts of both libraries are compared before either is timed.
 EvaCol had the lower median in every row. The loads into an empty
 database go through its
 [initial loader](saving.md#load-an-initial-batch), which packs each
-column once, and DataScript took 17 to 18 times as long.
+column once, and DataScript took 17 to 20 times as long.
 With one transaction per person only the first transaction can use the
 loader, and DataScript took about a third longer. The last row is one ordinary
 transaction on a database that already holds 1,024 people, and EvaCol
-took half as long.
+took less than half as long.
 
 The next table is EvaCol alone. It sets each case beside the same
 people added with IDs chosen in advance, so the difference in a row is
@@ -966,7 +963,7 @@ what allocation costs.
 
 <!-- /results:explicit -->
 
-Allocation added 0.4 ms to the first load, and 2 ms to the last row,
+Allocation added 0.3 ms to the first load, and 3.6 ms to the last row,
 which adds as many people again to a database that holds them. In the
 other two rows the two columns are within the variation between
 pages. EvaCol stages each new entity
@@ -1007,14 +1004,14 @@ and their final facts are compared before either is timed.
 
 EvaCol had the lower median in every row. Where everyone is updated
 from maps in one transaction, with or without temporary IDs, it took
-about half as long as DataScript. EvaCol reads such a transaction on its
+less than half as long as DataScript. EvaCol reads such a transaction on its
 ordinary ordered path and finds the entity of each map with one
 lookup in the
 [reverse index](indexes.md#references-and-unique-attributes-are-always-indexed)
 of the email attribute. The load into an empty database goes through
 the [initial loader](saving.md#load-an-initial-batch) and took a
 seventeenth of DataScript's time. Fetching 1,024 people by lookup ref
-took a ninth.
+took a seventh.
 
 The fifth row is the one large difference. Each of its 128 maps has a
 temporary ID and lists the people it follows by their temporary IDs,
@@ -1047,33 +1044,33 @@ what naming by a value costs.
 
 <!-- /results:keyedIds -->
 
-Naming everyone by email in one transaction of maps took 6.9 ms where
-explicit IDs took 4.8 ms, so the lookups added about two
+Naming everyone by email in one transaction of maps took 9 ms where
+explicit IDs took 6.2 ms, so the lookups added about three
 microseconds a person. Each map asks the index who holds its address before any of
 its facts is staged, and again when the address itself is staged.
-With one transaction per person the two took 8.7 ms and 7.4 ms.
+With one transaction per person the two took 11.9 ms and 11.1 ms.
 
 A lookup ref is resolved once, with one probe of the index, so it
 adds about what one of a map's lookups adds: about a microsecond a
 person, and about a millisecond over these 1,024 people. The two rows
-that set a salary through a lookup ref each took 0.8 ms longer than
-their twins, and the maps that refer to earlier maps took 1.1 ms
-longer. Each was behind its twin on all three pages, by 0.8 ms to
-2.1 ms. That is about what one row varies from page to page of a
-recording: in this one the by-ID twin of the second row took 6.6 ms,
-7.5 ms and 7.4 ms. The maps with forward
-references took nearly twice as long as their twin, 1.5 ms against
-0.8 ms for 128 people, which is the price of the placeholders. A pull
-by lookup ref took more than twice as long as the same pull by ID,
-0.4 ms against 0.1563 ms for 1,024 people. The pull by ID reads sorted IDs in batches, and each lookup
+that set a salary through a lookup ref took 0.6 ms and 1.2 ms longer
+than their twins, and the maps that refer to earlier maps took 2.7 ms
+longer. Each was behind its twin on two pages of the three and ahead
+of it on the other. That is about what one row varies from page to
+page of a recording: in this one the by-ID twin of the fifth row took
+8.2 ms, 10.4 ms and 5.6 ms. The maps with forward
+references took twice as long as their twin, 2 ms against
+1 ms for 128 people, which is the price of the placeholders. A pull
+by lookup ref took nearly four times as long as the same pull by ID,
+0.7719 ms against 0.1969 ms for 1,024 people. The pull by ID reads sorted IDs in batches, and each lookup
 ref adds one probe of the index before that.
 
 ## When a materialised view pays off { #when-a-maintained-view-pays-off }
 
 At 16,384 employees, building a [materialised view](views.md) of the
-engineers' salary query above took 21.9 ms. One raise followed by a
-read of the view took 0.01582 ms, and one raise followed by a fresh
-query took 0.8188 ms.
+engineers' salary query above took 6 ms. One raise followed by a
+read of the view took 0.01465 ms, and one raise followed by a fresh
+query took 0.6063 ms.
 [When a view repays its cost](measurements.md#when-a-view-pays-off) gives the
 general rule.
 
@@ -1148,7 +1145,8 @@ After one edge is cut, EvaCol updated its
 [transitive closure](recursion.md#closure) faster than DataScript
 evaluated a recursive rule again, on every shape measured. Building the
 closure from nothing was faster in EvaCol on the chains and the two
-smaller trees, and faster in DataScript on the two larger trees.
+smaller trees, and faster in DataScript on the two larger trees, by
+8% and by 3%.
 
 Each case asks which pairs of vertices are connected by one or more
 edges. EvaCol builds a closure with `d/closure` and DataScript
