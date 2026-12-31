@@ -87,26 +87,6 @@
   (let [a (lookup-attribute db ref)]
     (storage/seek-one (table db a) (nth ref 1))))
 
-(defn resolver
-  "A function from a lookup ref to the ID of the entity that it names in
-   db, or nil. The refs of one batch mostly share an attribute, so the
-   function keeps the table of the last attribute it saw."
-  [db]
-  (let [seen (array nil nil nil)]
-    (fn [ref]
-      (if (and (vector? ref) (== 2 (count ref))
-               ;; Before the first ref nothing has been seen, and nil is no attribute.
-               (some? (aget seen 0)) (keyword-identical? (aget seen 0) (nth ref 0)))
-        (let [v (nth ref 1)]
-          (check-value (aget seen 1) (aget seen 0) v)
-          (storage/seek-one (aget seen 2) v))
-        (let [a (lookup-attribute db ref)
-              t (table db a)]
-          (aset seen 0 a)
-          (aset seen 1 (get (:schema db) a))
-          (aset seen 2 t)
-          (storage/seek-one t (nth ref 1)))))))
-
 ;; Whether a schema has an upsert attribute. A schema is a value, so the
 ;; answer is worked out once for each.
 (defonce ^:private upserting (js/WeakMap.))

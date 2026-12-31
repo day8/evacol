@@ -131,6 +131,16 @@
                '[:find ?s (count ?e) :where [?e :s ?s] [?e :n ?n] [(> ?n 8)]]]]
       (is (= (reference x q) (d/q q x))))))
 
+(defn- picked
+  "What a pattern of attributes gives for an entity, worked out apart
+   from the columns: the pull of every attribute reads the entity through
+   the directory, and assoc puts the entries asked for into a new map."
+  [db attrs e]
+  (when-some [whole (d/pull db '[*] e)]
+    (if (= '[*] attrs)
+      whole
+      (reduce (fn [m a] (if (contains? whole a) (assoc m a (get whole a)) m)) {:db/id e} attrs))))
+
 (deftest projecting-many
   (let [db (d/db-with (d/empty-db {:v {:type :int :block-size 2}
                                    :flag {:type :boolean} :s {:type :string :many? true}})
@@ -141,7 +151,9 @@
             attrs [[:v :flag :s] [:db/id :v :v] [:flag] [] '[*]]
             ids [[] [1 1 2 3 4 5 4294967295] [4294967295 1 3 2 5 1] [1 1 2 3 4 5] [5 3 2 1]
                  (take 1024 (cycle [2 5 3 1 4294967295])) (range 1 42)]]
-      (is (= (mapv #(d/pull snap attrs %) ids) (d/pull-many snap attrs ids))))
+      (is (= (mapv #(picked snap attrs %) ids)
+             (mapv #(d/pull snap attrs %) ids)
+             (d/pull-many snap attrs ids))))
     (is (thrown? js/Error (d/pull-many db [:missing] [])))
     (is (thrown? js/Error (d/pull-many db :v [1])))
     (is (thrown? js/Error (d/pull-many db [:v] [1 0 2])))
@@ -162,13 +174,15 @@
     (doseq [fields [attrs (subvec attrs 0 7) (subvec attrs 0 8) (subvec attrs 3)]
             ids [(range 1 200) (range 199 0 -1) (take 300 (cycle [12 8 7 13 25]))
                  [7 8 12 12 14] [12 12 4000 3 26 8 7 1] [7 8 12 4000]]]
-      (let [expected (mapv #(d/pull db fields %) ids)
-            rows (d/pull-many db fields ids)]
-        (is (= expected rows))
-        (is (= rows expected))
-        (is (= (mapv type expected) (mapv type rows)))
-        (is (= (mapv hash expected) (mapv hash rows)))
-        (is (= (mapv tweak expected) (mapv tweak rows)))))
+      ;; d/pull and d/pull-many read a row in the same way, so each is
+      ;; set beside a map that assoc built.
+      (let [expected (mapv #(picked db fields %) ids)]
+        (doseq [rows [(d/pull-many db fields ids) (mapv #(d/pull db fields %) ids)]]
+          (is (= expected rows))
+          (is (= rows expected))
+          (is (= (mapv type expected) (mapv type rows)))
+          (is (= (mapv hash expected) (mapv hash rows)))
+          (is (= (mapv tweak expected) (mapv tweak rows))))))
     (is (= {:db/id 1 :k0 true} narrow))
     (is (= 13 (count wide) (count (seq wide)) (count (set (keys wide)))))
     (is (= (into {:db/id 12 :k0 false :k11 #{12 -12}} (map (fn [i] [(attrs i) (* 12 i)])) (range 1 11))

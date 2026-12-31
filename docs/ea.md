@@ -3,9 +3,9 @@
 The [EV tables](storage.md#ev-table) are reached by attribute, so an
 ID on its own doesn't say which tables hold a fact about that entity.
 The **entity directory** records it. It maps each entity ID to the set
-of attributes that entity has, and it holds no values.
-[`d/pull`](pull.md#pull) reads the entry for the ID, then fetches each
-value from that attribute's EV table.
+of attributes that entity has, and it holds no values. A
+[`d/pull`](pull.md#pull) of every attribute reads the entry for the
+ID, then fetches each value from that attribute's EV table.
 
 ## The entity directory maps an ID to its attributes { #entity-directory }
 
@@ -56,37 +56,42 @@ and to no others.
 
 ### How pull uses the entry { #how-pull-uses-the-entry }
 
-`d/pull` turns an ID into a map as follows.
+`d/pull` with `'[*]` turns an ID into a map as follows.
 
 1. It looks up the ID in the directory. If there is no entry, the
    result is `nil` and no table is read.
-2. It decides which attributes to fetch. For `'[*]` that is the whole
-   entry. For a vector of attribute names it is each requested
-   attribute that the entry contains.
-3. For each of those attributes it
+2. For each attribute of the entry it
    [finds the ID in the EV table](storage.md#lookup-by-entity-id) and
    puts the value, or the set of values, into the map.
 
 ![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](entity-pull.svg)
 
-The table below lists the tables that three pulls read in `db`, whose
-schema declares five attributes.
+A vector of attribute names already says which tables to read, so
+`d/pull` goes to those tables first and looks for the ID in each. A
+value that it finds shows that the entity exists. The directory is
+asked only when no value is found. An entry then means that the entity
+has other attributes, and the result is a map of the ID alone. No
+entry means `nil`.
 
-| Pull | Entry found | Tables read |
-| --- | --- | --- |
-| `(d/pull db '[*] 102)` | `#{:name :dept :salary}` | `:name`, `:dept`, `:salary` |
-| `(d/pull db [:name :manager] 102)` | `#{:name :dept :salary}` | `:name` |
-| `(d/pull db [:name] 999)` | None | None |
+The table below lists what four pulls read in `db`, whose schema
+declares five attributes.
+
+| Pull | Entry read | Tables read | Result |
+| --- | --- | --- | --- |
+| `(d/pull db '[*] 102)` | `#{:name :dept :salary}` | `:name`, `:dept`, `:salary` | A map of Bob's three values |
+| `(d/pull db [:name :manager] 102)` | Not read | `:name`, `:manager` | `{:db/id 102 :name "Bob"}` |
+| `(d/pull db [:manager] 102)` | `#{:name :dept :salary}` | `:manager` | `{:db/id 102}` |
+| `(d/pull db [:name] 999)` | None | `:name` | `nil` |
 
 The first pull reads three tables and leaves `:skill` and `:manager`
 alone. A schema with hundreds of attributes would add nothing to its
-work. The second pull finds no `:manager` in Bob's entry, so it never
-searches that table.
+work. The second pull finds Bob's name, so it never reads his entry.
+The third finds no manager for Bob, and his entry shows that he exists.
 
 [`d/pull-many`](pull-many.md#pull-many) with a vector of attribute names
-uses the directory to tell which of the IDs exist, then reads each
-requested table for the whole batch. With `'[*]` it performs one pull
-for each ID.
+reads each requested table once for the whole batch, and asks the
+directory about the IDs for which it found no value. With `'[*]` it
+performs one pull for each ID.
 
 A [derived attribute](derive.md#derive) is entered in the directory
 like a stored one, so a pull with `'[*]` returns it as well.

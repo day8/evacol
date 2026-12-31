@@ -33,7 +33,7 @@ scheduling, compilation and garbage collection.
 A fresh count over 65,536 employees with a salary predicate took
 0.045 ms in JavaScript and 0.021 ms with [SIMD](simd.md) enabled. Two
 counts that use a count shortcut took 0.0033 ms and 0.0062 ms. A pull
-of 40 records took 0.0052 ms for adjacent IDs and 0.0184 ms for
+of 40 records took 0.0052 ms for adjacent IDs and 0.0098 ms for
 scattered ones.
 
 | Fresh count | JavaScript | SIMD enabled |
@@ -63,12 +63,17 @@ disjoint reverse-index entries.
 
 | Pull salary and team for supplied IDs | Adjacent IDs | Scattered IDs |
 |---|---:|---:|
-| 40 records | 0.0052 ms | 0.0184 ms |
+| 40 records | 0.0052 ms | 0.0098 ms |
 | 4,096 records | 0.43 ms | 0.61 ms |
 
 The pull timings are for `d/pull-many` and include creating the vector
 of maps. The caller has already selected the IDs.
 [The pull reference](pull-reference.md#reading) describes how a scattered request is read.
+The timing for 40 scattered records was taken again on 31 December
+2026 at [cb4cf6c](https://github.com/day8/evacol/tree/cb4cf6c), the
+commit from which a pull reads a table block by block for IDs in any
+order. The commit before it took 0.0152 ms in the same run of five
+alternating pairs.
 
 Each run takes the median of five fresh page medians in Chromium, with
 four warmups and 15 samples per page.

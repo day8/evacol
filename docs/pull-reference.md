@@ -163,24 +163,34 @@ view that each transaction updates.
 
 ## How a pull reads its entities { #reading }
 
-A pull finds an entity's attributes through the
-[entity directory](ea.md#entity-directory), so it reads only the
-[EV tables](storage.md#ev-table) that hold something for the ID.
+A pull reads
+[one level of the pattern at a time](pull-many.md#nested-batches) for
+every ID of the request, and `d/pull` is a request of one ID. For each
+attribute that the level names it reads that attribute's
+[EV table](storage.md#ev-table) with the IDs in ascending order. It
+[finds the block](storage.md#lookup-by-entity-id) that covers an ID,
+reads from that block every ID of the request that falls in it, and
+then finds the block of the next ID. The blocks between two IDs that
+are far apart are never visited.
+
+A value of the entity's own that is found shows that the entity has
+facts. Only an ID with no such value under the level is looked up in the
+[entity directory](ea.md#entity-directory), which says whether the
+result is a map of the ID alone or `nil`. `*` is read through the
+directory: the entry of an ID names the attributes that the entity
+has, and no other table is read for it.
 [Every reference has a reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
 so reading one backwards is a lookup in that index and no table is
 scanned.
 
-`d/pull-many` reads
-[one level of the pattern at a time](pull-many.md#nested-batches) for
-the whole request. How it reads a level depends on the IDs. Below the
-top level the IDs are those that the references lead to, and the pull
-puts them in ascending order before it reads them.
+What a level costs depends on the order of its IDs. Below the top
+level the IDs are those that the references lead to, and the pull puts
+them in ascending order before it reads them.
 
 | Request | How it is read |
 | --- | --- |
 | IDs in ascending order | Each requested EV table is walked once, in step with the IDs. This is the cheapest order to pull in. |
-| A long request in any other order | The IDs are sorted internally first. Each result is still written at the caller's position. |
-| A short request whose IDs are out of order or far apart | One lookup for each ID. |
+| IDs in any other order | The IDs are sorted internally first. Each result is still written at the caller's position. |
 | A level that holds `*` | One read of the entity directory for each ID. |
 
 In the [pull measurements](measurements.md#counts-and-page-reads),
