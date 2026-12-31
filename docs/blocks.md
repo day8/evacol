@@ -67,7 +67,7 @@ stands behind them. A database value that is still referenced keeps
 its blocks. When no database value and no read in progress refers to a
 block, its arrays become eligible for garbage collection. A
 [snapshot](transaction-reference.md#snapshot-keys) holds facts and not blocks, so
-`d/restore` packs every table again.
+`d/restore` builds the blocks of every table again.
 
 `(d/table-info db attr)` [describes the table](#measuring) of one
 attribute as a map, and the `:blocks` entry of the map is the number

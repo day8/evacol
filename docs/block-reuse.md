@@ -6,7 +6,11 @@ throughout. Where a change leaves the contents of an array exactly
 right, the new block shares that array with the block it replaces, and
 the engine recognises a fixed set of such changes. For any other
 change it **packs** the block again: it builds every array of the
-block afresh from the rows.
+block afresh from the rows. One write is handled apart. Where an
+entity has a block of numbers or of distinct strings to itself, a
+transaction that only gives it more values
+[copies the block](#many-values) with the new values in front, and
+does not pack it.
 
 The examples start from the three employees used throughout these
 pages. In `with-offices` two of the three offices are the same, so the
@@ -116,7 +120,8 @@ entries and not four.
 
 ## Any other change packs the block again { #repacking }
 
-When no case applies, the engine packs the block again.
+When a change is none of those in [the table](#array-reuse), the
+engine packs the block again.
 
 1. It routes every change to a block by the parent's block boundaries.
    The boundaries of the new table can differ, for example after the

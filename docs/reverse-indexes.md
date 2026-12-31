@@ -1,6 +1,7 @@
 # Reverse index benchmarks: lookups, counts, load time and memory { #when-to-add-a-reverse-index }
 
-In this run a [reverse index](indexes.md#reverse-index) made
+A [reverse index](indexes.md#reverse-index) maps each value of one
+attribute to the set of entities that have it. In this run it made
 exact-value lookups and counts quicker, and the gain grew with the
 size of the table. With one million employees, **counting one team's
 members** took 1.375 ms without an index and 0.004 ms with one. The
@@ -19,17 +20,14 @@ attribute names: the profile path is `:path`, the team is a string
 under `:team` and the salary is `:pay`, where the other pages use a
 keyword under `:dept` and call the salary `:salary`.
 
-**Reading the tables.** **off → on** gives the two measurements with
-`:index? false` and `:index? true`. Read times are milliseconds per
-fresh `d/q` call.
-
 ## When a reverse index is worth adding { #when-to-add }
 
-A reverse index is worth adding when an attribute is looked up by
-exact value often enough that the scans it saves outweigh what it
-costs: a longer load, slower edits to that attribute and more memory.
-It saves the most when the answer is a count or a few IDs. It saves
-the least when the answer is a large share of the table.
+A [reverse index](indexes.md#reverse-index) is worth adding when an
+attribute is looked up by exact value often enough that the scans it
+saves outweigh what it costs: a longer load, slower edits to that
+attribute and more memory. It saves the most when the answer is a
+count or a few IDs. It saves the least when the answer is a large
+share of the table.
 
 | What you need | Where to start |
 | --- | --- |
@@ -66,6 +64,10 @@ reverse index at every size. Without the index the time grew with the
 table. With it, every lookup took about 0.003 ms. At one million
 employees the lookup took 3 ms without the index and 0.003 ms with
 it.
+
+**Reading the tables.** **off → on** gives the two measurements with
+`:index? false` and `:index? true`. Read times are milliseconds per
+fresh `d/q` call.
 
 | Employees | Find one ID (ms) | Absent path (ms) | Approx. hits to break even |
 | ---: | ---: | ---: | ---: |

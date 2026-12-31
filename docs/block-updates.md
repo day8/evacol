@@ -5,8 +5,8 @@ writes a new block in place of each one that holds a changed fact, and
 the new database shares all the others with its parent. An edit
 therefore costs what it writes again, and an earlier database that is
 kept costs what the two do not share. The schema option `:block-size`
-sets how many rows a block holds, and with it how much a small edit
-copies.
+sets the target number of rows in a block, and with it how much a
+small edit copies.
 
 The database `staff` holds the three employees used throughout these
 pages. `revised` is `staff` after a transaction that retracts Bob's
@@ -139,7 +139,9 @@ arrays.
 
 A raise is one of the
 [changes that leave an array as it was](block-reuse.md#array-reuse).
-For a change that is not among them, the engine packs the block again.
+For a change that is not among them, the engine packs the block again,
+with [one exception](block-reuse.md#many-values): more values for an
+entity that has a block to itself.
 
 The tables receive the net [changes](transaction-report.md#transaction-report) of
 a transaction. An edit that states a fact already present changes
@@ -188,9 +190,10 @@ cases.
 * A split never separates the rows of one entity. An entity with more
   values than the target gets a larger block of its own.
 * A fact appended after the last ID of a full block starts a new
-  block, and the full block is shared as it is, when that fact is the
-  transaction's only change to the table. Otherwise the full block is
-  packed again with the new fact and split.
+  block, and the full block is shared as it is,
+  [under the conditions](block-reuse.md#array-reuse) for an appended
+  fact. Otherwise the full block is packed again with the new fact and
+  split.
 * Blocks are never merged. A block that loses every row is dropped
   from the block list, and a block that loses some stays as a smaller
   block. This favours sharing over compaction.
