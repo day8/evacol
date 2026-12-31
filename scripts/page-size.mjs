@@ -34,7 +34,7 @@ export const exceptions = [
   ['reverse-indexes.md', none, none, 'the record of one benchmark run: a table for each query, the load and the memory'],
   ['blocks.md', 575, 7, divided],
   ['indexes.md', 332, 7, divided],
-  ['testing.md', 816, 6, divided],
+  ['testing.md', 817, 6, divided],
   ['eav.md', 362, 8, over + '; the first lesson, with an interactive example in each section, and nobody is dividing it yet'],
   ['rules.md', 293, 7, over + ', by one section; nobody is dividing it yet'],
 ]

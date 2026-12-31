@@ -210,7 +210,7 @@ The query carries over. The database it runs against does not: `team`
 was built from EvaCol's schema and transactions, so the facts have
 to be loaded into a new EvaCol database first.
 
-Queries fall into three groups.
+Queries fall into four groups.
 
 * **Ports as written.** Patterns with a fixed attribute, joins on
   repeated variables, constants, the wildcard `_`, `:in` inputs in

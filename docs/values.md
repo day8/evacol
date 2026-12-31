@@ -116,6 +116,16 @@ rejects a value that does not fit. `nil` fits none of them.
 | `:ref` | An [entity ID](#entity-ids). The value is a [reference](eav.md#references) to another entity. |
 | `:any` | An immutable value: a keyword, string, boolean, symbol, UUID or finite number, or a map, vector, list or set built from such values. A mutable JavaScript object and a ClojureScript record are rejected. |
 
+A sorted map is accepted under `:any`, but ClojureScript's `=` throws
+`Cannot compare :y to 5` when it looks the key of a plain map of the
+same size, such as `{:y 1}`, up in a sorted map that cannot order it
+against its own, such as `(sorted-map 5 1)`: a transaction that puts
+one of the two in the place of the other, or beside it in a
+many-valued attribute, throws that error, and so does a query that
+takes the sorted map as an input where the attribute holds such plain
+maps. `(into {} m)` gives a plain map with the same entries, which is
+compared without an error.
+
 A specification may also set five options.
 
 | Option | Default | Meaning |

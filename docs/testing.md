@@ -765,7 +765,7 @@ playground and the benchmark explorer, steps through both animated
 explainers, confirms that every page is in the sidebar and runs one
 search.
 
-Before it opens the browser, the site check measures every page. A
+Before it opens the browser, the site check measures every page, and a
 page of more than 300 lines, or of more than six sections that begin
 `##`, fails it with the page, the count and the ceiling, because a
 page that long should become two. A page that is looked up and not
