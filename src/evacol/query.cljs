@@ -601,7 +601,7 @@
           inputs (if rules? (without inputs at) inputs)
           scalar? (every? variable? forms)
           [seed relations copies :as read] (read-inputs forms scalar? inputs)
-          names (filter variable? (flatten forms))
+          names (if scalar? forms (filter variable? (flatten forms)))
           _ (when-not (= (count names) (count (set names)))
               (fail "An :in variable is bound twice" query))
           given (set (keys seed))
