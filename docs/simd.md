@@ -130,7 +130,7 @@ measurements show the range.
 
 | Query | Returns | JavaScript | SIMD enabled |
 | --- | --- | ---: | ---: |
-| Salaries of at least 110,000 among 65,536 employees | One count | 0.058 ms | 0.024 ms |
+| Salaries of at least 110,000 among 65,536 employees | One count | 0.045 ms | 0.020 ms |
 | Salaries of at least 140,000 among 16,384 people | A set of IDs | 0.505 ms | 0.515 ms |
 
 The first row is a count,

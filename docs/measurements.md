@@ -1,9 +1,9 @@
 # Measured costs: queries, loading, edits, memory and bundle size { #measurements-and-bundle-size }
 
 A fresh count over 65,536 employees with a salary predicate took
-0.058 ms. Loading 12,288 facts about 4,096 people in one transaction
-took between 3.4 ms and 3.7 ms. With one [materialised view](views.md)
-active, 128 edits in one transaction took between 0.5 ms and 1.0 ms.
+0.045 ms. Loading 12,288 facts about 4,096 people in one transaction
+took between 3.0 ms and 3.1 ms. With one [materialised view](views.md)
+active, 128 edits in one transaction took between 0.4 ms and 0.8 ms.
 A database of 81,920 facts about 32,768 entities retained about
 0.60 MiB. In a small re-frame2 app, the database and a fresh query
 added 43,432 bytes gzipped.
@@ -17,7 +17,7 @@ sizes use
 All runs used Windows, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15
 and Node 26.13.0, on 1 January 2027. Each timing is the median of five
 runs of its benchmark, or of three for the storage benchmark. The
-machine was doing other work during the runs: between 2% and 36% of
+machine was doing other work during the runs: between 3% and 40% of
 its processor time was in use when a run began or ended. Timings are
 in milliseconds. Each benchmark
 uses synthetic data and checks its answers outside the timer. The
@@ -29,17 +29,17 @@ scheduling, compilation and garbage collection.
 ## Counts and page reads { #counts-and-page-reads }
 
 A fresh count over 65,536 employees with a salary predicate took
-0.058 ms in JavaScript and 0.024 ms with [SIMD](simd.md) enabled. Two
-counts that use a count shortcut took 0.0043 ms and 0.0074 ms. A pull
-of 40 records took 0.0042 ms for adjacent IDs and 0.0078 ms for
+0.045 ms in JavaScript and 0.020 ms with [SIMD](simd.md) enabled. Two
+counts that use a count shortcut took 0.0038 ms and 0.0057 ms. A pull
+of 40 records took 0.0039 ms for adjacent IDs and 0.0068 ms for
 scattered ones.
 
 | Fresh count | JavaScript | SIMD enabled |
 |---|---:|---:|
-| Salary test | 0.058 ms | 0.024 ms |
-| Salary test with no matches | 0.055 ms | 0.023 ms |
-| Salary test and membership in one team | 0.084 ms | 0.045 ms |
-| Matching employees in each team | 0.563 ms | 0.413 ms |
+| Salary test | 0.045 ms | 0.020 ms |
+| Salary test with no matches | 0.041 ms | 0.019 ms |
+| Salary test and membership in one team | 0.070 ms | 0.038 ms |
+| Matching employees in each team | 0.450 ms | 0.338 ms |
 
 The [consumer fixture](https://github.com/day8/evacol/blob/main/bench/perf.cljs) creates 65,536 employees, 16 distinct
 team strings and 64 departments. Each employee has one department
@@ -52,8 +52,8 @@ running the steps and constructing the result. The salary predicate
 tests for at least 110,000. Every run checks the returned counts or
 records.
 
-Counting employees with both a team and a salary took **0.0043 ms**.
-Counting employees in one region took **0.0074 ms**. Each uses a
+Counting employees with both a team and a salary took **0.0038 ms**.
+Counting employees in one region took **0.0057 ms**. Each uses a
 [count shortcut](execution-shortcuts.md#count-shortcuts): the first reads how
 many entities have each [field set](ea.md#field-sets), and the second,
 written with the department pattern first, adds the sizes of 16
@@ -61,8 +61,8 @@ disjoint reverse-index entries.
 
 | Pull salary and team for supplied IDs | Adjacent IDs | Scattered IDs |
 |---|---:|---:|
-| 40 records | 0.0042 ms | 0.0078 ms |
-| 4,096 records | 0.49 ms | 0.73 ms |
+| 40 records | 0.0039 ms | 0.0068 ms |
+| 4,096 records | 0.45 ms | 0.66 ms |
 
 The pull timings are for `d/pull-many` and include creating the vector
 of maps. The caller has already selected the IDs.
@@ -78,14 +78,14 @@ alternating pairs.
 ## Loading facts { #loading-facts }
 
 Loading 12,288 facts about 4,096 people into an empty database, in one
-transaction, took 3.7 ms when the facts were given as `:db/add` edits
-and 3.4 ms when they were given as entity maps. Both figures are
+transaction, took 3.1 ms when the facts were given as `:db/add` edits
+and 3.0 ms when they were given as entity maps. Both figures are
 Chromium medians.
 
 | Input to `d/db-with` | Median |
 | --- | ---: |
-| 12,288 `:db/add` operations | 3.70 ms |
-| 4,096 entity maps | 3.40 ms |
+| 12,288 `:db/add` operations | 3.10 ms |
+| 4,096 entity maps | 3.00 ms |
 
 Each person has a team name, a distinct profile path and an integer
 salary. Each sample starts with an empty database and one transaction
@@ -107,18 +107,18 @@ medians of five runs.
 ## String searches { #string-searches }
 
 Over 16 repeated team strings, an exact match and a prefix search each
-took about 0.28 ms to return 1,024 IDs. Over 16,384 distinct profile
-paths, a prefix search took 0.35 ms to return one ID, where an exact
-match took 0.03 ms. A search that matched nothing took about 0.02 ms.
+took about 0.24 ms to return 1,024 IDs. Over 16,384 distinct profile
+paths, a prefix search took 0.30 ms to return one ID, where an exact
+match took 0.02 ms. A search that matched nothing took about 0.02 ms.
 
 | Fresh query | IDs returned | Chromium median |
 | --- | ---: | ---: |
-| Exact team string | 1,024 | 0.275 ms |
-| Team prefix `"team/0"` | 1,024 | 0.288 ms |
-| Absent substring in team strings | 0 | 0.017 ms |
-| Exact profile path | 1 | 0.028 ms |
-| Profile prefix `"profile/7000"` | 1 | 0.350 ms |
-| Absent profile path | 0 | 0.025 ms |
+| Exact team string | 1,024 | 0.238 ms |
+| Team prefix `"team/0"` | 1,024 | 0.244 ms |
+| Absent substring in team strings | 0 | 0.016 ms |
+| Exact profile path | 1 | 0.023 ms |
+| Profile prefix `"profile/7000"` | 1 | 0.300 ms |
+| Absent profile path | 0 | 0.020 ms |
 
 The read and edit benchmarks use 16,384 people, 16 equally frequent
 team strings and 16,384 distinct profile paths. Neither string
@@ -133,15 +133,15 @@ full path is known.
 
 ## Counting by value { #counting-by-value }
 
-On 16,384 people, a fresh count of one team took 0.017 ms and a fresh
-count of all 16 teams took 0.030 ms. Building a materialised view of
-the 16 counts took 0.067 ms.
+On 16,384 people, a fresh count of one team took 0.014 ms and a fresh
+count of all 16 teams took 0.026 ms. Building a materialised view of
+the 16 counts took 0.056 ms.
 
 | Operation on 16,384 people | Chromium median |
 | --- | ---: |
-| Count the members of one team | 0.017 ms |
-| Count people in each of 16 teams | 0.030 ms |
-| Build a materialised view of the 16 counts | 0.067 ms |
+| Count the members of one team | 0.014 ms |
+| Count people in each of 16 teams | 0.026 ms |
+| Build a materialised view of the 16 counts | 0.056 ms |
 
 Each of 32 blocks contains all 16 strings. The grouped view counts 16,384
 byte codes and combines 512 block totals by string. It keeps 16 counts of
@@ -157,15 +157,15 @@ benchmarks use different datasets and sampling methods.
 
 ## Editing a batch { #editing-a-batch }
 
-With one materialised view active, 128 edits took between 0.5 ms and
-1.0 ms as one transaction, and between 0.9 ms and 1.1 ms as 128
-separate transactions. Building that view took **1.65 ms** in Chromium.
+With one materialised view active, 128 edits took between 0.39 ms and
+0.76 ms as one transaction, and between 0.76 ms and 0.85 ms as 128
+separate transactions. Building that view took **1.33 ms** in Chromium.
 
 | Attribute changed | One transaction | 128 separate transactions |
 | --- | ---: | ---: |
-| Team | 0.95 ms | 1.10 ms |
-| Salary | 0.46 ms | 0.98 ms |
-| Profile path | 0.78 ms | 0.94 ms |
+| Team | 0.76 ms | 0.85 ms |
+| Salary | 0.39 ms | 0.84 ms |
+| Profile path | 0.68 ms | 0.76 ms |
 
 The view selects IDs from one team with salaries of at least 100,000.
 Each timing covers all 128 edits, including publishing the new
@@ -182,18 +182,18 @@ that need each intermediate state.
 
 For 32,768 entities with four field sets, Chromium retained about
 **0.60 MiB for the database**, including the integer columns. The same
-two attributes on every entity retained 0.37 MiB with consecutive IDs
-and 3.57 MiB with IDs 1,024 apart. The benchmark measures what a
+two attributes on every entity retained 0.38 MiB with consecutive IDs
+and 3.58 MiB with IDs 1,024 apart. The benchmark measures what a
 database retains, and what loading and editing it cost, as the number
 of field sets and the spacing of the entity IDs vary.
 
 | Attributes per entity | Facts | Field sets | EV typed arrays | Retained | Load | 64 edits | Extra for history |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Same two | 65,536 | 1 | 256 KiB | 0.37 MiB | 36.5 ms | 1.2 ms | 366 KiB |
-| Four field sets of one to four | 81,920 | 4 | 416 KiB | 0.60 MiB | 42.1 ms | 1.4 ms | 374 KiB |
-| Same ten | 327,680 | 1 | 1,280 KiB | 1.43 MiB | 119.2 ms | 1.4 ms | 377 KiB |
-| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 1.54 MiB | 80.9 ms | 2.8 ms | 488 KiB |
-| Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.57 MiB | 52.7 ms | 1.2 ms | 439 KiB |
+| Same two | 65,536 | 1 | 256 KiB | 0.38 MiB | 40.8 ms | 1.3 ms | 366 KiB |
+| Four field sets of one to four | 81,920 | 4 | 416 KiB | 0.60 MiB | 42.9 ms | 1.4 ms | 374 KiB |
+| Same ten | 327,680 | 1 | 1,280 KiB | 1.43 MiB | 137.1 ms | 1.6 ms | 379 KiB |
+| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 1.54 MiB | 92.9 ms | 3.6 ms | 489 KiB |
+| Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.58 MiB | 63.5 ms | 1.6 ms | 447 KiB |
 
 In a filled page with four field sets, the
 [entity directory](ea.md#how-the-directory-stores-fields) uses one byte

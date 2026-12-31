@@ -194,8 +194,8 @@ them in ascending order before it reads them.
 | A level that holds `*` | One read of the entity directory for each ID. |
 
 In the [pull measurements](measurements.md#counts-and-page-reads),
-pulling two attributes for 4,096 of 65,536 employees took 0.49 ms when
-the IDs were adjacent and 0.73 ms when they were scattered.
+pulling two attributes for 4,096 of 65,536 employees took 0.45 ms when
+the IDs were adjacent and 0.66 ms when they were scattered.
 
 A map is shared within one key of the pattern and not between keys.
 The entities at the other end of a key are made distinct before they
