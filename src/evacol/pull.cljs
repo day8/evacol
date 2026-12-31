@@ -209,6 +209,21 @@
           (recur (inc i) id))))
     out))
 
+(defn- position
+  "Where an ID is in the ascending array that holds it. References often
+   arrive in order, so the place after the last one found is tried first."
+  [ids id near]
+  (let [next (inc near)]
+    (cond
+      (== (aget ids near) id) near
+      (and (< next (alength ids)) (== (aget ids next) id)) next
+      :else (loop [lo 0 hi (dec (alength ids))]
+              (let [mid (unsigned-bit-shift-right (+ lo hi) 1)
+                    x (aget ids mid)]
+                (cond (== x id) mid
+                      (< x id) (recur (inc mid) hi)
+                      :else (recur lo (dec mid))))))))
+
 (defn overflow?
   "Whether an error is the engine's own for a call stack that ran out.
    V8 and JavaScriptCore name the call stack in it, and SpiderMonkey the
@@ -345,16 +360,22 @@
           ;; Sorting the targets finds the distinct ones and puts them in
           ;; the order that reads them fastest.
           (let [kids (ascending all)
-                maps (rows db level kids true deep?)
-                ;; The map of each target, by its ID.
-                by-id (js/Map.)]
-            (dotimes [k (alength kids)] (.set by-id (aget kids k) (aget maps k)))
-            (dotimes [i n]
-              (when-some [v (aget col i)]
-                (aset col i (if many?
-                              (do (dotimes [k (alength v)] (aset v k (.get by-id (aget v k))))
-                                  (set-of v deep?))
-                              (.get by-id v))))))))
+                maps (rows db level kids true deep?)]
+            (loop [i 0 at 0]
+              (when (< i n)
+                (recur (inc i)
+                       (if-some [v (aget col i)]
+                         (if many?
+                           (let [at (areduce v k at at
+                                             (let [at (position kids (aget v k) at)]
+                                               (aset v k (aget maps at))
+                                               at))]
+                             (aset col i (set-of v deep?))
+                             at)
+                           (let [at (position kids v at)]
+                             (aset col i (aget maps at))
+                             at))
+                         at)))))))
       ;; An underscore entry outside a map. Its IDs stay as they are.
       (dotimes [i n]
         (when-some [v (aget col i)] (aset col i (storage/entry-set v)))))))
