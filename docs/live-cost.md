@@ -91,13 +91,14 @@ query too. The table says what is particular to a live query.
   as a subscription that combines two others, is created exactly as
   the original adapter creates it.
 * **Without the wrapper, results are still correct.** A `live/query`
-  handler that runs outside a managed reaction runs a fresh `d/q` on
-  every evaluation. In a debug build of a program that has wrapped no
-  adapter, each such handler logs one console warning the first time
-  that happens. Once a program has wrapped an adapter, nothing is
-  logged. `(live/status reaction)` then tells the two apart: after a
-  read that found a database at the path, it is a map for a managed
-  reaction and `nil` for any other.
+  handler that runs outside a managed reaction
+  [builds its view on every evaluation and keeps nothing](#unowned).
+  In a debug build of a program that has wrapped no adapter, each such
+  handler logs one console warning the first time that happens. Once a
+  program has wrapped an adapter, nothing is logged.
+  `(live/status reaction)` then tells the two apart: after a read that
+  found a database at the path, it is a map for a managed reaction and
+  `nil` for any other.
 
 ## What the handler does with its path, its arguments and a missing database { #handler-rules }
 
@@ -122,8 +123,8 @@ query too. The table says what is particular to a live query.
   handler can call the function that `live/query` returns as one part
   of a larger computation, and it can call several. The reaction has
   room for one live query, and the first call takes it. Every other
-  call runs as a fresh query each time the handler is evaluated. All
-  of them return correct results.
+  call [builds its view and keeps nothing](#unowned) each time the
+  handler is evaluated. All of them return correct results.
 
 | Query | Value when no database is at the path |
 | --- | --- |
@@ -144,6 +145,36 @@ order.
 @(rf/subscribe [::earner-count 100000] unstarted) ;; => nil
 @(rf/subscribe [::ranked 1 0] unstarted)          ;; => []
 ```
+
+## A handler with no view of its own builds one at every call and keeps nothing { #unowned }
+
+A managed reaction owns one view, which belongs to one handler and
+one set of arguments. A handler made by `live/query` that is called
+where no view is its own has none to advance. Four calls find it
+there.
+
+| The handler is called | For example |
+| --- | --- |
+| With no managed reaction | By `rf/compute-sub`, under an adapter that `live/adapter` never wrapped, or in a reaction [with several sources](#adapter-rules). |
+| After another handler has taken the reaction's view | The second and later queries of a [composite handler](#handler-rules). |
+| With other arguments than the reaction's view has | A composite handler that calls one function twice, with different arguments. |
+| In a reaction that was disposed | A reaction that something still reads after its last subscriber left. |
+
+Each such call builds the view for the database and the arguments it
+is given, returns the value and lets the view go. Nothing outlasts the
+call: no [arrangement](#shared-arrangements) is held, the database
+gains no reader, and `live/status` has nothing to report for it.
+
+The value is the one that the first read of a managed reaction gives,
+in every form, and the query is refused where a live query is
+refused. [The limits of a pulled column](view-reference.md#pulled-column-limits)
+hold in particular: a map that a recursive pattern nests some
+thousands of levels deep is refused, also in a form in which
+[`d/q` returns it](queries.md#pulled-map-depth).
+
+A build sets up what an advance would need, so it costs several times
+what a fresh query costs, and the call pays it every time. `d/q` is
+the call for a query that is read once.
 
 ## An event costs a live query by how far it reaches { #event-cost }
 
@@ -410,13 +441,15 @@ logs and does not throw.
 | --- | --- | --- |
 | `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`, or holds something that is not a function under one of those keys. | [The rules of the adapter](#adapter-rules) |
 | `Expected a database path and a query vector` | `live/query` is given a path or a query that is not a vector. | [The rules of the handler](#handler-rules) |
-| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and a fresh query is then what it should run. | [The rules of the adapter](#adapter-rules) |
+| `live/query is running outside a managed reaction, where it builds its view at every call and keeps nothing. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and one answer from a view that is not kept is then what it asked for. | [A handler with no view of its own](#unowned) |
 
 A handler made by `live/query` checks its query as `d/q` does and
-runs it, so it also gives
-[every message that refuses a query](queries.md#messages). It gives
-them when the subscription is read, and not when `live/query` is
-called. The two that a subscription meets most are below.
+builds a view of it, with or without
+[a reaction to own the view](#unowned). So it also gives
+[every message that refuses a query](queries.md#messages) and those
+that [a view gives for its rows](view-reference.md#messages). It
+gives them when the subscription is read, and not when `live/query`
+is called. The two that a subscription meets most are below.
 
 | Message | Cause | Explained in |
 | --- | --- | --- |

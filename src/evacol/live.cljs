@@ -1,7 +1,6 @@
 (ns evacol.live
   "Subscription-owned queries. The adapter owns lifetimes, the database owns facts."
-  (:require [evacol.core :as d]
-            [evacol.flow :as flow]
+  (:require [evacol.flow :as flow]
             [evacol.query :as q]
             [evacol.shape :as shape]
             [evacol.shared :as shared]
@@ -15,7 +14,7 @@
 ;; True once `adapter` has wrapped an adapter. Only a debug build writes or
 ;; reads it. A handler that runs with no reaction has been left unmanaged by a
 ;; program that wrapped no adapter, and is told so. Under a wrapped adapter it
-;; is a caller such as rf/compute-sub, which wants the fresh query it gets.
+;; is a caller such as rf/compute-sub, which wants the one answer it gets.
 (def ^:private ^boolean wrapped? false)
 
 ;; What a reaction keeps of one query. An owner holds nil before the first
@@ -216,7 +215,8 @@
 (defn query
   "Layer-one handler for rf/reg-sub. Path selects a database in app-db.
    Arguments following the subscription ID supply the query's inputs.
-   Outside a managed reaction, use a fresh query."
+   Outside a managed reaction each call builds the view, reads it and
+   keeps nothing. d/q is the call for a query that is read once."
   [path query-form]
   (when-not (and (vector? path) (vector? query-form))
     (throw (ex-info "Expected a database path and a query vector" {})))
@@ -248,8 +248,10 @@
                            (when ^boolean goog.DEBUG
                              (when (and (nil? owner) (not wrapped?) (not @warned?))
                                (vreset! warned? true)
-                               (js/console.warn "live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
-                           (apply d/q query-form db inputs))
+                               (js/console.warn "live/query is running outside a managed reaction, where it builds its view at every call and keeps nothing. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
+                           ;; One build that is read and let go. Nothing was
+                           ;; retained for it, so there is nothing to release.
+                           (.-shown ^State (build db query-form inputs handler nil)))
               :else (try
                       (let [shown (evaluate! owner state db query-form inputs handler)]
                         ;; The state has served a vector whose arguments are

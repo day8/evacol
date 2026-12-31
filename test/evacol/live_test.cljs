@@ -76,7 +76,8 @@
 (deftest warn-once-for-unmanaged-queries-while-no-adapter-is-wrapped
   (if ^boolean goog.DEBUG
     (do (is (= 1 (count warned-before-any-adapter)))
-        (is (re-find #"live/adapter" (str (first warned-before-any-adapter)))))
+        (is (re-find #"builds its view at every call and keeps nothing\. Wrap .* with live/adapter"
+                     (str (first warned-before-any-adapter)))))
     (is (empty? warned-before-any-adapter))))
 
 ;; rf/compute-sub calls a handler with no reaction under any adapter. Once an
@@ -94,6 +95,93 @@
       (dotimes [_ 2] (is (= #{[3]} (handler db [:team]))))
       (is (empty? @calls))
       (finally (set! (.-warn js/console) prior) (close!)))))
+
+;; A handler has no state of its own with no reaction, as the second query
+;; of a composite handler and in a reaction that was closed. It then builds
+;; its view at each call, reads it and lets it go.
+(def ^:private unowned
+  [['[:find ?e :in $ ?t :where [?e :team ?t]] ["A"]]
+   ['[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t] [(not= ?e ?peer)]] []]
+   ['[:find ?e ?peer :where [?e :team ?t] [(:view :eligible) ?peer ?t]] []]
+   ['[:find ?t (sum ?b) :with ?e :where [?e :team ?t] [?e :bonus ?b]] []]
+   ['[:find [(pull ?peer [:team :salary]) ...] :in $ ?t :where [?e :team ?t] [?peer :team ?t]] ["A"]]
+   ['[:find ?s ?e :in $ ?t :where [?e :team ?t] [?e :salary ?s] :order-by [?s :desc] :limit 1] ["A"]]])
+
+(defn- held
+  "What is kept for a database outside its value: an index of :team, an
+   index of the view :eligible, and a reader."
+  [db]
+  [(some? ((shared/lookup db) :team [1])) (some? ((shared/lookup db) :eligible [1]))
+   (transition/observed? db)])
+
+(deftest a-handler-with-no-state-of-its-own-keeps-nothing
+  (let [db (example)
+        nothing [false false false]
+        holder (live/query [] '[:find ?e :where [?e :salary ?s] [(> ?s 45)]])
+        indexed (volatile! 0)]
+    (doseq [[query args] unowned]
+      (let [handler (live/query [] query)
+            query-v (into [:sub] args)
+            [read! close!] (reaction #(handler % query-v))
+            answer (read! db)
+            status (live/status read!)
+            kept (held db)]
+        (is (peek kept))
+        (is (every? #(= 1 %) (keep :readers (:indexes status))))
+        (when (some true? (pop kept)) (vswap! indexed inc))
+        ;; With no reaction, beside a reaction that reads the same query.
+        (dotimes [_ 20] (is (= answer (handler db query-v))))
+        (is (= status (live/status read!)))
+        ;; As the second query of a composite handler.
+        (let [[both! close-both!] (reaction (fn [x] [(holder x [:holder]) (handler x query-v)]))]
+          (dotimes [_ 20] (is (= [#{[3]} answer] (both! db))))
+          (is (= {:builds 1 :advances 0 :skips 0 :indexes []} (live/status both!)))
+          (close-both!))
+        (is (= status (live/status read!)))
+        (is (= kept (held db)))
+        (close!)
+        (is (= nothing (held db)))
+        ;; In the reaction that was closed, and with no reaction and no reader.
+        (dotimes [_ 20] (is (= answer (read! db) (handler db query-v))))
+        (is (nil? (live/status read!)))
+        (is (= nothing (held db)))
+        (let [child (d/db-with db [{:db/id 1 :other true}])]
+          (is (= nothing (held child)))
+          (is (nil? (transition/handoff db child))))
+        ;; An index that a call had kept would have a second reader here.
+        (let [[again! close-again!] (reaction #(handler % query-v))]
+          (is (= answer (again! db)))
+          (is (= status (live/status again!)))
+          (close-again!))
+        (is (= nothing (held db)))))
+    ;; Most of the queries read an index, so there was one to keep.
+    (is (<= 4 @indexed))))
+
+(deftest a-handler-with-no-state-of-its-own-answers-as-a-first-read-does
+  ;; Where d/q and a view part: the order of a collection that the query
+  ;; gives no order, a map that a recursive pattern nests too deep for a
+  ;; row, and a row derived in more ways than a number counts exactly.
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
+                      (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 20000) (assoc :leader (inc i))))
+                            (range 1 20001)))
+        cards (live/query [] '[:find [(pull ?e [:name]) ...] :in $ [?e ...] :where [?e :name _]])
+        chain (live/query [] '[:find (pull ?e [:name {:leader ...}]) . :in $ ?e :where [?e :name _]])
+        ;; Each or-join is true once for every entity with a name.
+        many (live/query [] (into '[:find ?e :where [?e :name "p1"]] (repeat 4 '(or-join [?e] [?x :name _]))))
+        ids (vec (range 1 20))
+        [read-cards! close-cards!] (reaction #(cards % [:cards ids]))
+        [read-chain! close-chain!] (reaction #(chain % [:chain 1]))
+        [read-many! close-many!] (reaction #(many % [:many]))
+        shown (read-cards! db)]
+    (is (= 19 (count shown)))
+    (is (= shown (cards db [:cards ids])))
+    (doseq [[refused read! call] [[#"A pulled map nests too deep for a row" read-chain! #(chain db [:chain 1])]
+                                  [#"Weight overflow" read-many! #(many db [:many])]]]
+      (is (thrown-with-msg? js/Error refused (read! db)))
+      (is (thrown-with-msg? js/Error refused (call))))
+    (close-cards!)
+    (close-chain!)
+    (close-many!)))
 
 (deftest nested-computations-never-borrow-another-answer
   (let [names (live/query [] '[:find ?t :where [?e :team ?t]])

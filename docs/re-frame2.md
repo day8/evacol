@@ -125,8 +125,13 @@ query's: it keeps the subscription's value
 [out of traces](live-cost.md#database-values-in-app-db).
 
 Without the wrapped adapter, a subscription made with `live/query`
-still has the right value. Its handler then runs a fresh query each
-time re-frame2 runs it, and no view is kept.
+still has the right value, and pays more for it. No reaction is there
+to own a view, so each time re-frame2 runs the handler it builds the
+view, reads the value and keeps nothing. A build costs several times
+what `d/q` costs for the same query, so `d/q` is the call for a query
+that is read once, and `live/query` is worth its cost only under the
+wrapped adapter. The reference lists
+[each case in which a handler has no view to keep](live-cost.md#unowned).
 
 ## The first read builds the view, and each event advances it { #events }
 

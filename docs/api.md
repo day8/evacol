@@ -393,10 +393,12 @@ of rows, the [form that `:find` asks for](live-results.md#forms), or a
 vector for a query [with an order](live-lists.md#sorted-pages).
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
-result current from one database to the next. It runs `d/q` each time
-instead in three cases: without a wrapped adapter, in a subscription
-that has more than one input signal, and for the second and later
-queries called inside one handler. When there is no database at
+result current from one database to the next. In three cases it has
+no view to keep, and
+[builds one at each call and keeps nothing](live-cost.md#unowned):
+without a wrapped adapter, in a subscription that has more than one
+input signal, and for the second and later queries called inside one
+handler. When there is no database at
 `path`, it returns what the query's form gives for no rows, which is
 `#{}` for a set of rows, `[]` for rows in an order and for a
 collection, and `nil` for a tuple or a scalar.

@@ -235,7 +235,7 @@
   ;; :last-work and the count of keys in each index.
   (doseq [[seed events lines-expected live-expected work-expected]
           [[11 700 5568 -1884717867 827736665]
-           [20261230 700 6054 824941613 1636613142]]]
+           [20261230 700 6054 -1536536767 1636613142]]]
     (let [{:keys [lines live work wrong]} (record seed events)
           how (str " Seed " seed ". Set " record-folder " to a folder, and this test"
                    " writes the whole record there, to compare two commits line for line.")]
