@@ -172,9 +172,22 @@ hold in particular: a map that a recursive pattern nests some
 thousands of levels deep is refused, also in a form in which
 [`d/q` returns it](queries.md#pulled-map-depth).
 
-A build sets up what an advance would need, so it costs several times
-what a fresh query costs, and the call pays it every time. `d/q` is
-the call for a query that is read once.
+A build sets up what an advance would need, so it costs two to eight
+times what a fresh query costs, and the call pays it every time. `d/q`
+is the call for a query that is read once.
+
+The figures are for one call, timed in Chromium, on a database of
+employees. Each has a team, which is one of sixteen, a pay, a path
+and a department, which is one of 64 and has a region.
+
+| Query | `d/q`, 2,000 employees | No view of its own, 2,000 | `d/q`, 20,000 employees | No view of its own, 20,000 |
+| --- | ---: | ---: | ---: | ---: |
+| The employees of one team | 45 µs | 0.18 ms | 0.38 ms | 1.7 ms |
+| Each employee's path with the region of the department, a join of three patterns | 1.8 ms | 10 ms | 23 ms | 126 ms |
+| The path and pay of those on one team who earn at least an amount | 47 µs | 0.40 ms | 0.33 ms | 2.7 ms |
+| The count of employees on each team | 13 µs | 55 µs | 33 µs | 0.11 ms |
+| The pay of those on one of two teams, with an `or` | 0.74 ms | 6.6 ms | 8.6 ms | 67 ms |
+| A map of path and pay for each employee of one team | 0.18 ms | 0.42 ms | 2.3 ms | 4.2 ms |
 
 ## An event costs a live query by how far it reaches { #event-cost }
 

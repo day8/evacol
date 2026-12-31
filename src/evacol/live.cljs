@@ -249,8 +249,7 @@
                              (when (and (nil? owner) (not wrapped?) (not @warned?))
                                (vreset! warned? true)
                                (js/console.warn "live/query is running outside a managed reaction, where it builds its view at every call and keeps nothing. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
-                           ;; One build that is read and let go. Nothing was
-                           ;; retained for it, so there is nothing to release.
+                           ;; Nothing is retained for this build, so none is released.
                            (.-shown ^State (build db query-form inputs handler nil)))
               :else (try
                       (let [shown (evaluate! owner state db query-form inputs handler)]
