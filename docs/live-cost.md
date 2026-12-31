@@ -223,10 +223,10 @@ options map of the ClojureScript compiler where that is used directly.
         :closure-defines {evacol.live/live-only true}}}}
 ```
 
-**The option saves about 9 KB of gzip, and one call of `d/q` gives it
+**The option saves 8.7 KB of gzip, and one call of `d/q` gives it
 back.** In the
 [small re-frame2 app](measurements.md#browser-bundle-size) it takes
-27.7 KB off the live build, which is 9.1 KB of gzip. The engine leaves
+26.7 KB off the live build, which is 8.7 KB of gzip. The engine leaves
 only when nothing else reaches it. A call of `d/q` anywhere in the
 application keeps it in the bundle whatever the option says, and the
 handler then builds a view where the engine that is there would have
@@ -244,10 +244,14 @@ ways, and three of them are refusals.
 
 | The query | By default, as `d/q` | With the option |
 | --- | --- | --- |
-| A collection with no `:order-by` | The elements in the order that `d/q` finds them. | The same elements in the order of the view's rows, which may be another. |
+| A collection, a tuple or a scalar with no `:order-by` | The order of the collection, and the row that the tuple or the scalar shows among several, are those that `d/q` finds. | They are [those of a subscription](live-results.md#forms): the same elements, at times in another order, and at times another row of the result. |
 | A map that a [recursive pattern](pull-recursion.md#recursion) nests some thousands of levels deep, in a collection, a tuple or a scalar, in rows with an order, or in a set of eight rows or fewer | [Returned](queries.md#pulled-map-depth). | Refused: `A pulled map nests too deep for a row`, as [a pulled column](view-reference.md#pulled-column-limits) is. |
 | A row that the query derives in more than 2^53 ways, which is the most that a number counts exactly | Answered. | Refused: [`Weight overflow`](view-reference.md#messages). |
 | A tuple or a scalar with a pull, where a row other than the one shown holds a value that is no entity ID in the pulled position | Answered from the row shown. | Refused: `A pulled variable must be bound to entity IDs`. |
+
+A query that `d/q` refuses is refused with the option as well. The
+message is at times the one a view gives, and the data of the error
+may name another of the values that are at fault.
 
 **A build costs more than a fresh query, and the call pays for one
 every time.** A build sets up what an advance would need, and a fresh
@@ -263,20 +267,20 @@ has a region.
 
 | Query | By default, 2,000 employees | With the option | By default, 20,000 employees | With the option |
 | --- | ---: | ---: | ---: | ---: |
-| The employees of one team, the team written in the query | 34 µs | 0.13 ms | 0.28 ms | 1.1 ms |
-| Each employee's path with the region of the department, a join of three patterns | 2.2 ms | 11 ms | 26 ms | 128 ms |
-| The path and pay of those on one team who earn at least an amount | 58 µs | 0.39 ms | 0.49 ms | 3.2 ms |
-| The count of employees on each team | 18 µs | 57 µs | 42 µs | 82 µs |
-| The pay of those on one of two teams, with an `or` | 0.71 ms | 5.8 ms | 7.3 ms | 67 ms |
-| A map of path and pay for each employee of one team | 0.19 ms | 0.40 ms | 2.2 ms | 4.3 ms |
-| The path and pay of one employee, the ID an argument | 5.5 µs | 40 µs | 4.5 µs | 30 µs |
-| The employees of one team, the team an argument | 45 µs | 2.1 ms | 0.35 ms | 21 ms |
-| The same, with `:index? true` on `:team` | 40 µs | 0.19 ms | 0.45 ms | 1.9 ms |
-| The same, while another live query reads `:team` by value | 46 µs | 0.17 ms | 0.35 ms | 1.5 ms |
-| The employees of one team with their pay, the team an argument | 65 µs | 2.1 ms | 0.63 ms | 24 ms |
-| The same, with `:index? true` on `:team` | 65 µs | 0.39 ms | 0.73 ms | 4.1 ms |
-| The employees of two teams, the teams a collection argument | 0.12 ms | 2.0 ms | 1.2 ms | 23 ms |
-| The same, with `:index? true` on `:team` | 0.17 ms | 0.46 ms | 1.6 ms | 3.9 ms |
+| The employees of one team, the team written in the query | 42 µs | 0.18 ms | 0.33 ms | 1.6 ms |
+| Each employee's path with the region of the department, a join of three patterns | 2.3 ms | 11 ms | 28 ms | 128 ms |
+| The path and pay of those on one team who earn at least an amount | 46 µs | 0.31 ms | 0.38 ms | 2.7 ms |
+| The count of employees on each team | 15 µs | 53 µs | 38 µs | 74 µs |
+| The pay of those on one of two teams, with an `or` | 0.91 ms | 7.6 ms | 9.4 ms | 86 ms |
+| A map of path and pay for each employee of one team | 0.19 ms | 0.40 ms | 2.3 ms | 4.5 ms |
+| The path and pay of one employee, the ID an argument | 4.9 µs | 34 µs | 5.1 µs | 36 µs |
+| The employees of one team, the team an argument | 50 µs | 2.3 ms | 0.45 ms | 26 ms |
+| The same, with `:index? true` on `:team` | 39 µs | 0.19 ms | 0.39 ms | 1.9 ms |
+| The same, while another live query reads `:team` by value | 40 µs | 0.18 ms | 0.33 ms | 1.6 ms |
+| The employees of one team with their pay, the team an argument | 65 µs | 2.2 ms | 0.63 ms | 24 ms |
+| The same, with `:index? true` on `:team` | 68 µs | 0.43 ms | 0.64 ms | 3.8 ms |
+| The employees of two teams, the teams a collection argument | 0.15 ms | 2.2 ms | 1.3 ms | 23 ms |
+| The same, with `:index? true` on `:team` | 0.14 ms | 0.39 ms | 1.6 ms | 4.1 ms |
 
 **A value that is an argument costs far more, unless the attribute
 has an index.** A view finds the rows of an argument's value in an
@@ -284,11 +288,11 @@ has an index.** A view finds the rows of an argument's value in an
 `d/q` scans for the one value. A managed reaction builds that
 arrangement once and shares it. A build that is dropped makes it for
 one lookup, and the next call makes it again. For the employees of one
-team that is 21 times what `d/q` costs at 200 employees, 48 times at
-2,000 and 59 times at 20,000, where one call takes 21 ms.
+team that is 22 times what `d/q` costs at 200 employees, 47 times at
+2,000 and 59 times at 20,000, where one call takes 26 ms.
 
-Two things take that cost away, and leave about four times, which is
-what the query costs with the team written in it. A
+Two things take that cost away, and leave about five times, which is
+close to what the query costs with the team written in it. A
 [reverse index](indexes.md#reverse-index) declared with `:index? true`
 stands in for the arrangement, so the build makes none. And while a
 managed live query reads the attribute by value, the build takes the

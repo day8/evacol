@@ -427,7 +427,7 @@ With the option set, a handler made by `live/query` that
 [has no view of its own](live-cost.md#unowned) builds a view, reads it
 and drops it, where it would run `d/q`. An advanced build of an
 application that never calls `d/q` then leaves the fresh query engine
-out, which is about 9 KB of gzip.
+out, which is 8.7 KB of gzip.
 [The reference of the live group](live-cost.md#live-only) gives what
 such a call costs and where its answer differs from that of `d/q`.
 
