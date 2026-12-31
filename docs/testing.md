@@ -18,6 +18,7 @@ The browser checks also need Chromium, which
 | What is checked | Command | Also needs |
 | --- | --- | --- |
 | [Documentation examples](test-docs.md#documentation-examples) | `npm run tutorial` | |
+| [Benchmark tables against the recorded results](test-docs.md#benchmark-tables) | `npm run docs:datascript -- --check` | |
 | [Engine against reference models](#storage-and-simd-tests) | `npm test`, `npm run test:release` | |
 | [Query results against DataScript](#datascript-cross-checks) | `npm test`, `npm run test:datascript` | Chromium for the second |
 | [re-frame2 integration](#re-frame2-integration), and [the examples of the pages on live queries](test-docs.md#live-pages) | `npm run test:integration` | The re-frame2 core sources |
@@ -25,10 +26,8 @@ The browser checks also need Chromium, which
 | [Built site](test-docs.md#site-check) | `npm run site`, then `npm run test:site` | Chromium and uv |
 | [Embedded WebAssembly](#rebuilding-the-wasm-module) | `node wasm/build.mjs --check` | Clang and LLD 23 |
 
-Each row links to the section that says what the check runs, what a
-pass establishes and what it leaves open.
-[The tests by subject](test-library.md) lists what each test file
-covers.
+[The tests by subject](test-library.md) says what the tests of each
+subject run.
 
 ## Library tests against reference models { #storage-and-simd-tests }
 
@@ -47,11 +46,12 @@ npm run test:release
 Node. `npm run test:release` runs the same assertions on the advanced
 ClojureScript build.
 
-Each test file takes one subject, from storage and the SIMD kernels
+The tests are described by subject, from storage and the SIMD kernels
 through the kinds of clause, the forms of a result, views and live
 queries to the reuse of a plan.
 [The library tests, subject by subject](test-library.md#library-tests)
-says what each file runs and what it compares the engine with.
+says what the tests of each subject run and what they compare the
+engine with.
 
 These tests run in Node. Their generated histories come from fixed
 seeds, so every run repeats the same cases, and a pass says nothing
@@ -106,12 +106,18 @@ library tests. `npm run test:datascript` runs the suite in Chromium
 and checks the
 [benchmark workloads](datascript-benchmarks.md#run-the-comparison)
 without collecting timings.
+
+The queries that are compared cover grouping, `:with`, a numeric
+predicate, reference traversal, a self-join, negation, inputs, `or`
+and `or-join`, rules, `get-else`, `missing?`, pull expressions, nested
+pulls and the forms of a result. The transactions cover new entities,
+temporary IDs, lookup refs and upserts.
 [The comparisons with DataScript, history by history](test-library.md#datascript-comparisons)
 gives the queries and the transactions of each suite with their
 counts, and links each case in which the two libraries part.
 
-These checks cover the query shapes that those comparisons name. They
-cannot establish general DataScript compatibility.
+These checks cover the query shapes they name. They cannot establish
+general DataScript compatibility.
 
 ## re-frame2 integration { #re-frame2-integration }
 

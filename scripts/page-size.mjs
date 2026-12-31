@@ -33,7 +33,7 @@ export const exceptions = [
   ['live-cost.md', none, none, 'the reference of the group on live queries: rules, limits, counters and messages'],
   ['api.md', none, none, 'an entry for each public function, looked up by name'],
   ['datascript.md', none, none, 'a list of the differences from DataScript, looked up by the form being ported'],
-  ['test-library.md', none, none, 'the catalogue of the tests: an entry for each subject that is tested, looked up by the subject or by the test file'],
+  ['test-library.md', none, none, 'the catalogue of the tests: an entry for each subject, looked up by the subject or by the test file'],
   ['datascript-benchmarks.md', none, none, 'the record of the DataScript comparison: a table and its conditions for each benchmark'],
   ['measurements.md', none, none, 'a record of measured costs: a section for each measurement'],
   ['reverse-indexes.md', none, none, 'the record of one benchmark run and the advice drawn from it: when an index is worth adding, then a table for each query, the load and the memory'],

@@ -1,19 +1,20 @@
-# How the docs are checked: examples that are run, and the built site
+# How the documentation is checked: examples that are run, benchmark tables and the built site
 
-The documentation has three checks. The `clojure` code blocks on the
-pages listed in
+The documentation has four checks. The tutorial runs the `clojure`
+code blocks of the pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
-are run, and each printed result is compared with the real one. The
-examples on `datascript-benchmarks.md` and `start.md` are not run by
-that script. Those of `re-frame2.md` and the four pages `live-*.md`
-need re-frame2, and [the integration check](#live-pages) runs them.
-The built site is loaded in a browser, where every internal link must
-reach a page and an anchor that exist. The same check holds each page
-to a ceiling on its length.
+and compares each printed result with the real one.
+[The integration check](#live-pages) does the same for `re-frame2.md`
+and the four pages `live-*.md`, whose examples need re-frame2. A third
+check compares the tables of the
+[DataScript comparison](datascript-benchmarks.md) with the results
+that were recorded. The site check loads the built site in a browser,
+where every internal link must reach a page and an anchor that exist,
+and holds each page to a ceiling on its length.
 
-CI runs the three on each push and pull request, beside the checks of
-the library. [How EvaCol is tested](testing.md) has the table of every
-check with its command and what it needs.
+CI runs the four on each push and pull request, beside the checks of
+the library. [How EvaCol is tested](testing.md) has the table of the
+checks, each with its command and what it needs.
 
 ## Documentation examples { #documentation-examples }
 
@@ -95,10 +96,8 @@ re-frame2 cannot run here. The
 [integration check](#live-pages) runs the pages on live queries and
 compares the values they show in the same way. The check compares
 values only. A statement in prose, a timing or a published benchmark figure
-is compared with nothing. The benchmark tables have one narrower
-check: `npm run docs:datascript -- --check` fails when the
-[DataScript comparison](datascript-benchmarks.md) page is out of step
-with the recorded results.
+is compared with nothing. The benchmark tables have
+[one narrower check](#benchmark-tables).
 
 ## The examples of the pages on live queries { #live-pages }
 
@@ -165,6 +164,30 @@ The check covers the five pages of its list, which is in
 tutorial, it compares values only: a statement in prose or a timing is
 compared with nothing.
 
+## The benchmark tables against the recorded results { #benchmark-tables }
+
+The tables of the [DataScript comparison](datascript-benchmarks.md)
+are written by a script from the results of one recorded run. A check
+fails when the page is out of step with those results.
+
+```sh
+npm run docs:datascript -- --check
+```
+
+The command runs
+[bench/datascript/report.mjs](https://github.com/day8/evacol/blob/main/bench/datascript/report.mjs),
+which builds the marked sections of the page and the data of the
+interactive file from `results.csv` and `results.json` in
+`bench/datascript/`. With `--check` it writes nothing. It fails, and
+names the file that is stale, when the page or the interactive file
+differs from what it would write. Without `--check` it rewrites the
+two files, as
+[How the published numbers are refreshed](datascript-benchmarks.md#refresh-the-published-numbers)
+describes.
+
+The check times nothing. It establishes that the published tables are
+those of the recording, and nothing about the figures themselves.
+
 ## The built site { #site-check }
 
 The site check drives Chromium through Playwright over the built
@@ -202,5 +225,5 @@ the ceiling and not yet divided is held to the number in the table,
 for the lines or the sections that it is over. Both kinds are listed,
 each with its reason, in the one table of
 [scripts/page-size.mjs](https://github.com/day8/evacol/blob/main/scripts/page-size.mjs).
-`node scripts/page-size.mjs` prints the size of every page beside the
-ceiling that it is held to.
+`node scripts/page-size.mjs` prints the size of every page and, beside
+each page of the table, what that page is held to.

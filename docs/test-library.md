@@ -1,9 +1,11 @@
-# The tests by subject: what each test file covers
+# The tests by subject: what is run and what it is compared with
 
-Each entry of this catalogue names a subject, links the file that
-tests it and says what the file runs and what the result is compared
-with. [How EvaCol is tested](testing.md) gives the command of each
-suite, what a pass establishes and what it leaves open.
+Each entry of this catalogue names a subject and says what its tests
+run and what the result is compared with, with a link to each test
+file. Every file under `test/evacol/` is on the page: those that no
+entry describes are in [a list of their own](#other-test-files).
+[How EvaCol is tested](testing.md) gives the command of each suite,
+what a pass establishes and what it leaves open.
 
 ## The library tests, subject by subject { #library-tests }
 
@@ -490,3 +492,96 @@ verify sharing, disposal, one-shot reads, watches, argument and frame
 isolation, skipped edits, dependent subscriptions and frame
 destruction. They also check that a subsequent transaction finds no
 live reader after release.
+
+## The other test files under `test/evacol/` { #other-test-files }
+
+`npm test` and `npm run test:release` run these files as well. Each is
+listed with what its tests cover.
+
+* [allocation_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/allocation_test.cljs):
+  new entities, from a map with no `:db/id` and from a negative
+  temporary ID, and the allocation mark that says which ID comes next:
+  after a failed transaction, over derived facts, in a snapshot and in
+  a load into an empty database.
+* [consumers_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/consumers_test.cljs):
+  projections of several attributes of the entities that match, with
+  many-valued attributes and rows of nine entries or more, hits of a
+  reverse index, and counts of entities, among them a count through a
+  reference.
+* [core_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/core_test.cljs):
+  `evacol.core` on a small database: the order and atomicity of a
+  transaction, query safety, a pull of named attributes for a missing
+  entity, a negation and a scalar input in a view, one query object
+  reused across schemas, derived attributes, views and inputs, a
+  closure with the views that depend on it, and the arrangements that
+  views share.
+* [edge_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/edge_test.cljs):
+  queries that cross the boundary between membership scans and
+  ordinary bindings, each checked against an answer worked out from
+  sets of facts: fresh joins on single keys, `false`, missing values
+  and many values, and the transitions between a membership test and a
+  join.
+* [flow_perf_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/flow_perf_test.cljs):
+  what the steps of a view keep: an edit that a predicate cancels
+  leaves the whole plan unchanged, and a step whose output is empty
+  still retains its new left input.
+* [histogram_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/histogram_test.cljs):
+  counts of entities in each group: an entity that belongs to many
+  groups, membership that is not a count of facts, filtered counts
+  over values that entities share, with the SIMD kernels off and on
+  and with and without a reverse index, and a change published only
+  for an actual transition.
+* [live_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/live_test.cljs):
+  the contract of the adapter for live queries, without real frames:
+  an index shared by relation and key until its last release, counts
+  of readers, a catch-up that is bounded, the edit budget of skipped
+  updates, the warning for a query that no adapter manages, and live
+  queries with an `or`, rules, a pulled column, a recursive pull and
+  each form of `:find` that follow edits and let go.
+* [load_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/load_test.cljs):
+  the load of a first batch beside the ordered editor: the two must
+  build the same database and fail with the same errors, also where
+  views and derived attributes exist. The reverse indexes that one
+  batch builds must equal those that single transactions build, and
+  the indexes are checked again after a random history.
+* [lookup_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/lookup_test.cljs):
+  naming an entity by a value: a lookup ref on a unique attribute, in
+  an edit, in `d/entid` and in `d/pull`, and a map or a temporary ID
+  that an upsert attribute resolves to an entity, with the clashes
+  that are refused, the allocation mark, views, a restore and a load
+  into an empty database.
+* [membership_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/membership_test.cljs):
+  membership tests and the joins that follow them: scans with
+  unsigned IDs and `false`, every comparison operator over every
+  numeric type against a plain filter of `d/datoms`, counts read from
+  codes, and each reader of a reverse index while a value gains and
+  loses entities.
+* [ordered_windows_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/ordered_windows_test.cljs):
+  what a window owes beside its value: it refuses what the same query
+  with no order refuses, a reader keeps the rows and the maps that
+  stay, a change costs the rows that moved, and the rows are kept in
+  chunks that split and join while an earlier database keeps its own.
+* [pages_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/pages_test.cljs):
+  the pages of the [entity directory](ea.md): a page that is promoted,
+  one that goes from sparse to dense and back, snapshots that stay
+  independent across page boundaries, and one directory change
+  published for each entity.
+* [snapshot_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/snapshot_test.cljs):
+  a snapshot that is printed, read back and restored, an edit compared
+  with its parent without walking a maintained index, a view dropped
+  from one database alone, and an arrangement that lives as long as a
+  view reads it.
+* [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
+  string columns: `d/string-block`, codes that widen and narrow on a
+  branch, replacements in batches that copy no unchanged column,
+  literal UTF-16 matching across layouts, how often a predicate is
+  evaluated over a dictionary, many-valued strings with a reverse
+  index, and values of the wrong type refused without coercion.
+* [text_scan_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/text_scan_test.cljs):
+  text scans in storage: direct and coded strings in one scan, several
+  matches for one entity, and an exact match over codes of every
+  width, for strings, keywords and values of type `:any`.
+
+[maintained.cljs](https://github.com/day8/evacol/blob/main/test/evacol/maintained.cljs)
+holds checks that the tests of maintained views share, and no test of
+its own.

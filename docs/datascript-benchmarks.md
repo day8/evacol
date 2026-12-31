@@ -1263,6 +1263,6 @@ Windows · Intel(R) Core(TM) Ultra 9 275HX · Node v26.13.0 · headless Chromium
   the rows in order and the block-size controls are specific to this
   comparison.
 * The harness checks full results outside the timers. The write cases
-  compare all final facts against the expected set. The [branching history](testing.md#branching-history)
+  compare all final facts against the expected set. The [branching history](test-library.md#datascript-browser-suite)
   checks intermediate states. The measurements exclude input construction,
   network traffic, serialisation and UI work.
