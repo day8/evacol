@@ -24,10 +24,10 @@
   (cond
     (or (keyword? x) (string? x) (boolean? x) (symbol? x) (uuid? x)
         (js/Number.isFinite x)) true
-    ;; A sorted map is refused and noted: = of a plain map and it throws
-    ;; when it cannot order a key of the plain map against its own.
-    (map? x) (and (not (record? x)) (not (and (sorted? x) (set! sorted-met x)))
-                  (every? immutable? (keys x)) (every? immutable? (vals x)))
+    ;; A sorted map is refused and noted: = of a plain map and it may throw.
+    (map? x) (if (sorted? x)
+               (do (set! sorted-met x) false)
+               (and (not (record? x)) (every? immutable? (keys x)) (every? immutable? (vals x))))
     (or (vector? x) (set? x) (persistent-list? x)) (every? immutable? x)
     :else false))
 
@@ -41,17 +41,19 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
+(defn- fits? [spec v] ((get valid (:type spec)) v))
+
 (defn- mismatch [spec a v]
   (set! sorted-met nil)
   (let [data {:attribute a :type (:type spec) :value v}]
-    ;; A sorted map is named if it is the first thing immutable? refuses in v.
-    (if (and (= :any (:type spec)) (not (immutable? v)) sorted-met)
+    ;; Asked again, the check notes a sorted map if that is what it refuses first.
+    (if (and (not (fits? spec v)) (some? sorted-met))
       (ex-info "A sorted map cannot be stored, so make it a plain map with (into {} m)"
                (assoc data :sorted sorted-met))
       (ex-info "Value does not match the attribute type" data))))
 
 (defn check-value [spec a v]
-  (when-not ((valid (:type spec)) v)
+  (when-not (fits? spec v)
     (throw (mismatch spec a v))))
 
 (defn add-attribute [db a spec]
@@ -586,7 +588,7 @@
            (let [ref? (= :ref (:type spec))
                  check (fn [found raw]
                          ;; A value that add-fact will refuse is not looked up.
-                         (let [v (if ref? (named-by db alloc pending raw) (when ((valid (:type spec)) raw) raw))
+                         (let [v (if ref? (named-by db alloc pending raw) (when (fits? spec raw) raw))
                                h (when (some? v) (holder db alloc pending a v))]
                            (cond
                              (nil? h) found
