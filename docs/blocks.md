@@ -525,7 +525,65 @@ When no case applies, the engine packs the block again.
 3. It writes a new block list that has the new blocks in place of the
    old one.
 
+A block of numbers or of distinct strings that holds the values of one
+entity is not packed when the transaction only gives that entity more
+values. The engine [copies it](#many-values) with the new values in
+front.
+
 </details>
+
+## A write to an entity with many values copies that entity's block { #many-values }
+
+An entity can have thousands of values of one
+[many-valued attribute](eav.md#many-values). A transaction that gives
+it a few more, or takes one away, costs a search and a copy of the
+entity's block, not a pass over its values.
+
+A transaction must know which of the values it is given the entity
+already has, because only the others are
+[changes](transaction-report.md#transaction-report). Up to eight
+values it reads into a set. For an entity with more than eight values
+of an attribute that is not unique, it asks about each value it is
+given.
+
+* A [reverse index](indexes.md#reverse-index) says in one probe that
+  the entity lacks a value. The probe is not a search, so a transaction
+  can add any number of new values without reading those the entity has.
+* Otherwise the rows of the entity are searched. Where the entity has
+  a block to itself, of numbers or of distinct strings, a search is
+  one scan of its values, and a transaction makes up to eight. A
+  transaction makes one search where the block has
+  [codes](#v-encoding), since the search compares the values of the
+  entity one by one, and where other entities share the block, since a
+  scan runs on through their rows.
+
+A transaction that would need one search more reads all the values
+into a set, as it does for an entity with few. So does a transaction
+that takes a second value away, or that both gives the entity values
+and takes one away.
+
+Storage then writes the block.
+
+* **Values added.** An entity with more values than the
+  [target](#block-size) has a block to itself. Its rows all have the
+  same ID, so sorting would move none of them. The engine copies the
+  old rows into new arrays behind the new values, and nothing is done
+  row by row.
+* **One value taken away**, as the transaction's only change to the
+  attribute. The engine finds the row by a search that starts at the
+  entity's first row and copies the arrays without that row, also when
+  other entities share the block.
+
+Three limits apply.
+
+* A block with codes is packed again when the entity gains a value.
+  It is packed again too when the value taken away had the only row
+  of its dictionary entry, or leaves the strings of the block distinct.
+* For a unique attribute the transaction reads all the values of the
+  entity, since a lookup ref and an upsert ask for them as a set.
+* Any other write takes the [general way](#updating): the block is
+  packed again when an entity that shares it gains a value, and when
+  values come and go in one transaction.
 
 ## `:block-size` sets the target rows in a block { #block-size }
 
