@@ -119,7 +119,7 @@
               (fail "Expected [entity known-attribute value]" clause))
             [a [e v]]))
         vars (set (filter variable? terms))
-        cols (vec (keep-indexed #(when (known? bound %2) %1) terms))
+        cols (filterv #(known? bound (terms %)) (range (count terms)))
         key-terms (mapv terms cols)
         access (cond
                  (empty? cols) :scan
@@ -225,7 +225,7 @@
     ;; A vector that lists nothing shares nothing: the or-join is a test
     ;; that some branch matches.
     (when (and join? (not (and (vector? shared) (every? variable? shared)
-                               (or (empty? shared) (apply distinct? shared)))))
+                               (= (count shared) (count (set shared))))))
       (fail "Expected (or-join [?variable …] branch …)" clause))
     (let [listed (set shared)
           compiled
@@ -359,7 +359,7 @@
         row (fn [positions items]
               (when (< (count items) (count positions))
                 (fail "A tuple input must be a vector, a list or a sequence with a value for each position" form))
-              (into [] (keep-indexed #(when (variable? %2) (nth items %1))) positions))
+              (into [] (keep #(when (variable? (nth positions %)) (nth items %))) (range (count positions))))
         elements (fn [value]
                    ;; Nil, a string, a number, a keyword and a JavaScript array
                    ;; or object are no collection.
@@ -382,24 +382,28 @@
         {:seed (zipmap (filter variable? form) (row form items)) :arg items})
       :else (fail "Expected an :in binding of ?x, [?x ...], [?x ?y] or [[?x ?y]]" form))))
 
-(defn- given-rows
-  "Give an input step the rows of its collection or relation: how many
-   there are, and the lookup on the positions already bound."
-  [step rows]
-  (let [cols (:cols step)]
-    (assoc step :elements (count rows) :given (group-by #(binding/pick % cols) rows))))
+(defn- read-inputs
+  "The inputs of a call as the :in bindings read them: the seed, the
+   collections and relations, and the arguments as a view keeps them. The
+   compiler and rebind both read them here. Scalar inputs alone need none
+   of the work for a collection or a relation."
+  [forms scalar? inputs]
+  (if scalar?
+    (if (every? facts/immutable? inputs)
+      [(zipmap forms inputs)]
+      (fail "Queries and inputs must use immutable finite values" :query))
+    (let [bindings (mapv bind-input forms inputs)]
+      [(into {} (keep :seed) bindings) (filterv :terms bindings) (mapv :arg bindings)])))
 
 (defn- input-step
-  "Join the rows of a collection or relation input. They never change, so
-   the lookup on the positions already bound is built here, once."
-  [bound {:keys [terms rows]}]
-  (let [cols (vec (keep-indexed #(when (contains? bound %2) %1) terms))
+  "Join the rows of a collection or relation input. bind gives the step
+   those rows, with the lookup on the positions already bound."
+  [bound {:keys [terms]}]
+  (let [cols (filterv #(contains? bound (terms %)) (range (count terms)))
         key-terms (mapv terms cols)]
-    (given-rows {:kind :input :access :given :terms terms :cols cols :elements 0
-                 :given nil
-                 :next-bound (into bound terms)
-                 :left-key (fn [b] (binding/pick #(get b %) key-terms))}
-                rows)))
+    {:kind :input :access :given :terms terms :cols cols
+     :next-bound (into bound terms)
+     :left-key (fn [b] (binding/pick #(get b %) key-terms))}))
 
 (defn- compile-where
   "One step for each clause, in the order written, and one for each
@@ -433,18 +437,23 @@
     ;; :with shows its variables. Unseen, its elements change nothing.
     (reduce join acc (filter #(some shown (:terms %)) (:pending acc)))))
 
+(defn- scan-test
+  "[op k] when a step compares v, the value of a column of type kind, with
+   a constant or with an input, and the column can scan for the comparison."
+  [seed kind v step]
+  (let [[op x y] (:expr step)
+        k (resolve-term seed y)]
+    (when (and (= x v) (or (not (variable? y)) (contains? seed y)) (cmp/scannable? kind op k))
+      [op k])))
+
 (defn- select-scan [db seed [p guard :as steps]]
   ;; Scan an initial comparison directly on typed buffers or dictionary entries.
   ;; Keep the ordinary expression in the differential program for later edits.
-  (let [[op t y] (:expr guard)
-        c (resolve-term seed y)
-        [e v] (:terms p)]
-    (if (and (= :scan (:access p)) (not (:negative? p))
-             (contains? (:tables db) (:source p))
-             (variable? v) (= t v) (not= e v)
-             (or (not (variable? y)) (contains? seed y))
-             (cmp/scannable? (get-in db [:schema (:source p) :type]) op c))
-      (assoc-in steps [0 :scan-filter] [op c])
+  (let [[e v] (:terms p)]
+    (if-let [tested (and (= :scan (:access p)) (not (:negative? p))
+                         (contains? (:tables db) (:source p)) (variable? v) (not= e v)
+                         (scan-test seed (get-in db [:schema (:source p) :type]) v guard))]
+      (assoc-in steps [0 :scan-filter] tested)
       steps)))
 
 (defn- prune-bindings [steps clauses find with]
@@ -493,14 +502,15 @@
       copy)))
 
 (defn- whole
-  "What a :limit or an :offset section asks for: the whole number, zero or
-   more, that is written there or given to its :in variable. Nil when
-   there is no section, and false for anything else."
-  [seed section]
+  "What the :limit or the :offset section, k, asks for: the whole number,
+   zero or more, that is written there or given to its :in variable. Nil
+   when there is no section."
+  [seed section k]
   (when section
-    (let [x (first section)
-          n (if (variable? x) (get seed x) x)]
-      (and (= 1 (count section)) (js/Number.isSafeInteger n) (>= n 0) n))))
+    (let [n (resolve-term seed (first section))]
+      (when-not (and (= 1 (count section)) (js/Number.isSafeInteger n) (>= n 0))
+        (fail (amount k) (into [k] section)))
+      n)))
 
 (defn- first-rows
   "The limit of a window. The scalar and the tuple form show one row."
@@ -508,17 +518,11 @@
   (if single? (min 1 (or limit 1)) limit))
 
 (defn- window-spec
-  "What :order-by, :limit and :offset ask of the rows that :find names. An
-   order term is an element of :find as it is written there, which is
-   ascending, or that element with :asc or :desc. A limit or an offset is a
-   whole number, or an :in variable that is given one. The scalar and the
-   tuple form show the first row, so they keep a window of one."
-  [find seed order-by limit offset single?]
-  (let [given (fn [section k]
-                (let [n (whole seed section)]
-                  (when (false? n) (fail (amount k) (into [k] section)))
-                  n))
-        place (fn [element] (some #(when (= element (nth find %)) %) (range (count find))))
+  "What :order-by asks of the rows that :find names. An order term is an
+   element of :find as it is written there, which is ascending, or that
+   element with :asc or :desc. bind gives the window its size."
+  [find order-by]
+  (let [place (fn [element] (some #(when (= element (nth find %)) %) (range (count find))))
         by (mapv (fn [term]
                    (let [pair? (and (vector? term) (= 2 (count term))
                                     (contains? #{:asc :desc} (second term)))
@@ -530,14 +534,13 @@
                      (when (nil? (place element))
                        (fail "An :order-by term must be an element of :find. Add it to :find to order by it" term))
                      [element (if pair? (second term) :asc)]))
-                 order-by)
-        limit (given limit :limit)]
+                 order-by)]
     (when (and (some? order-by) (empty? order-by))
       (fail "Expected at least one term after :order-by" :order-by))
-    (when-not (or (empty? by) (apply distinct? (map first by)))
+    (when-not (= (count by) (count (set (map first by))))
       (fail "An :order-by names each element once" (into [:order-by] order-by)))
     (assoc (ordered/compile (mapv (fn [[element direction]] [(place element) direction]) by)
-                            (count find) (first-rows single? limit) (given offset :offset))
+                            (count find) nil nil)
            :by by)))
 
 (defn- without
@@ -545,6 +548,36 @@
    the rules stand."
   [xs at]
   (let [xs (vec xs)] (into (subvec xs 0 at) (subvec xs (inc at)))))
+
+(defn- bind
+  "A plan with the inputs of one call, as read-inputs read them. A fresh
+   query keeps the plan of a query and gives it the inputs of each call.
+   Everything in a plan that comes from the value of an input is set
+   here: the seed, the rows of each input step with the lookup on the
+   positions already bound, the filter of a first scan and the size of a
+   window. Nothing else in a plan reads a value: the steps, their access
+   paths and :find depend on which variables the inputs bind, and those
+   are in the query."
+  [db plan [seed relations]]
+  (let [[_ _ limit offset single?] (:rebind plan)
+        steps (:steps plan)
+        ;; The plan may be one that was compiled for other values.
+        steps (if (:scan-filter (nth steps 0)) (update steps 0 dissoc :scan-filter) steps)
+        steps (cond->> steps
+                (seq relations)
+                (mapv (fn [{:keys [kind terms cols] :as step}]
+                        (if (= :input kind)
+                          (let [rows (some #(when (= terms (:terms %)) (:rows %)) relations)]
+                            (assoc step :elements (count rows)
+                                   :given (group-by #(binding/pick % cols) rows)))
+                          step))))]
+    (cond-> (assoc plan :seed seed :steps (select-scan db seed steps))
+      ;; A plan bound before holds the size of its window, unless an input gives it.
+      (and (:ordered plan)
+           (or (not (contains? plan :seed)) (variable? (first limit)) (variable? (first offset))))
+      (update :ordered assoc
+              :limit (first-rows single? (whole seed limit :limit))
+              :offset (or (whole seed offset :offset) 0)))))
 
 (defn compile-query [db query inputs]
   (let [query (data-query query)
@@ -569,28 +602,19 @@
                   where)
           forms (if rules? (without forms at) forms)
           inputs (if rules? (without inputs at) inputs)
-          ;; The :in bindings. The name forms is given to the clauses below.
-          bound-by forms
-          ;; Scalar inputs alone need none of the work below for a
-          ;; collection or a relation, which joins through a step of its own.
           scalar? (every? variable? forms)
-          _ (when (and scalar? (not (every? facts/immutable? inputs)))
-              (fail "Queries and inputs must use immutable finite values" :query))
-          bindings (when-not scalar? (mapv bind-input forms inputs))
-          seed (if scalar? (zipmap forms inputs) (into {} (keep :seed) bindings))
-          relations (when-not scalar? (not-empty (filterv :terms bindings)))
+          [seed relations copies :as read] (read-inputs forms scalar? inputs)
           names (if scalar? forms (filter variable? (flatten forms)))
-          _ (when-not (or (nil? (next names)) (apply distinct? names))
+          _ (when-not (= (count names) (count (set names)))
               (fail "An :in variable is bound twice" query))
-          given (if scalar? (set forms) (set (keys seed)))
+          given (set (keys seed))
           ;; A form other than plain rows is a way to show the rows found.
           shown (when (shape/marked? find named strs syms) (shape/compile find named strs syms query))
           find (if shown (:find shown) find)
           ;; An order and a window apply to the rows that :find names.
           windowed? (or order-by limit offset)
           single? (and windowed? (contains? #{:scalar :tuple} (get-in shown [:shape :form])))
-          window (when windowed?
-                   (window-spec find seed order-by limit offset single?))
+          window (when windowed? (window-spec find order-by))
           ;; A pulled column is found as the ID of its entity. A pattern
           ;; that is an input is read into the plan, which then serves no
           ;; other pattern.
@@ -598,8 +622,8 @@
           fixed? (and pulls (some #(and (pulled/element? %) (contains? seed (last %))) find))
           find (if pulls (:find pulls) find)
           env {:db db :params given :ids (volatile! 0)}
-          {:keys [steps forms]}
-          (if relations
+          {:keys [steps] clauses :forms}
+          (if (seq relations)
             (compile-where env given relations where (live-variables [find with]))
             {:forms where
              :steps (reduce (fn [steps clause]
@@ -608,58 +632,39 @@
           {:keys [kind source access terms negative? cols]} (first steps)
           [e v] terms
           projection (project/compile-find find (or with []) (:next-bound (peek steps)))
-          plan {:query query :seed seed :width (count find)
-                :steps (prune-bindings (select-scan db seed steps) forms find with)
-                :deps (into #{} (keep :source)
-                            (if (some #(= :or (:kind %)) steps) (all-steps steps) steps))
-                :projection projection}
-          plan
-      (cond
-        scalar?
-        (if (and (= 1 (count steps)) (= access :scan) (not negative?)
-                 (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
-                 (histogram/fits? find e v))
-          (assoc plan :histogram source)
-          plan)
-        ;; No element, so no match can ever start.
-        (some #(empty? (:rows %)) relations)
-        (assoc plan :inputs (mapv :arg bindings) :void? true)
-        :else
-        (cond-> (assoc plan :inputs (mapv :arg bindings))
-          ;; A fresh query may answer a leading collection one element at a
-          ;; time. The answers unite as sets when there is no aggregate, or
-          ;; when the collection's variables are grouping keys, so that no
-          ;; two elements share a group.
-          (and (= :input kind) (empty? cols) (next steps)
-               (or (nil? (:basis projection)) (every? (set (:keys projection)) terms)))
-          (assoc :each? true)
-          (and (= 1 (count steps)) (= access :scan) (not negative?)
-               (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
-               (histogram/fits? find e v))
-          (assoc :histogram source)))]
-      (cond-> (if pulls (pulled/attach db plan (:pulls pulls)) plan)
-        shown (assoc :shape (:shape shown))
-        window (assoc :ordered window)
-        ;; What rebind needs to give the plan other inputs: the :in
-        ;; bindings, and the window when an input sets its size. A plan
-        ;; for a collection with no element has no steps worth keeping.
-        (not (or fixed? (:void? plan)))
-        (assoc :rebind {:forms bound-by :scalar? scalar?
-                        :window (when (or (variable? (first limit)) (variable? (first offset)))
-                                  [limit offset single?])})
+          ;; No element, so no match can ever start.
+          void? (some #(empty? (:rows %)) relations)
+          plan (cond-> {:query query :width (count find)
+                        :steps (prune-bindings steps clauses find with)
+                        :deps (into #{} (keep :source)
+                                    (if (some #(= :or (:kind %)) steps) (all-steps steps) steps))
+                        :projection projection
+                        ;; What reads the inputs of a call: the :in bindings, whether
+                        ;; each is a scalar, and what sets the size of a window.
+                        :rebind [forms scalar? limit offset single?]}
+                 copies (assoc :inputs copies)
+                 void? (assoc :void? true)
+                 ;; A fresh query may answer a leading collection one element at a
+                 ;; time. The answers unite as sets when there is no aggregate, or
+                 ;; when the collection's variables are grouping keys, so that no
+                 ;; two elements share a group.
+                 (and (not void?) (= :input kind) (empty? cols) (next steps)
+                      (or (nil? (:basis projection)) (every? (set (:keys projection)) terms)))
+                 (assoc :each? true)
+                 (and (not void?) (= 1 (count steps)) (= access :scan) (not negative?)
+                      (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
+                      (histogram/fits? find e v))
+                 (assoc :histogram source)
+                 shown (assoc :shape (:shape shown))
+                 window (assoc :ordered window))]
+      (cond-> (bind db (if pulls (pulled/attach db plan (:pulls pulls)) plan) read)
+        ;; Only a plan that serves other inputs is kept: not one that holds
+        ;; a pattern from an input, nor one that has nothing to run.
+        (or fixed? void?) (dissoc :rebind)
         ;; The plan keeps its own copy of the rules among its inputs, where
         ;; % stands, so that a view can be built again from what it holds.
-        rules? (as-> plan
-                     (let [others (or (:inputs plan) (vec inputs))]
-                       (assoc plan :rules at
-                              :inputs (into (conj (subvec others 0 at) rules) (subvec others at)))))))))
-
-;; A fresh query keeps the plan of a query and gives it the inputs of each
-;; call. Everything in a plan that comes from the value of an input is set
-;; by rebind: the seed, the rows of each input step, the filter of a first
-;; scan and the size of a window. Nothing else in compile-query reads a
-;; value: the steps, their access paths and :find depend on which
-;; variables the inputs bind, and those are in the query.
+        rules? (assoc :rules at :inputs (let [others (or copies (vec inputs))]
+                                          (into (conj (subvec others 0 at) rules) (subvec others at))))))))
 
 (defn unbound
   "A plan without the values of the inputs it was compiled for. A fresh
@@ -672,36 +677,18 @@
 
 (defn rebind
   "The plan of a query for the inputs of another call, from the plan it
-   compiled to, or nil when the query has to be compiled for them. The
-   inputs are read and checked as the compiler reads them. Whatever the
-   compiler would refuse or would compile to another plan gives nil, so
-   that the compiler says what it always said: another number of inputs,
-   a scalar that is not immutable, a limit or an offset that is no whole
-   number, and a collection with no element."
+   compiled to. The inputs are read and checked as the compiler reads
+   them, and what it refuses is refused here in its words. Nil when the
+   query has to be compiled for them: for another number of inputs, which
+   the compiler refuses, and for a collection with no element, which
+   compiles to another plan."
   [db plan inputs]
-  (let [{:keys [forms scalar? window]} (:rebind plan)
+  (let [[forms scalar?] (:rebind plan)
         at (:rules plan)]
     (when (== (count inputs) (cond-> (count forms) at inc))
-      (let [args (if at (without inputs at) inputs)]
-        (when (or (not scalar?) (every? facts/immutable? args))
-          (let [bindings (when-not scalar? (mapv bind-input forms args))
-                relations (when bindings (filterv :terms bindings))
-                seed (if scalar? (zipmap forms args) (into {} (keep :seed) bindings))
-                [limit offset single?] window
-                limit (whole seed limit)
-                offset (whole seed offset)]
-            (when-not (or (false? limit) (false? offset) (some #(empty? (:rows %)) relations))
-              (let [rows (into {} (map (juxt :terms :rows)) relations)
-                    steps (:steps plan)
-                    ;; The plan may be one that was compiled for other values.
-                    steps (if (:scan-filter (nth steps 0)) (update steps 0 dissoc :scan-filter) steps)
-                    steps (cond->> steps
-                            (seq relations)
-                            (mapv #(if (= :input (:kind %)) (given-rows % (get rows (:terms %))) %)))]
-                (cond-> (assoc plan :seed seed :steps (select-scan db seed steps))
-                  (:inputs plan) (dissoc :inputs)
-                  window (update :ordered assoc :limit (first-rows single? limit)
-                                 :offset (or offset 0)))))))))))
+      (let [[_ relations :as read] (read-inputs forms scalar? (if at (without inputs at) inputs))]
+        (when-not (some #(empty? (:rows %)) relations)
+          (dissoc (bind db plan read) :inputs))))))
 
 (defn blank
   "What a query gives when it finds nothing, read from its :find alone."
@@ -809,15 +796,11 @@
         (let [{:keys [source negative? terms retain]} (get steps i)
               [e v] terms
               guard (get steps (inc i))
-              [op x y] (:expr guard)
-              k (resolve-term seed y)
               after (get steps (+ i 2))
-              [op2 x2 y2] (:expr after)
-              k2 (resolve-term seed y2)
               kind (get-in db [:schema source :type])
-              fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
+              [op k :as tested] (scan-test seed kind v guard)
+              [op2 k2 :as twice] (scan-test seed kind v after)
               drops? (fn [step] (and (:retain step) (not (some #{v} (:retain step)))))
-              tested? (and (= x v) (fixed? y) (cmp/scannable? kind op k))
               scan (when (and (= e entity) (not negative?) (not= e v)
                               (contains? (:tables db) source))
                      (cond
@@ -825,10 +808,8 @@
                        (or (not (variable? v)) (contains? seed v))
                        [source '= (resolve-term seed v)]
                        (and retain (not (some #{v} retain))) [source nil nil]
-                       (and tested? (drops? guard)) [source op k]
-                       (and tested? (= x2 v) (fixed? y2) (drops? after)
-                            (cmp/scannable? kind op2 k2))
-                       [source op k op2 k2]))]
+                       (and tested (drops? guard)) [source op k]
+                       (and tested twice (drops? after)) [source op k op2 k2]))]
           (if scan
             ;; A scan with a comparison takes its guards with it.
             (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan))
@@ -1109,16 +1090,9 @@
                 [e v] terms
                 table (get-in db [:tables source])
                 free? (and (variable? v) (not (contains? seed v)))
-                [op x y] (:expr (get steps (inc i)))
-                k (resolve-term seed y)
-                fixed? (fn [t] (or (not (variable? t)) (contains? seed t)))
-                guarded? (and free? (= x v) (fixed? y)
-                              (cmp/scannable? (:type table) op k))
+                [op k :as guarded?] (when free? (scan-test seed (:type table) v (get steps (inc i))))
                 ;; A second comparison of the same value, as in a range.
-                [op2 x2 y2] (:expr (get steps (+ i 2)))
-                k2 (resolve-term seed y2)
-                twice? (and guarded? (= x2 v) (fixed? y2)
-                            (cmp/scannable? (:type table) op2 k2))]
+                [op2 k2 :as twice?] (when guarded? (scan-test seed (:type table) v (get steps (+ i 2))))]
             (cond
               (and table (= entity e) (not negative?)
                    (not (get-in db [:schema source :many?]))
