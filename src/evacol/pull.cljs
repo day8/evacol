@@ -646,7 +646,8 @@
       ;; A lookup ref stands for the ID of its entity. One that names no
       ;; entity gives nil, as an ID that no entity has does. A number is
       ;; told from a vector by its type, which costs less than asking it.
-      (.some ids #(and (not (number? %)) (vector? %)))
+      (loop [i 0] (and (< i n) (or (let [e (aget ids i)] (and (not (number? e)) (vector? e)))
+                                   (recur (inc i)))))
       (let [find (facts/resolver db)
             found (.map ids #(if (vector? %) (or (find %) nobody) %))
             pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
