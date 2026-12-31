@@ -143,7 +143,7 @@ ClojureScript build.
   [removal tests](https://github.com/day8/evacol/blob/main/test/evacol/trim_test.cljs)
   take rows out of blocks of numbers, keywords and strings, of one
   value and of many, and pin
-  [which arrays the shorter block shares](blocks.md#updating): the
+  [which arrays the shorter block shares](block-reuse.md#removals): the
   dictionary while every entry is in use, and for strings while one
   repeats. Generated removals at three block sizes are compared with
   a plain set of facts. The
@@ -192,7 +192,7 @@ ClojureScript build.
   type `:any`, and a transaction that both adds a value and retracts
   another. The search of the entity's rows is not in this count. Two
   more tests count it. A transaction of 320 writes to one entity
-  [searches its values](blocks.md#many-values) eight times where the
+  [searches its values](block-reuse.md#many-values) eight times where the
   entity has a block of numbers or of distinct strings to itself, and
   once where the values lie behind a dictionary or the entity shares
   its block, and then reads them into a set. So does a transaction

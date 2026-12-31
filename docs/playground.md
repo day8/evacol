@@ -107,7 +107,7 @@ the same selected database as the panels above.
 | --- | --- |
 | **Office**, **Name** | Choose the attribute whose block is displayed, `:office` or `:name`. |
 | **Starts with** | The prefix to search for. It begins as `S` for offices and `B` for names. The search is case-sensitive, and an empty prefix matches everyone. |
-| **Dictionary** or **Direct strings** | The kind of [string column](blocks.md#string-columns) the block uses: a dictionary for `:office`, which has three distinct strings in six rows, and direct strings for `:name`, which has six. |
+| **Dictionary** or **Direct strings** | The kind of [string column](block-values.md#string-columns) the block uses: a dictionary for `:office`, which has three distinct strings in six rows, and direct strings for `:name`, which has six. |
 | **1 · Test each office once**, **1 · Test each name once** | The distinct strings held by the block, with those that begin with the prefix highlighted. An office shows its code and the number of people there, read from the `:office-counts` view. A name shows its position. |
 | **2 · Follow the matching codes**, **2 · Use matching positions** | One card for each row of the block, giving the employee's ID and name with the code or position stored for that row. The highlighted rows are the result of a fresh `d/q` for the prefix. |
 | The summary | The number of matching employees, and the column's size as [typed bytes](blocks.md#measuring) and string slots: 6 and 3 for `:office`, 0 and 6 for `:name`. |
