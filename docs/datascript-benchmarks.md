@@ -889,7 +889,7 @@ EvaCol had the shortest bulk load. Its
 [initial loader](saving.md#load-an-initial-batch) packs the columns
 directly from the staged additions. These timings cover a vector loaded
 before any query is active. With separate transactions, each new
-database [must leave its parent intact](blocks.md#updating). Changing
+database [must leave its parent intact](block-updates.md#updating). Changing
 several attributes of a person in one transaction also lets the
 [entity directory](ea.md#entity-directory) publish a single final field
 set for that person. A batch suits edits whose readers can wait for the
@@ -912,7 +912,7 @@ the run.
 <!-- /results:blocks -->
 
 These EvaCol controls change only the target
-[block size](blocks.md#block-size). The same 1,024 people are added, or
+[block size](block-updates.md#block-size). The same 1,024 people are added, or
 half of them removed. A smaller block can reduce copying during an
 edit. It can also mean visiting more blocks during a scan, which this
 table does not time. A choice of block size needs both workloads

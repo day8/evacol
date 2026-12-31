@@ -265,9 +265,10 @@ For example, a reverse index on `:salary` maps `95000` to `#{102}`.
 
 An edit has to update every structure that contains the changed fact.
 With covering indexes, that is every order the fact appears in. In
-EvaCol it is one block of one EV table, plus the reverse index if
-the attribute has one. The entity directory changes only when an
-entity gains or loses an attribute.
+EvaCol it is one [block](blocks.md#blocks) of one EV table, a piece
+of 512 rows by default, plus the reverse index if the attribute has
+one. The entity directory changes only when an entity gains or loses
+an attribute.
 
 For example, suppose Bob gets a raise to $105,000, the same as Nora.
 A database with all three covering orders removes
