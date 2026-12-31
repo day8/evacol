@@ -80,7 +80,7 @@
          (fail (str "The head of rule " rule " can begin with a vector of the variables that arrive bound, "
                     "as in [(" rule " [?a ?b] ?c) …]. The vector comes first and holds at least one variable")
                definition))
-       (when-not (and (every? variable? params) (apply distinct? params))
+       (when-not (and (every? variable? params) (= (count params) (count (set params))))
          (fail (str "The head of rule " rule " lists each of its variables once, and holds no constant. "
                     "A value is tested in the body, as in [(= ?x 1)], or given by the call")
                definition))
