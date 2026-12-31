@@ -586,7 +586,22 @@ listed with what its tests cover.
   a snapshot that is printed, read back and restored, an edit compared
   with its parent without walking a maintained index, a view dropped
   from one database alone, and an arrangement that lives as long as a
-  view reads it.
+  view reads it. The other tests are about the facts of a snapshot,
+  with a single-valued and a many-valued attribute of each type. The
+  same facts are built by the loader, by the ordered editor, an entity
+  at a time, with additions and retractions on the way, and through a
+  restore. Each single-valued attribute must be stored in entity ID
+  order by every route. Each vector of a snapshot must be the table as
+  it is stored, and the snapshots must be equal once each vector is
+  made a set, while the snapshots themselves must differ, because the
+  routes do not store the values of one entity in one order. A
+  snapshot must survive text with values of every type, restore the
+  facts, the views, the derived attributes, the closures and the
+  allocation mark, and be read with its vectors in any order.
+  `d/restore` must refuse, by its own message, a set where a vector
+  belongs, a pair that is not a vector of two, two pairs for one
+  entity of a single-valued attribute, an entity or a reference that
+  is no ID, a value of another type and a snapshot without `:max-id`.
 * [sorted_map_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/sorted_map_test.cljs):
   a sorted map refused by name under `:any`: as the value itself and
   inside a map, a map of ten entries, a sorted map, a vector, a list
