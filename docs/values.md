@@ -121,13 +121,23 @@ itself, as a key or a value of a map, or as an element of a vector, a
 list or a set. A database compares the values it holds with `=`, and
 ClojureScript's `=` throws when it looks a key of a plain map up in a
 sorted map that cannot order the key against its own, as
-`(= {:y 1} (sorted-map 5 1))` does. `(into {} m)` gives a plain map
-with the same entries, and that map is accepted. A sorted set is
-accepted as it is: `=` of a plain set and a sorted set gives `false`
-where that of the two maps throws.
+`(= {:y 1} (sorted-map 5 1))` does. A sorted set is accepted as it
+is: `=` of a plain set and a sorted set gives `false` where that of
+the two maps throws.
+
+The remedy is for the sorted map itself, wherever it stands.
+`(into {} m)` gives a plain map with the same entries, and the value
+that holds this map in its place is accepted. On a value that only
+holds a sorted map, `into` changes nothing. So the data of the error
+holds the sorted map that was found, under `:sorted`, beside the
+whole value under `:value`. A value that holds several sorted maps is
+rejected for one of them at a time, and where one sorted map holds
+another, the outer one is found first.
 
 The first transaction below is rejected, and its message names the
-remedy. The second stores the same entries in a plain map.
+remedy. The second stores the same entries in a plain map. The third
+gives the sorted map inside a vector, and the data of its error holds
+the map to make plain.
 
 ```clojure
 (def notes (d/empty-db {:note {:type :any}}))
@@ -139,6 +149,14 @@ remedy. The second stores the same entries in a plain map.
 
 (vec (d/datoms (d/db-with notes [[:db/add 1 :note (into {} by-key)]]) :note))
 ;; => [[1 {:a 1 :b 2}]]
+
+(def found
+  (try (d/db-with notes [[:db/add 1 :note [:x by-key]]])
+       (catch :default error (:sorted (ex-data error)))))
+
+(identical? found by-key) ;; => true
+(vec (d/datoms (d/db-with notes [[:db/add 1 :note [:x (into {} found)]]]) :note))
+;; => [[1 [:x {:a 1 :b 2}]]]
 ```
 
 A specification may also set five options.

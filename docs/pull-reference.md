@@ -225,7 +225,7 @@ lookup ref of its collection.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Pull expects an attribute vector` | The pattern is not a vector. A list or a set of attributes is refused, and so is a single keyword. | [The pattern](pull.md#attribute-vector) |
-| `Unknown attribute` | An element is a keyword that the schema does not declare, or a value that is no element at all, such as a string or a vector. The key of a map, or the attribute of a lookup ref, is not declared. | [The pattern](pull.md#attribute-vector) |
+| `Unknown attribute` | An element is a keyword that the schema does not declare, or a value that is no element at all, such as a string, a vector or a sorted map: a map in a pattern is a plain one. The key of a map, or the attribute of a lookup ref, is not declared. | [The pattern](pull.md#attribute-vector) |
 | `A nested pull needs a reference attribute` | The key of a map is a declared attribute whose type is not `:ref`. | [Nested maps](pull-references.md#nested) |
 | `A reverse pull needs a reference attribute` | An underscore stands before an attribute whose type is not `:ref`, as an element or as the key of a map. | [Reverse references](pull-references.md#reverse) |
 | `A map in a pull needs a pattern, ... or a depth` | The value of a map is not a vector, `...` or a positive integer, as in `{:manager :name}` and `{:manager 0}`. | [Nested maps](pull-references.md#nested) and [recursion](pull-recursion.md#recursion) |

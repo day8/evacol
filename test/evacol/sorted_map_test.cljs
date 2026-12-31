@@ -12,6 +12,7 @@
   {:note {:type :any} :notes {:type :any :many? true}
    :key {:type :any :unique? true}
    :slug {:type :any :unique? true :upsert? true}
+   :slugs {:type :any :many? true :unique? true :upsert? true}
    :name {:type :string} :boss {:type :ref}})
 
 (def ^:private refused
@@ -30,7 +31,7 @@
 (defn- held-facts
   "A transaction that puts one value under every attribute of type :any."
   [v]
-  [{:db/id 1 :note v :notes [v] :key v :slug v :name "one"}
+  [{:db/id 1 :note v :notes [v] :key v :slug v :slugs [v] :name "one"}
    {:db/id 2 :name "two" :boss 1}])
 
 (defn- held
@@ -56,15 +57,34 @@
   [f]
   (try [:ok (f)] (catch :default e [:threw (ex-message e)])))
 
+;; Nine entries, so that one more makes a map of ten.
+(def ^:private wide (zipmap (range 9) (range 9)))
+
 (def ^:private places
-  "Where a sorted map can stand in a value."
+  "Where a sorted map can stand in a value: a name and the value made
+   around a map. The last place is itself a sorted map, so it has a third
+   item, which makes the plain value of the same shape."
   [["the value itself" identity]
    ["a value of a map" (fn [m] {:k m})]
    ["a key of a map" (fn [m] {m 1})]
    ["an element of a vector" (fn [m] [:a m])]
    ["an element of a set" (fn [m] #{:a m})]
    ["an element of a list" (fn [m] (list :a m))]
-   ["three levels down" (fn [m] {:a [{:b #{m}}]})]])
+   ["three levels down" (fn [m] {:a [{:b #{m}}]})]
+   ["a value of a map of ten entries" (fn [m] (assoc wide :k m))]
+   ["a value of a sorted map" (fn [m] (sorted-map :a m)) (fn [m] {:a m})]])
+
+(defn- plainly
+  "The value that a place makes around a plain map."
+  [[_ wrap plain] m]
+  ((or plain wrap) m))
+
+(defn- told
+  "The data of the refusal of v under a, where m is the sorted map that v
+   was made around. The walk stops at the first sorted map on its way
+   down, which is v itself when v is one."
+  [a v m]
+  {:attribute a :type :any :value v :sorted (if (sorted? v) v m)})
 
 (def ^:private writes
   "A transaction that would store v, and the attribute it would be stored
@@ -77,67 +97,129 @@
    ["a collection of values in a map" :notes (fn [v] [{:db/id 3 :notes [:a v]}])]
    ["a unique attribute" :key (fn [v] [{:db/id 3 :key v}])]
    ["an upsert value" :slug (fn [v] [{:slug v :name "new"}])]
+   ["an upsert value under a temporary ID" :slug (fn [v] [{:db/id -1 :slug v :name "new"}])]
+   ["an upsert value after another map" :slug
+    (fn [v] [{:name "other"} {:db/id -1 :slug v :name "new"}])]
+   ["a collection of upsert values" :slugs (fn [v] [{:slugs [:a v] :name "new"}])]
    ["the last edit of several" :note
     (fn [v] [{:db/id 3 :name "three"} [:db/add 4 :note {:q 9}] [:db/add 5 :note v]])]])
 
 (deftest a-transaction-refuses-a-sorted-map-wherever-it-stands
   (is (thrown-with-msg? js/Error #"Cannot compare :y to 5" (= {:y 1} odd)))
   (is (== (hash {:y 1}) (hash twin)))
-  (doseq [[kind db] [["an empty database" (d/empty-db schema)] ["a database with facts" (held)]]
+  ;; The database with facts holds the plain value of the same shape under
+  ;; every attribute, which is the value that a search for the one given
+  ;; compares it with. A map of up to eight entries compares its own values
+  ;; with the other map's, its own first, and a sorted map there throws
+  ;; nothing. A map of more entries and a sorted map compare the other
+  ;; map's value first, so in the last two places = of the value given and
+  ;; the value held throws. An entity map looks its upsert values up before
+  ;; any of its facts is read, to find the entity they belong to.
+  (doseq [place (take-last 2 places)
+          m [odd twin]]
+    (is (thrown-with-msg? js/Error #"Cannot compare :y to"
+                          (= ((second place) m) (plainly place {:y 1})))
+        (first place)))
+  (doseq [[label wrap :as place] places
+          [kind db] [["an empty database" (d/empty-db schema)]
+                     ["a database that holds the plain value" (held (plainly place {:y 1}))]]
           :let [before (d/snapshot db)]
-          [form a tx] writes
-          [place wrap] places
           m [odd twin]
           :let [v (wrap m)]
+          [form a tx] writes
           [by write] appliers]
-    (testing (str kind ", " by ", " form ", " place ", " (pr-str m))
-      (is (= [refused {:attribute a :type :any :value v}]
-             (failure #(write db (tx v)))))
+    (testing (str kind ", " by ", " form ", " label ", " (pr-str m))
+      (is (= [refused (told a v m)] (failure #(write db (tx v)))))
       (is (= before (d/snapshot db))))))
 
-(deftest a-sorted-map-a-thousand-levels-down-is-named
-  ;; The name comes from a walk of the whole refused value. A value nested
-  ;; this deep is walked to its end, whether each level holds the next one
-  ;; alone or before another element, and a value refused for another
-  ;; reason keeps the message it had.
+(deftest a-deep-or-a-wide-value-keeps-its-refusal
+  ;; The name comes from a walk of the whole refused value, which keeps
+  ;; what it has yet to read in an array and enters each collection once.
+  ;; So a value that is refused at its first element keeps that refusal
+  ;; when the element beside it is a chain of 100,000 levels, a vector of
+  ;; a million numbers, or 24 levels that each hold the next one twice,
+  ;; which is 24 vectors at sixteen million places. A sorted map at the
+  ;; end of each is still found. A level of the chain holds the next one
+  ;; before another element. None of these values is printed or compared
+  ;; here, which would descend on the call stack.
   (let [db (held)
-        alone (fn [x] (reduce (fn [v _] [v]) x (range 1000)))
-        before (fn [x] (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) x (range 1000)))
-        said (fn [v] (first (failure #(d/db-with db [[:db/add 3 :note v]]))))]
-    (doseq [[shape nest] [["alone" alone] ["before another element" before]]]
-      (testing shape
-        (is (= refused (said (nest odd))))
-        (is (= "Value does not match the attribute type" (said (nest ##NaN))))
-        (is (= "Value does not match the attribute type" (said (nest (js-obj)))))
-        (is (nil? (said (nest {:y 1}))))))))
+        chain (fn [end] (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) end (range 100000)))
+        wide (fn [end] (conj (vec (range 1000000)) end))
+        shared (fn [end] (reduce (fn [v _] [v v]) [end] (range 24)))
+        routes [["[:db/add e a v] by d/with" :note (fn [v] (d/with db [[:db/add 3 :note v]]))]
+                ["[:db/add e a v] by d/db-with" :note (fn [v] (d/db-with db [[:db/add 3 :note v]]))]
+                ["an upsert value" :slug (fn [v] (d/with db [{:slug v :name "new"}]))]
+                ["[:db/retract e a v]" :note (fn [v] (d/with db [[:db/retract 1 :note v]]))]
+                ["d/entid" :key (fn [v] (d/entid db [:key v]))]]]
+    (doseq [[shape make] [["a chain" chain] ["a wide vector" wide] ["a shared vector" shared]]
+            [end message] [[:end "Value does not match the attribute type"] [odd refused]]
+            :let [v [##NaN (make end)]]
+            [route a run] routes]
+      (testing (str shape ", " route ", " (pr-str end))
+        (let [start (js/Date.now)
+              [said data] (failure #(run v))
+              ms (- (js/Date.now) start)]
+          (is (= message said))
+          (is (= [a :any] [(:attribute data) (:type data)]))
+          ;; true? keeps a failure from printing the value.
+          (is (true? (identical? v (:value data))))
+          (is (true? (if (= :end end) (not (contains? data :sorted)) (identical? odd (:sorted data)))))
+          (is (< ms 1000) "a refusal takes a few milliseconds"))))
+    (testing "a thousand levels that hold nothing refused are stored"
+      (let [v (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) {:y 1} (range 1000))]
+        (is (nil? (failure #(d/db-with db [[:db/add 3 :note v]]))))))))
+
+(deftest the-error-holds-the-sorted-map-that-the-remedy-is-for
+  ;; (into {} m) of a value that only holds a sorted map changes nothing,
+  ;; so the data of the error holds the map to change. Where a sorted map
+  ;; holds another, the outer one is found, and the inner one after it.
+  (let [db (held)
+        inner (sorted-map 5 1)
+        outer (sorted-map :a inner)
+        refusal (fn [v] (failure #(d/db-with db [[:db/add 3 :note v]])))
+        stored (fn [v] (set (d/datoms (d/db-with db [[:db/add 3 :note v]]) :note)))]
+    (is (= [refused {:attribute :note :type :any :value {:k inner} :sorted inner}] (refusal {:k inner})))
+    (is (= [refused {:attribute :note :type :any :value {:k inner} :sorted inner}]
+           (refusal (into {} {:k inner})))
+        "the remedy on the whole value leaves the sorted map where it was")
+    (is (= #{[1 {:y 1}] [3 {:k {5 1}}]} (stored {:k (into {} inner)})))
+    (let [[_ data] (refusal [:x {:k outer}])
+          once (into {} (:sorted data))
+          [_ again] (refusal [:x {:k once}])]
+      (is (identical? outer (:sorted data)))
+      (is (identical? inner (:sorted again)))
+      (is (= #{[1 {:y 1}] [3 [:x {:k {:a {5 1}}}]]}
+             (stored [:x {:k (assoc once :a (into {} (:sorted again)))}]))))))
 
 (deftest a-retraction-and-a-lookup-ref-refuse-a-sorted-map
   ;; Both check the value they name as an addition does. No fact can hold
   ;; it, so neither could find one.
-  (let [db (held)
-        before (d/snapshot db)]
-    (doseq [[place wrap] places
-            m [odd twin]
-            :let [v (wrap m)]
-            [label a f] [["[:db/retract e a v]" :note #(d/with db [[:db/retract 1 :note v]])]
-                         ["[:db/retract e a v], many-valued" :notes #(d/with db [[:db/retract 1 :notes v]])]
-                         ["a lookup ref as the entity of an edit" :key #(d/with db [[:db/add [:key v] :name "x"]])]
-                         ["a lookup ref as the entity of a retraction" :key #(d/with db [[:db/retract [:key v] :name]])]
-                         ["d/entid" :key #(d/entid db [:key v])]
-                         ["d/pull" :key #(d/pull db [:name] [:key v])]
-                         ["d/pull-many" :key #(d/pull-many db [:name] [1 [:key v]])]]]
-      (testing (str label ", " place ", " (pr-str m))
-        (is (= [refused {:attribute a :type :any :value v}] (failure f)))
-        (is (= before (d/snapshot db)))))))
+  (doseq [[place wrap :as at] places
+          :let [db (held (plainly at {:y 1}))
+                before (d/snapshot db)]
+          m [odd twin]
+          :let [v (wrap m)]
+          [label a f] [["[:db/retract e a v]" :note #(d/with db [[:db/retract 1 :note v]])]
+                       ["[:db/retract e a v], many-valued" :notes #(d/with db [[:db/retract 1 :notes v]])]
+                       ["a lookup ref as the entity of an edit" :key #(d/with db [[:db/add [:key v] :name "x"]])]
+                       ["a lookup ref as the entity of a retraction" :key #(d/with db [[:db/retract [:key v] :name]])]
+                       ["a lookup ref as the entity of a map" :slug #(d/with db [{:db/id [:slug v] :name "x"}])]
+                       ["d/entid" :key #(d/entid db [:key v])]
+                       ["d/pull" :key #(d/pull db [:name] [:key v])]
+                       ["d/pull-many" :key #(d/pull-many db [:name] [1 [:key v]])]]]
+    (testing (str label ", " place ", " (pr-str m))
+      (is (= [refused (told a v m)] (failure f)))
+      (is (= before (d/snapshot db))))))
 
 (deftest a-snapshot-that-holds-a-sorted-map-is-not-restored
+  (doseq [[place wrap :as at] places
+          :let [saved (d/snapshot (held (plainly at {:y 1})))
+                v (wrap odd)]
+          a [:note :notes :key :slug :slugs]]
+    (testing (str a ", " place)
+      (is (= [refused (told a v odd)]
+             (failure #(d/restore (update-in saved [:facts a] conj [3 v])))))))
   (let [saved (d/snapshot (held))]
-    (doseq [[place wrap] places
-            :let [v (wrap odd)]
-            a [:note :notes :key]]
-      (testing (str a ", " place)
-        (is (= [refused {:attribute a :type :any :value v}]
-               (failure #(d/restore (update-in saved [:facts a] conj [3 v])))))))
     (is (= saved (d/snapshot (d/restore saved))))))
 
 (deftest a-derived-attribute-is-given-no-sorted-map
@@ -157,7 +239,7 @@
     (testing "the check of a derived fact, were one to reach it"
       (doseq [[place wrap] places
               :let [v (wrap odd)]]
-        (is (= [refused {:attribute :copy :type :any :value v}]
+        (is (= [refused (told :copy v odd)]
                (failure #(facts/publish derived :copy {[2 v] 1})))
             place)))
     (is (= #{[1 {:y 1}]} (d/view derived :copy)))))
@@ -208,11 +290,11 @@
            (d/pull (d/db-with (held) [(sorted-map :db/id 3 :name "three" :note {:a 1})])
                    [:name :note] 3))))
   (doseq [m [odd (sorted-map :b 2 :a 1) (sorted-map-by > 1 :x 2 :y) (sorted-map)]
-          [place wrap] places
+          [label :as place] places
           :let [plain (into {} m)
-                v (wrap plain)]
+                v (plainly place plain)]
           [kind db] [["an empty database" (d/empty-db schema)] ["a database with facts" (held)]]]
-    (testing (str (pr-str m) ", " place ", " kind)
+    (testing (str (pr-str m) ", " label ", " kind)
       (is (not (sorted? plain)))
       ;; A sorted map on the left of = asks the plain map, which never throws.
       (is (= m plain))
@@ -280,6 +362,27 @@
         (is (= unusable (first (failure #(as-input sorted)))))
         (is (= want (in-text plain) (as-input plain)))))))
 
+(deftest a-pull-takes-no-sorted-map-in-its-pattern
+  ;; A query refuses the pattern with the rest of its text. d/pull and
+  ;; d/pull-many read a sorted map as they read any element that is no
+  ;; attribute and no map, at every depth, also after the plain pattern
+  ;; that it equals has been compiled.
+  (let [db (held)
+        nested (sorted-map :boss [:name])
+        plain [:name {:boss [:name]}]
+        want {:db/id 2 :name "two" :boss {:db/id 1 :name "one"}}
+        unknown ["Unknown attribute" {:attribute nested}]]
+    (is (= plain [:name nested]))
+    (is (= unknown (failure #(d/pull db [:name nested] 2))))
+    (is (= want (d/pull db plain 2)))
+    (is (= unknown (failure #(d/pull db [:name nested] 2))))
+    (is (= unknown (failure #(d/pull-many db [:name nested] [2 1]))))
+    (is (= unknown (failure #(d/pull db [{:boss [:name nested]}] 2))) "one level down")
+    (is (= unknown (failure #(d/pull db [{:boss [{:boss [nested]}]}] 2))) "two levels down")
+    (is (= ["Unknown attribute" {:attribute odd}] (failure #(d/pull db [:name odd] 2))))
+    (is (= want (d/pull db plain 2)))
+    (is (= [want] (d/pull-many db [:name (into {} nested)] [2])))))
+
 (deftest a-sorted-set-is-stored-as-any-other-set
   ;; A set's = catches the error that a sorted set throws for an element it
   ;; cannot order, so a plain set and a sorted set of other elements are
@@ -294,12 +397,12 @@
     (testing "in every place and by every write, beside a plain set of another element"
       (doseq [[kind db] [["an empty database" (d/empty-db schema)] ["a database with facts" (held #{:y})]]
               [form _ tx] writes
-              [place wrap] places
+              [label :as place] places
               [by write] appliers]
-        (testing (str kind ", " by ", " form ", " place)
-          (is (= (outcome #(d/snapshot (write db (tx (wrap plain)))))
-                 (outcome #(d/snapshot (write db (tx (wrap sorted)))))))
-          (is (= :ok (first (outcome #(write db (tx (wrap sorted))))))))))
+        (testing (str kind ", " by ", " form ", " label)
+          (is (= (outcome #(d/snapshot (write db (tx (plainly place plain)))))
+                 (outcome #(d/snapshot (write db (tx (plainly place sorted)))))))
+          (is (= :ok (first (outcome #(write db (tx (plainly place sorted))))))))))
     (testing "a snapshot that holds one is restored"
       (let [saved (update-in (d/snapshot (held #{:y})) [:facts :note] conj [3 sorted])]
         (is (= (:facts saved) (:facts (d/snapshot (d/restore saved)))))))

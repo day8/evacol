@@ -584,16 +584,21 @@ listed with what its tests cover.
   view reads it.
 * [sorted_map_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/sorted_map_test.cljs):
   a sorted map refused by name under `:any`: as the value itself and
-  inside a map, a vector, a list or a set, by each form of edit on an
-  empty database and on one that holds facts, in a retraction, a
-  lookup ref, a restore and the check of a derived fact, with the
-  database unchanged each time, and a thousand levels down, where a
-  value refused for another reason keeps its message. Writes,
-  retractions and comparisons of plain maps that follow a refusal go
-  through, the same entries in a plain map are stored and read back,
-  and a query refuses a sorted map in its text and in each kind of
-  input. A sorted set is checked to give, by every one of those
-  routes, what a plain set of the same elements gives.
+  inside a map, a map of ten entries, a sorted map, a vector, a list
+  or a set, by each form of edit and each form of upsert value, on an
+  empty database and on one that holds the plain value of the same
+  shape, in a retraction, a lookup ref, a restore and the check of a
+  derived fact, with the database unchanged each time and the sorted
+  map that was found in the data of the error. A value refused for
+  another reason keeps its message beside a chain of 100,000 levels,
+  a vector of a million numbers and 24 levels that each hold the next
+  one twice, each in under a second, and a sorted map at the end of
+  each is still named. Writes, retractions and comparisons of plain
+  maps that follow a refusal go through, the same entries in a plain
+  map are stored and read back, and a query refuses a sorted map in
+  its text and in each kind of input, as `d/pull` and `d/pull-many`
+  refuse one in a pattern. A sorted set is checked to give, by every
+  one of those routes, what a plain set of the same elements gives.
 * [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
   string columns: `d/string-block`, codes that widen and narrow on a
   branch, replacements in batches that copy no unchanged column,

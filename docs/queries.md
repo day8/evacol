@@ -668,7 +668,10 @@ These messages call a term of `:find` an element.
 | `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A query in a form that takes a map of any depth pulled a set in which two maps of nine keys or more each hold a chain some thousands of levels deep, as `d/pull` would. | [The depth of a pulled map](#pulled-map-depth) and [the rules of a recursive key](pull-reference.md#recursion-rules) |
 
 A pull pattern that is wrong gets the message that
-[`d/pull`](pull-reference.md#messages) gives for it.
+[`d/pull`](pull-reference.md#messages) gives for it. One that holds a
+value that [no query may hold](#argument-values), such as a sorted
+map, is refused with the rest of the query before the pattern is read,
+with `Queries and inputs must use immutable finite values`.
 
 ### `:order-by`, `:limit` and `:offset` { #order-refusals }
 

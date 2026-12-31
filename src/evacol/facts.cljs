@@ -40,16 +40,33 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
+(defn- sorted-in
+  "A sorted map in the value v, or nil. The collections that immutable?
+   reads wait in an array and not on the call stack, so no value is too
+   deep, and each is entered once, however many places hold it."
+  [v]
+  (let [todo (array v)
+        seen (js/Set.)]
+    (loop []
+      (when-some [x (.pop todo)]
+        (cond
+          (and (map? x) (sorted? x)) x
+          (or (map? x) (vector? x) (set? x) (persistent-list? x))
+          (do (run! #(when (and (coll? %) (not (.has seen %))) (.add seen %) (.push todo %)) x)
+              (recur))
+          :else (recur))))))
+
 (defn- mismatch
   "The error for a value that its attribute refuses. Under :any it names
-   a sorted map, wherever one stands in the value."
+   a sorted map, wherever one stands in the value, and holds that map as
+   :sorted."
   [spec a v]
-  (ex-info (if (and (= :any (:type spec))
-                    (some #(and (map? %) (sorted? %))
-                          (tree-seq #(or (map? %) (vector? %) (set? %) (persistent-list? %)) seq v)))
-             "A sorted map cannot be stored, so make it a plain map with (into {} m)"
-             "Value does not match the attribute type")
-           {:attribute a :type (:type spec) :value v}))
+  (let [data {:attribute a :type (:type spec) :value v}
+        found (when (= :any (:type spec)) (sorted-in v))]
+    (if (some? found)
+      (ex-info "A sorted map cannot be stored, so make it a plain map with (into {} m)"
+               (assoc data :sorted found))
+      (ex-info "Value does not match the attribute type" data))))
 
 (defn check-value [spec a v]
   (when-not ((valid (:type spec)) v)
@@ -586,7 +603,8 @@
          (if (:upsert? spec)
            (let [ref? (= :ref (:type spec))
                  check (fn [found raw]
-                         (let [v (if ref? (named-by db alloc pending raw) raw)
+                         ;; A value that add-fact will refuse is not looked up.
+                         (let [v (if ref? (named-by db alloc pending raw) (when ((valid (:type spec)) raw) raw))
                                h (when (some? v) (holder db alloc pending a v))]
                            (cond
                              (nil? h) found
