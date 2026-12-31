@@ -3,7 +3,8 @@
             [evacol.comparison :as cmp]
             [evacol.core :as d]
             [evacol.simd :as simd]
-            [evacol.simd-bytes :as bytes]))
+            [evacol.simd-bytes :as bytes]
+            [evacol.storage :as storage]))
 
 (defn- exercise [f]
   (let [initial (simd/enabled?)]
@@ -129,33 +130,39 @@
       (is (correct? (sample 16) '> > 0))
       (finally (when initial (simd/enable!))))))
 
-(deftest a-query-scans-in-the-module-only-while-it-is-loaded
+(deftest a-scan-runs-in-the-module-only-while-it-is-loaded
   ;; Storage never asks this namespace. It finds the module's loops where
-  ;; enable! leaves them. Once the module is dropped each query below
+  ;; enable! leaves them. Once the module is dropped each read below
   ;; enters a JavaScript loop over the numbers of the column, and while it
-  ;; is loaded none does.
+  ;; is loaded none does. The reads are a count, a count beside a label, a
+  ;; count for each label, the IDs, the rows, and the rows from storage.
   (let [initial (simd/enabled?)
         db (d/db-with (d/empty-db {:n {:type :int :block-size 16} :s {:type :string :block-size 16}})
                       (mapv (fn [i] {:db/id i :n (- i 15) :s (str (mod i 3))}) (range 1 57)))
-        scans [['[:find (count ?e) :where [?e :n ?n] [(>= ?n 0)]] #{[42]}]
-               ['[:find (count ?e) :where [?e :s "1"] [?e :n ?n] [(>= ?n 0)]] #{[14]}]
-               ['[:find ?s (count ?e) :where [?e :n ?n] [(>= ?n 0)] [?e :s ?s]] #{["0" 14] ["1" 14] ["2" 14]}]
-               ['[:find ?e :where [?e :n ?n] [(>= ?n 40)]] #{[55] [56]}]
-               ['[:find ?e ?n :where [?e :n ?n] [(>= ?n 40)]] #{[55 40] [56 41]}]]
-        in-javascript (fn [& _] (throw (js/Error. "A JavaScript loop")))]
+        reads (conj (mapv (fn [[q expected]] [(fn [] (d/q q db)) expected])
+                          '[[[:find (count ?e) :where [?e :n ?n] [(>= ?n 0)]] #{[42]}]
+                            [[:find (count ?e) :where [?e :s "1"] [?e :n ?n] [(>= ?n 0)]] #{[14]}]
+                            [[:find ?s (count ?e) :where [?e :n ?n] [(>= ?n 0)] [?e :s ?s]]
+                             #{["0" 14] ["1" 14] ["2" 14]}]
+                            [[:find ?e :where [?e :n ?n] [(>= ?n 40)]] #{[55] [56]}]
+                            [[:find ?e ?n :where [?e :n ?n] [(>= ?n 40)]] #{[55 40] [56 41]}]])
+                    [(fn [] (set (storage/scan (get-in db [:tables :n]) '>= 40))) #{[55 40] [56 41]}])
+        in-javascript (fn [& _] (throw (js/Error. "A JavaScript loop")))
+        all-in-javascript (fn [note]
+                            (doseq [[i [read]] (map-indexed vector reads)]
+                              (is (thrown-with-msg? js/Error #"A JavaScript loop" (read)) (str note ", read " i))))]
     (try
       (simd/disable!)
-      (doseq [[q expected] scans]
-        (is (= expected (d/q q db)) (pr-str q)))
+      (doseq [[i [read expected]] (map-indexed vector reads)]
+        (is (= expected (read)) (str "read " i)))
       (with-redefs [cmp/select in-javascript cmp/select-into in-javascript
                     cmp/tally in-javascript cmp/tally-coded in-javascript]
-        (doseq [[q] scans]
-          (is (thrown-with-msg? js/Error #"A JavaScript loop" (d/q q db)) (pr-str q)))
+        (all-in-javascript "never loaded")
         (when (simd/enable!)
-          (doseq [[q expected] scans]
-            (is (= expected (d/q q db)) (pr-str q)))
+          (doseq [[i [read expected]] (map-indexed vector reads)]
+            (is (= expected (read)) (str "loaded, read " i)))
           (simd/disable!)
-          (is (thrown-with-msg? js/Error #"A JavaScript loop" (d/q (ffirst scans) db)))))
+          (all-in-javascript "dropped")))
       (finally
         (if initial (simd/enable!) (simd/disable!))))))
 

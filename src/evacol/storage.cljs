@@ -55,21 +55,16 @@
 
 (def ^:private no-blocks (seal (array) (array)))
 
-(defn- lower-bound [es e]
-  (loop [lo 0 hi (alength es)]
+(defn- floor-index
+  "The position of the last first ID at or below e, or -1."
+  [bases e]
+  (loop [lo 0 hi (alength bases)]
     (if (< lo hi)
-      (let [mid (+ lo (unsigned-bit-shift-right (- hi lo) 1))]
-        (if (< (aget es mid) e)
+      (let [mid (unsigned-bit-shift-right (+ lo hi) 1)]
+        (if (<= (aget bases mid) e)
           (recur (inc mid) hi)
           (recur lo mid)))
-      lo)))
-
-(defn- floor-index
-  "The position of the last first ID at or below e, or -1. The first IDs are
-   whole numbers. For an e that is not one, the position may be the next,
-   and no block has a row for such an e."
-  [bases e]
-  (dec (lower-bound bases (inc e))))
+      (dec lo))))
 
 (defn- floor-block
   "The block whose first ID is the greatest at or below e, or nil."
@@ -283,6 +278,15 @@
                       m))]
     (reduce #(reduce-blocks add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
+
+(defn- lower-bound [es e]
+  (loop [lo 0 hi (alength es)]
+    (if (< lo hi)
+      (let [mid (+ lo (unsigned-bit-shift-right (- hi lo) 1))]
+        (if (< (aget es mid) e)
+          (recur (inc mid) hi)
+          (recur lo mid)))
+      lo)))
 
 (defn- first-row [^Block b e]
   (let [offset (- e (.-base b))
@@ -614,17 +618,14 @@
                                  (emit! out j source i) j))))
           (emit-code! out used source vs code))))))
 
-(defn- int-selector [table op k]
-  ;; Resolve the comparison once. It then serves every block of the column.
-  ;; Without SIMD a scan compares the numbers itself, into its own array.
-  (when-some [kernel (aget cmp/kernels 0)]
-    (when (and op (= :int (:type table)) (number? k)) (kernel op k))))
-
-(defn- int-counter [table op k]
-  ;; The same for a count: a function of the numbers of a block, its aligned
-  ;; labels or nil, and the code to keep. Without SIMD the caller counts.
-  (when-some [kernel (aget cmp/kernels 1)]
-    (when (= :int (:type table)) (kernel op k))))
+(defn- int-kernel [slot table op k]
+  ;; What simd/enable! left for an :int column, with the comparison resolved
+  ;; once for every block. At slot 0, a function from the numbers of a block
+  ;; to the offsets that pass. At slot 1, a function of the numbers, their
+  ;; aligned labels or nil, and the code to keep, that counts them. Without
+  ;; SIMD, nil, and the caller compares the numbers itself.
+  (when-some [make (aget cmp/kernels slot)]
+    (when (and op (= :int (:type table)) (number? k)) (make op k))))
 
 (defn- matching-offsets [^Block b op k pred select-ints]
   (let [vs (.-vs b)]
@@ -674,7 +675,7 @@
      (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
      (let [pred (cmp/predicates op)
            pred2 (cmp/predicates op2)
-           select-ints (int-selector table op k)
+           select-ints (int-kernel 0 table op k)
            found (array nil nil)]
        (reduce-blocks
         (fn [acc b]
@@ -747,7 +748,7 @@
             (if (= op '=) hits (- (:rows table) hits))))
         (:int :long :double :ref)
         (when (number? k)
-          (total (if-some [count-block (int-counter table op k)]
+          (total (if-some [count-block (int-kernel 1 table op k)]
                    (fn [^Block b] (count-block (.-vs b) nil -1))
                    (fn [^Block b] (cmp/tally (.-vs b) op k)))))
         nil))))
@@ -793,7 +794,7 @@
              (not (and (= op '=) (:index numbers)))
              (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
     (let [pred (get cmp/predicates op)
-          count-block (or (int-counter numbers op k)
+          count-block (or (int-kernel 1 numbers op k)
                           (fn [vs codes code] (cmp/tally-coded vs op k codes code)))]
       (aligned-fold
        numbers labels 0
@@ -813,7 +814,7 @@
   [filter-table op k groups]
   (when (and (= :int (:type filter-table)) op (number? k)
              (not (and (= op '=) (:index filter-table))))
-    (let [select (or (int-selector filter-table op k) (fn [vs] (cmp/select vs op k)))]
+    (let [select (or (int-kernel 0 filter-table op k) (fn [vs] (cmp/select vs op k)))]
       (some->
        (aligned-fold
         filter-table groups (transient {})
@@ -859,7 +860,7 @@
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
         pred2 (get cmp/predicates op2)
-        select-ints (int-selector table op k)
+        select-ints (int-kernel 0 table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         found (array nil nil)
@@ -903,7 +904,7 @@
   (let [pred (get cmp/predicates op)]
     (when-not pred
       (throw (ex-info "Unknown comparison" {:op op})))
-    (let [select-ints (int-selector table op k)]
+    (let [select-ints (int-kernel 0 table op k)]
       (block-seq table #(select-block % op k pred select-ints)))))
 
 (defn seek-rows
