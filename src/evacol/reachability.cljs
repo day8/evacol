@@ -46,11 +46,7 @@
   "The first changed edge in a path must start at the root or a vertex
   previously reachable from it. Any deletion there requires a fresh walk."
   [up [edges work :as acc] [a b] weight]
-  (let [add? (case weight
-               1 true
-               -1 false
-               (throw (ex-info "Expected a unit change to a reference pair"
-                               {:edge [a b] :weight weight})))]
+  (let [add? (pos? weight)]
     (if (= add? (contains? (get edges a) b))
       acc
       [((if add? link unlink) edges a b)
