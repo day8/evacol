@@ -1,27 +1,25 @@
 # Measured costs: queries, loading, edits, memory and bundle size { #measurements-and-bundle-size }
 
 A fresh count over 65,536 employees with a salary predicate took
-0.045 ms. Loading 12,288 facts about 4,096 people in one transaction
-took 3.2 ms. With one [materialised view](views.md) active, 128 edits
-in one transaction took between 0.5 ms and 1.0 ms. A database of
-81,920 facts about 32,768 entities retained about 0.62 MiB. In a small
-re-frame2 app, the database and a fresh query added 22,779 bytes
-gzipped.
+0.058 ms. Loading 12,288 facts about 4,096 people in one transaction
+took between 3.4 ms and 3.7 ms. With one [materialised view](views.md)
+active, 128 edits in one transaction took between 0.5 ms and 1.0 ms.
+A database of 81,920 facts about 32,768 entities retained about
+0.60 MiB. In a small re-frame2 app, the database and a fresh query
+added 43,432 bytes gzipped.
 
 These figures come from EvaCol's own benchmarks, which measure the
 library by itself.
 
-**Measurement conditions.** The timings use
-[b7ff9ff](https://github.com/day8/evacol/tree/b7ff9ff).
-The app and playground sizes use
-[7979f47](https://github.com/day8/evacol/tree/7979f47),
-a later commit whose library also has nested pulls and ID allocation.
+**Measurement conditions.** The timings and the app and playground
+sizes use
+[c77445a](https://github.com/day8/evacol/tree/c77445a).
 All runs used Windows, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15
-and Node 26.13.0. The timings were taken on 27 December 2026 and the
-sizes on 28 December. Each timing is the median of five runs of its benchmark,
-or of three for the storage benchmark. A run was repeated when a short
-control benchmark, taken before and after it, showed the machine
-running slower than usual. Timings are in milliseconds. Each benchmark
+and Node 26.13.0, on 1 January 2027. Each timing is the median of five
+runs of its benchmark, or of three for the storage benchmark. The
+machine was doing other work during the runs: between 2% and 36% of
+its processor time was in use when a run began or ended. Timings are
+in milliseconds. Each benchmark
 uses synthetic data and checks its answers outside the timer. The
 timings exclude rendering. The figures describe synthetic data on one
 machine. They do not predict the timings of an application, which
@@ -31,17 +29,17 @@ scheduling, compilation and garbage collection.
 ## Counts and page reads { #counts-and-page-reads }
 
 A fresh count over 65,536 employees with a salary predicate took
-0.045 ms in JavaScript and 0.021 ms with [SIMD](simd.md) enabled. Two
-counts that use a count shortcut took 0.0033 ms and 0.0062 ms. A pull
-of 40 records took 0.0052 ms for adjacent IDs and 0.0098 ms for
+0.058 ms in JavaScript and 0.024 ms with [SIMD](simd.md) enabled. Two
+counts that use a count shortcut took 0.0043 ms and 0.0074 ms. A pull
+of 40 records took 0.0042 ms for adjacent IDs and 0.0078 ms for
 scattered ones.
 
 | Fresh count | JavaScript | SIMD enabled |
 |---|---:|---:|
-| Salary test | 0.045 ms | 0.021 ms |
-| Salary test with no matches | 0.041 ms | 0.020 ms |
-| Salary test and membership in one team | 0.073 ms | 0.049 ms |
-| Matching employees in each team | 0.438 ms | 0.356 ms |
+| Salary test | 0.058 ms | 0.024 ms |
+| Salary test with no matches | 0.055 ms | 0.023 ms |
+| Salary test and membership in one team | 0.084 ms | 0.045 ms |
+| Matching employees in each team | 0.563 ms | 0.413 ms |
 
 The [consumer fixture](https://github.com/day8/evacol/blob/main/bench/perf.cljs) creates 65,536 employees, 16 distinct
 team strings and 64 departments. Each employee has one department
@@ -54,8 +52,8 @@ running the steps and constructing the result. The salary predicate
 tests for at least 110,000. Every run checks the returned counts or
 records.
 
-Counting employees with both a team and a salary took **0.0033 ms**.
-Counting employees in one region took **0.0062 ms**. Each uses a
+Counting employees with both a team and a salary took **0.0043 ms**.
+Counting employees in one region took **0.0074 ms**. Each uses a
 [count shortcut](execution-shortcuts.md#count-shortcuts): the first reads how
 many entities have each [field set](ea.md#field-sets), and the second,
 written with the department pattern first, adds the sizes of 16
@@ -63,17 +61,12 @@ disjoint reverse-index entries.
 
 | Pull salary and team for supplied IDs | Adjacent IDs | Scattered IDs |
 |---|---:|---:|
-| 40 records | 0.0052 ms | 0.0098 ms |
-| 4,096 records | 0.43 ms | 0.61 ms |
+| 40 records | 0.0042 ms | 0.0078 ms |
+| 4,096 records | 0.49 ms | 0.73 ms |
 
 The pull timings are for `d/pull-many` and include creating the vector
 of maps. The caller has already selected the IDs.
 [The pull reference](pull-reference.md#reading) describes how a scattered request is read.
-The timing for 40 scattered records was taken again on 31 December
-2026 at [cb4cf6c](https://github.com/day8/evacol/tree/cb4cf6c), the
-commit from which a pull reads a table block by block for IDs in any
-order. The commit before it took 0.0152 ms in the same run of five
-alternating pairs.
 
 Each run takes the median of five fresh page medians in Chromium, with
 four warmups and 15 samples per page.
@@ -85,13 +78,14 @@ alternating pairs.
 ## Loading facts { #loading-facts }
 
 Loading 12,288 facts about 4,096 people into an empty database, in one
-transaction, took about 3.2 ms, whether the facts were given as
-`:db/add` edits or as entity maps. Both figures are Chromium medians.
+transaction, took 3.7 ms when the facts were given as `:db/add` edits
+and 3.4 ms when they were given as entity maps. Both figures are
+Chromium medians.
 
 | Input to `d/db-with` | Median |
 | --- | ---: |
-| 12,288 `:db/add` operations | 3.20 ms |
-| 4,096 entity maps | 3.15 ms |
+| 12,288 `:db/add` operations | 3.70 ms |
+| 4,096 entity maps | 3.40 ms |
 
 Each person has a team name, a distinct profile path and an integer
 salary. Each sample starts with an empty database and one transaction
@@ -107,24 +101,24 @@ describes the path this benchmark takes.
 samples per operation per page. Chromium's timer steps in tenths of a
 millisecond, so a sample repeats its operation until the sample lasts
 at least 4 ms, and the time is divided by the number of calls. A run
-is the median of five page medians from the current build in a paired
-run, and the reported timings are medians of five runs.
+is the median of five page medians, and the reported timings are
+medians of five runs.
 
 ## String searches { #string-searches }
 
 Over 16 repeated team strings, an exact match and a prefix search each
-took about 0.25 ms to return 1,024 IDs. Over 16,384 distinct profile
-paths, a prefix search took 0.29 ms to return one ID, where an exact
-match took 0.02 ms. A search that matched nothing took about 0.02 ms.
+took about 0.28 ms to return 1,024 IDs. Over 16,384 distinct profile
+paths, a prefix search took 0.35 ms to return one ID, where an exact
+match took 0.03 ms. A search that matched nothing took about 0.02 ms.
 
 | Fresh query | IDs returned | Chromium median |
 | --- | ---: | ---: |
-| Exact team string | 1,024 | 0.244 ms |
-| Team prefix `"team/0"` | 1,024 | 0.247 ms |
+| Exact team string | 1,024 | 0.275 ms |
+| Team prefix `"team/0"` | 1,024 | 0.288 ms |
 | Absent substring in team strings | 0 | 0.017 ms |
-| Exact profile path | 1 | 0.022 ms |
-| Profile prefix `"profile/7000"` | 1 | 0.288 ms |
-| Absent profile path | 0 | 0.020 ms |
+| Exact profile path | 1 | 0.028 ms |
+| Profile prefix `"profile/7000"` | 1 | 0.350 ms |
+| Absent profile path | 0 | 0.025 ms |
 
 The read and edit benchmarks use 16,384 people, 16 equally frequent
 team strings and 16,384 distinct profile paths. Neither string
@@ -139,15 +133,15 @@ full path is known.
 
 ## Counting by value { #counting-by-value }
 
-On 16,384 people, a fresh count of one team took 0.015 ms and a fresh
-count of all 16 teams took 0.066 ms. Building a materialised view of
-the 16 counts took 0.097 ms.
+On 16,384 people, a fresh count of one team took 0.017 ms and a fresh
+count of all 16 teams took 0.030 ms. Building a materialised view of
+the 16 counts took 0.067 ms.
 
 | Operation on 16,384 people | Chromium median |
 | --- | ---: |
-| Count the members of one team | 0.015 ms |
-| Count people in each of 16 teams | 0.066 ms |
-| Build a materialised view of the 16 counts | 0.097 ms |
+| Count the members of one team | 0.017 ms |
+| Count people in each of 16 teams | 0.030 ms |
+| Build a materialised view of the 16 counts | 0.067 ms |
 
 Each of 32 blocks contains all 16 strings. The grouped view counts 16,384
 byte codes and combines 512 block totals by string. It keeps 16 counts of
@@ -164,14 +158,14 @@ benchmarks use different datasets and sampling methods.
 ## Editing a batch { #editing-a-batch }
 
 With one materialised view active, 128 edits took between 0.5 ms and
-1.0 ms as one transaction, and between 0.8 ms and 1.0 ms as 128
-separate transactions. Building that view took **4.4 ms** in Chromium.
+1.0 ms as one transaction, and between 0.9 ms and 1.1 ms as 128
+separate transactions. Building that view took **1.65 ms** in Chromium.
 
 | Attribute changed | One transaction | 128 separate transactions |
 | --- | ---: | ---: |
-| Team | 1.00 ms | 1.00 ms |
-| Salary | 0.54 ms | 0.96 ms |
-| Profile path | 0.80 ms | 0.84 ms |
+| Team | 0.95 ms | 1.10 ms |
+| Salary | 0.46 ms | 0.98 ms |
+| Profile path | 0.78 ms | 0.94 ms |
 
 The view selects IDs from one team with salaries of at least 100,000.
 Each timing covers all 128 edits, including publishing the new
@@ -187,19 +181,19 @@ that need each intermediate state.
 ## Memory, load time and edit time as field sets and ID spacing vary { #directory-and-columns }
 
 For 32,768 entities with four field sets, Chromium retained about
-**0.62 MiB for the database**, including the integer columns. The same
-two attributes on every entity retained 0.39 MiB with consecutive IDs
-and 3.62 MiB with IDs 1,024 apart. The benchmark measures what a
+**0.60 MiB for the database**, including the integer columns. The same
+two attributes on every entity retained 0.37 MiB with consecutive IDs
+and 3.57 MiB with IDs 1,024 apart. The benchmark measures what a
 database retains, and what loading and editing it cost, as the number
 of field sets and the spacing of the entity IDs vary.
 
 | Attributes per entity | Facts | Field sets | EV typed arrays | Retained | Load | 64 edits | Extra for history |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Same two | 65,536 | 1 | 256 KiB | 0.39 MiB | 31.3 ms | 1.5 ms | 458 KiB |
-| Four field sets of one to four | 81,920 | 4 | 416 KiB | 0.62 MiB | 36.2 ms | 1.5 ms | 463 KiB |
-| Same ten | 327,680 | 1 | 1,280 KiB | 1.49 MiB | 99.5 ms | 1.5 ms | 437 KiB |
-| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 1.58 MiB | 68.2 ms | 2.7 ms | 485 KiB |
-| Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.62 MiB | 47.1 ms | 1.5 ms | 522 KiB |
+| Same two | 65,536 | 1 | 256 KiB | 0.37 MiB | 36.5 ms | 1.2 ms | 366 KiB |
+| Four field sets of one to four | 81,920 | 4 | 416 KiB | 0.60 MiB | 42.1 ms | 1.4 ms | 374 KiB |
+| Same ten | 327,680 | 1 | 1,280 KiB | 1.43 MiB | 119.2 ms | 1.4 ms | 377 KiB |
+| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 1.54 MiB | 80.9 ms | 2.8 ms | 488 KiB |
+| Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.57 MiB | 52.7 ms | 1.2 ms | 439 KiB |
 
 In a filled page with four field sets, the
 [entity directory](ea.md#how-the-directory-stores-fields) uses one byte
@@ -208,7 +202,7 @@ columns themselves and the rest of the database add to that.
 
 The first four cases use consecutive entity IDs. Some columns omit
 entities and need explicit offsets. The last case uses a sparse directory.
-Adding 4,096 widely spaced IDs to the first case retained about 460 KiB
+Adding 4,096 widely spaced IDs to the first case retained about 440 KiB
 more. The cost of sparse extensions differs from the cost of loading a
 sparse database from scratch.
 
@@ -221,9 +215,9 @@ measures that batch, changes to nearby IDs and a mix of additions and
 value replacements separately.
 
 `npm run bench:storage` runs these cases. The [runner](https://github.com/day8/evacol/blob/main/scripts/bench-storage.mjs)
-uses three fresh pages per case. The [recorded page results](https://github.com/day8/evacol/blob/main/bench/directory-2026-12-27.csv)
-hold three runs of it, nine pages for each case and build, from
-headless Chromium 147.0.7727.15 on Windows, 27 December 2026.
+uses three fresh pages per case. The [recorded page results](https://github.com/day8/evacol/blob/main/bench/directory-2027-01-01.csv)
+hold three runs of it, nine pages for each case, from
+headless Chromium 147.0.7727.15 on Windows, 1 January 2027.
 Each edit timing is the median of 11 samples after three warmups, then
 the median across pages. Load time is the median of three loads. After
 a 2,048-entity warmup the runner requests garbage collection and measures
@@ -234,16 +228,18 @@ memory. Peak loading memory and browser process overhead are excluded.
 Against an earlier build that kept the directory as a map, the current
 directory retains much less on dense IDs and more for sparse
 additions. The map baseline retained 3.90 MiB for the case with four
-field sets, where the current build retains 0.62 MiB. The history of
-64 edits cost the two builds about the same, 455 KiB in the baseline
-for that case, and so did the edits, at 1.6 ms. Extending the
-two-attribute database with sparse IDs took 203 KiB in the map
-baseline, less than half of what it takes now. The initial saving on
+field sets, where the current build retains 0.60 MiB. The history of
+64 edits cost the baseline 455 KiB for that case, where it costs the
+current build 374 KiB, and the edits took the baseline 1.6 ms.
+Extending the two-attribute database with sparse IDs took 203 KiB in
+the map baseline, less than half of what it takes now. The initial saving on
 dense data comes with a cost for outliers. How much that cost matters
 depends on how many widely spaced IDs an application adds.
 
 The recorded baseline uses the library at `adf50a8` with the current
-fixture. A paired comparison compiles the same benchmark fixture
+fixture, and its pages are in the
+[recording of 27 December 2026](https://github.com/day8/evacol/blob/main/bench/directory-2026-12-27.csv).
+A paired comparison compiles the same benchmark fixture
 against both versions of the library. The first `out/compact/main.js`
 is saved under a different name and passed to the second run with
 `npm run bench:storage -- --baseline out/before.js`. Both builds use
@@ -294,8 +290,8 @@ measures the whole application.
 ## A view read after an edit costs less than a fresh query { #when-to-materialise }
 
 On 16,384 people, an edit followed by a read of a materialised view
-took 0.020 ms, and the same edit followed by a fresh query took
-0.842 ms. These figures come from the Node benchmark, and the
+took 0.023 ms, and the same edit followed by a fresh query took
+0.803 ms. These figures come from the Node benchmark, and the
 [Chromium run of the same comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
 reports different numbers.
 [When a view repays its cost](#when-a-view-pays-off) gives the
@@ -303,9 +299,9 @@ rule for choosing between a view and a fresh query.
 
 | Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Apply the edit alone | 151 | 0.010 ms | 0.010 ms | 0.033 ms |
-| Apply the edit and read the view | 151 | 0.023 ms | 0.020 ms | 0.038 ms |
-| Apply the edit and run a fresh query | 31 | 0.265 ms | 0.842 ms | 1.326 ms |
+| Apply the edit alone | 151 | 0.013 ms | 0.011 ms | 0.038 ms |
+| Apply the edit and read the view | 151 | 0.027 ms | 0.023 ms | 0.053 ms |
+| Apply the edit and run a fresh query | 31 | 0.346 ms | 0.803 ms | 1.509 ms |
 
 In the Node benchmark, one in four people works in Engineering. A salary
 edit moves one engineer across a threshold of 100,000. Each sample
@@ -339,7 +335,7 @@ it. For a result that is read once, `d/q` is cheaper.
 
 The figures below come from one
 [Chromium run](datascript-benchmarks.md#fresh-queries-and-transactions)
-of [EvaCol 0ba9084](https://github.com/day8/evacol/tree/0ba908445ed9d5484cd04d90feb4544b125e21ca)
+of [EvaCol c77445a](https://github.com/day8/evacol/tree/c77445a29dd5a7bc18d5c9e63436ad9669922ed5)
 and DataScript 1.8.1 on 16,384 employees. Both databases indexed
 department and left salary unindexed. The query returned only the IDs
 of the engineers earning at least $100,000. Each sample changed one
@@ -348,17 +344,17 @@ rendering.
 
 | Work on those employees | Median time |
 | --- | ---: |
-| Find eligible IDs once with DataScript | 5.7 ms |
-| Find eligible IDs once with EvaCol | 1.06 ms |
-| Build an EvaCol view once | 29.3 ms |
-| Give one raise and run the EvaCol query again | 1.09 ms |
-| Give one raise and read the updated EvaCol view | 0.025 ms |
+| Find eligible IDs once with DataScript | 3.2 ms |
+| Find eligible IDs once with EvaCol | 0.62 ms |
+| Build an EvaCol view once | 6 ms |
+| Give one raise and run the EvaCol query again | 0.61 ms |
+| Give one raise and read the updated EvaCol view | 0.015 ms |
 
 In this run the saving on each raise repaid the cost of building the
-view after an estimated 28 edits and reads: 29.3 ms, divided by the
-1.065 ms that each read of the view saved.
+view after an estimated 11 edits and reads: 6 ms, divided by the
+0.592 ms that each read of the view saved.
 [The comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
-works the figure out again for its current recording.
+works the same figure out beside its tables.
 
 These figures describe one query, one size of database and one kind
 of edit. DataScript was faster at individual inserts and removals.
@@ -381,17 +377,18 @@ browser's main thread. Three further things move the break-even point.
 
 ## Integer scans { #integer-scans }
 
-A scan that returns IDs gains little from SIMD. On 16,384 people,
-finding the IDs with a salary of at least 140,000 took 0.551 ms in
-scalar JavaScript and 0.516 ms with WebAssembly SIMD. Both times
-include constructing the result set.
+A scan that returns IDs gained nothing measurable from SIMD in this
+run. On 16,384 people, finding the IDs with a salary of at least
+140,000 took 0.505 ms in scalar JavaScript and 0.515 ms with
+WebAssembly SIMD, a difference smaller than the five runs differed
+among themselves. Both times include constructing the result set.
 [What vectorisation buys](simd.md#what-does-vectorisation-buy-us) sets
 this beside the larger gain for a count.
 
 | Scan | 4,096 median | 16,384 median | 16,384 p95 |
 | --- | ---: | ---: | ---: |
-| Scalar JavaScript | 0.172 ms | 0.551 ms | 0.834 ms |
-| WebAssembly SIMD | 0.152 ms | 0.516 ms | 0.906 ms |
+| Scalar JavaScript | 0.167 ms | 0.505 ms | 1.037 ms |
+| WebAssembly SIMD | 0.162 ms | 0.515 ms | 1.047 ms |
 
 The Node benchmark runs this query separately from the view comparison
 above. It scans a signed 32-bit column. Each row has four warmups and
@@ -440,7 +437,7 @@ A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
 for each. A short window shows none of this: a window of 20 of the
 same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
 
-These two tables are later than the timings under Measurement
+These two tables are earlier than the timings under Measurement
 conditions. The first was recorded on 29 December 2026 at
 [f145e86](https://github.com/day8/evacol/tree/f145e86) and the second
 on 30 December 2026.
@@ -450,15 +447,15 @@ on 30 December 2026.
 Live queries that differ only in an argument
 [share one arrangement](live-cost.md#shared-arrangements), so the first
 subscription pays to build it and the others do not. Without a reverse
-index, opening one subscription took 5.95 ms and opening eight took
-15.68 ms. With a declared reverse index, opening one took 1.40 ms.
+index, opening one subscription took 6.52 ms and opening eight took
+10.79 ms. With a declared reverse index, opening one took 0.73 ms.
 
 | Reverse index | Subscriptions | Open and read | Transfer and read |
 | --- | ---: | ---: | ---: |
-| None (arrangement) | 1 | 5.95 ms | 1.16 ms |
-| None (arrangement) | 8 | 15.68 ms | 2.22 ms |
-| Declared with `:index? true` | 1 | 1.40 ms | 0.91 ms |
-| Declared with `:index? true` | 8 | 11.89 ms | 1.96 ms |
+| None (arrangement) | 1 | 6.52 ms | 1.26 ms |
+| None (arrangement) | 8 | 10.79 ms | 2.29 ms |
+| Declared with `:index? true` | 1 | 0.73 ms | 0.95 ms |
+| Declared with `:index? true` | 8 | 5.44 ms | 1.91 ms |
 
 The [benchmark](https://github.com/day8/evacol/blob/main/integration/src/example/fanout.cljs)
 loads 4,096 people across eight teams. Each subscription asks for the
@@ -484,14 +481,14 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size { #browser-bundle-size }
 
 In this [small re-frame2 app](https://github.com/day8/evacol/tree/main/integration/src/size), the database
-and a fresh query add **22,779 bytes gzipped** to a plain app using maps.
-The database with a live query adds **26,206 bytes gzipped**.
+and a fresh query add **43,432 bytes gzipped** to a plain app using maps.
+The database with a live query adds **53,018 bytes gzipped**.
 
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 492,028 | 142,609 | 118,325 |
-| App with database and live query | 501,981 | 146,036 | 121,101 |
+| App with database and fresh query | 549,105 | 163,262 | 135,812 |
+| App with database and live query | 576,574 | 172,848 | 143,872 |
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -500,10 +497,11 @@ and HTML. The compiler removes unused code, so the cost in your app
 depends on the features it already uses and the entry points you call.
 
 The standalone playground includes the runtime and demo UI.
-It ships 262,171 bytes of JavaScript, 66,910 bytes
-with gzip 9 and 56,550 bytes with Brotli 11. The offline HTML totals
-282,666 bytes before compression. The measurements use Node 26.13.0,
-EvaCol `7979f47` and the pinned re-frame2 revision in the integration setup.
+It ships 328,803 bytes of JavaScript, 90,585 bytes
+with gzip 9 and 76,700 bytes with Brotli 11. The offline HTML totals
+349,298 bytes before compression. The measurements were taken on
+1 January 2027 with Node 26.13.0, EvaCol `c77445a` and the pinned
+re-frame2 revision in the integration setup.
 
 `npm run size` produces these figures. It needs the same integration
 setup as the subscription benchmark, and `npx playwright install chromium`.
