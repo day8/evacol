@@ -633,10 +633,10 @@ speak of a match or a row.
 
 | Message | Cause | Explained in |
 | --- | --- | --- |
-| `Expected at least one :find term` | `:find` names nothing to return. | [The result](query-patterns.md#results) |
+| `Expected :find, :where and one argument for each :in binding` | `:find` names nothing to return. It is the message of [the query as a whole](#messages-query) for a section that is missing or empty. | [The result](query-patterns.md#results) |
 | `Invalid :find term or unbound variable` | A term of `:find` is a variable that neither `:in` nor `:where` binds, a list that is neither an aggregate term nor a pull expression, or something that is no term. | [The result](query-patterns.md#results) and [aggregate terms](#aggregate-rules) |
 | `A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find` | A collection or a tuple form stands beside another term. | [Forms](query-forms.md#find-forms) |
-| `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, or something that is no term. | [Forms](query-forms.md#find-forms) |
+| `The scalar form is one element and then a dot, as in [:find ?name . :where …]` | The dot that ends `:find` follows more than one term, no term, or something that is no term. | [Forms](query-forms.md#find-forms) |
 | `A dot ends the scalar form, which is one element and then the dot, as in [:find ?name . :where …]` | A dot stands in `:find` and does not end it. | [Forms](query-forms.md#find-forms) |
 | `The collection form is one element and then ..., as in [:find [?name ...] :where …]` | A vector that ends in `...` holds more than one term, or none. | [Forms](query-forms.md#find-forms) |
 | `... ends the collection form, which is a vector of one element and then ..., as in [:find [?name ...] :where …]` | `...` stands in `:find` outside a vector. | [Forms](query-forms.md#find-forms) |
