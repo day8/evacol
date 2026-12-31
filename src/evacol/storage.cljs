@@ -417,7 +417,7 @@
 ;; set of IDs once two or more have it. A value that no entity has gets no
 ;; entry, so equal facts give equal indexes however they arrived. Every
 ;; reader goes through the next four functions and none tests the form.
-;; They are public for their tests, and entry-set because pull reads one.
+;; They are public only because the query compiler reads entries too.
 (defn entry-count [entry]
   (if (number? entry) 1 (count entry)))
 

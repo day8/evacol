@@ -1082,23 +1082,23 @@
                (= [child] basis) (histogram/counts-only? terms child)
                (= :ref (get-in db [:schema source :type]))
                (not (get-in db [:schema source :many?])))
-      (let [table (get-in db [:tables source])
+      (let [index (get-in db [:tables source :index])
             ids (matching-ids db scans)]
-        (count-result terms (areduce ids i n 0 (+ n (storage/seek-count table (aget ids i)))))))))
+        (count-result terms (areduce ids i n 0 (+ n (storage/entry-count (get index (aget ids i))))))))))
 
 (defn- project-members [db scans terms count? seed]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
   (let [[a op k again] (first scans)
-        table (get-in db [:tables a])
-        indexed? (and (= 1 (count scans)) (= '= op) (nil? again) (some? (:index table)))
-        total (when count? (if indexed? (storage/seek-count table k) (count-members db scans)))
-        ids (when-not (or indexed? total) (matching-ids db scans))]
+        index (when (and (= 1 (count scans)) (= '= op) (nil? again)) (get-in db [:tables a :index]))
+        entry (when index (get index k))
+        total (when count? (if index (storage/entry-count entry) (count-members db scans)))
+        ids (when (and (nil? index) (nil? total)) (matching-ids db scans))]
     (cond
       ;; A term that is no count is an input, the same for every member.
       count? (let [n (or total (alength ids))]
                (if (pos? n) #{(mapv #(if (symbol? %) (get seed %) n) terms)} #{}))
-      indexed? (persistent! (storage/reduce-matches table '= k (fn [out e _] (conj! out [e])) (transient #{})))
+      index (persistent! (storage/reduce-entry (fn [out e] (conj! out [e])) (transient #{}) entry))
       :else (loop [i 0 out (transient #{})]
               (if (== i (alength ids))
                 (persistent! out)
