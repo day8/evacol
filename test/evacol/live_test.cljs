@@ -551,6 +551,19 @@
           (close!)
           (is (nil? (live/status read!))))))))
 
+(deftest a-query-that-names-nothing-is-refused-once-there-is-a-database
+  ;; With no database a live query reads the form of its :find and compiles
+  ;; nothing, so a query that finds no element under no name gives no rows.
+  ;; It is refused when there is a database to compile it for.
+  (doseq [names [:keys :strs :syms]
+          :let [handler (live/query [] [:find names :where '[?e :team ?t]])
+                [read! close!] (reaction #(handler % [:lookup]))]]
+    (is (= #{} (read! nil)) (str names))
+    (is (thrown-with-msg? js/Error #"^Expected :find, :where and one argument for each :in binding$"
+                          (read! (example)))
+        (str names))
+    (close!)))
+
 (deftest a-live-scalar-keeps-its-row-while-the-row-is-there
   (let [db (example)
         query '[:find ?e . :where [?e :team _]]

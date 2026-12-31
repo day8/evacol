@@ -78,7 +78,7 @@ cases below.
 | The query reads a view made by `d/materialise`. | Such a view belongs to one database and not to a schema. |
 | A [pull pattern](query-pull.md#pull-in-find) is an input. | The pattern is read into the plan, which then serves that pattern alone. |
 | A collection input is empty. | No match can start, so the query compiles to nothing that is worth keeping. |
-| The arguments are more or fewer than the bindings of `:in`. | A plan reads one argument for each binding, so the call goes to the compiler, which refuses it. An input that is refused compiles nothing: [each call reads and checks its inputs](execution.md#plan-reuse) as the first call did. |
+| The arguments are more or fewer than the bindings of `:in`. | A plan reads one argument for each binding, so the call goes to the compiler, which refuses it. An input that a kept plan refuses compiles nothing: [each call reads and checks its inputs](execution.md#plan-reuse) as the first call did. |
 | The rules are not [the rules of the plan](#rules-kept). | Each call to a rule was replaced by the clauses of that rule. |
 
 For example, `all-names` is one vector that is used with two schemas
