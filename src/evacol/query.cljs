@@ -1073,10 +1073,7 @@
                (not (get-in db [:schema source :many?])))
       (let [index (get-in db [:tables source :index])
             ids (matching-ids db scans)]
-        (count-result terms
-                      (loop [i 0 n 0]
-                        (if (== i (alength ids)) n
-                            (recur (inc i) (+ n (storage/entry-count (get index (aget ids i))))))))))))
+        (count-result terms (areduce ids i n 0 (+ n (storage/entry-count (get index (aget ids i))))))))))
 
 (defn- project-members [db scans terms count? seed]
   ;; A single reverse lookup already has unique IDs and their cardinality.
@@ -1220,7 +1217,7 @@
                     (when-some [x (read (aget ids i))] (step acc nil x))))
           sum? (storage/reduce-matches table nil nil step acc)
           ;; A count, a least and a greatest need no call for each value.
-          :else (some-> (storage/extremes! table acc) project/finite))
+          :else (storage/extremes! table acc))
         (let [[n total low high] acc]
           (if (zero? n)
             #{}

@@ -1,7 +1,6 @@
 (ns evacol.storage
   "Immutable two-column tables. Only validated, effective deltas enter this layer."
-  (:require [evacol.comparison :as cmp]
-            [evacol.simd :as simd]))
+  (:require [evacol.comparison :as cmp]))
 
 ;; A table finds its blocks through a directory: the first E of each block
 ;; in ascending order, beside the blocks. The table holds an opaque token
@@ -280,15 +279,6 @@
     (reduce #(reduce-blocks add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
 
-(defn shared-blocks
-  "Count unchanged blocks for diagnostics, without returning mutable buffers."
-  [before after]
-  (let [blocks (:blocks after)]
-    (reduce-blocks (fn [n ^Block b]
-                     (let [i (position blocks (.-base b))]
-                       (if (and (>= i 0) (identical? b (aget (blocks-of blocks) i))) (inc n) n)))
-                   0 (:blocks before))))
-
 (defn- lower-bound [es e]
   (loop [lo 0 hi (alength es)]
     (if (< lo hi)
@@ -422,14 +412,6 @@
                            (map (fn [from]
                                   (eduction (map #(row-at b %)) (range from (min n (+ from 512)))))
                                 (range 0 n 512)))))))
-
-(defn ids
-  "Entity IDs in ascending order, one per entity regardless of cardinality."
-  [table]
-  (eduction (dedupe)
-            (block-seq table
-                       (fn [^Block b]
-                         (eduction (map #(entity-at b %)) (range (length b)))))))
 
 ;; A reverse-index entry is the bare ID while one entity has the value and a
 ;; set of IDs once two or more have it. A value that no entity has gets no
@@ -636,11 +618,14 @@
                                  (emit! out j source i) j))))
           (emit-code! out used source vs code))))))
 
-(defn- int-selector [table op k]
-  ;; Resolve the comparison once. It then serves every block of the column.
-  ;; Without SIMD a scan compares the numbers itself, into its own array.
-  (when (and op (= :int (:type table)) (number? k) (simd/enabled?))
-    (simd/selector op k)))
+(defn- int-kernel [slot table op k]
+  ;; What simd/enable! left for an :int column, with the comparison resolved
+  ;; once for every block. At slot 0, a function from the numbers of a block
+  ;; to the offsets that pass. At slot 1, a function of the numbers, their
+  ;; aligned labels or nil, and the code to keep, that counts them. Without
+  ;; SIMD, nil, and the caller compares the numbers itself.
+  (when-some [make (aget cmp/kernels slot)]
+    (when (and op (= :int (:type table)) (number? k)) (make op k))))
 
 (defn- matching-offsets [^Block b op k pred select-ints]
   (let [vs (.-vs b)]
@@ -690,7 +675,7 @@
      (reduce-entry (fn [acc e] (f acc e k)) init (get index k))
      (let [pred (cmp/predicates op)
            pred2 (cmp/predicates op2)
-           select-ints (int-selector table op k)
+           select-ints (int-kernel 0 table op k)
            found (array nil nil)]
        (reduce-blocks
         (fn [acc b]
@@ -706,31 +691,27 @@
   "Add a whole :int, :long or :double column to acc, an array that holds a
    count at 0, the least value at 2 and the greatest at 3, in one loop for
    each block and with no call for a value. Of two values that compare
-   equal the later is kept, which decides between 0 and -0. Returns the
-   first value that is not finite, where it stops, or nil. An Int32Array
-   holds none."
+   equal the later is kept, which decides between 0 and -0. Every value is
+   finite: no transaction stores a number that is not."
   [table acc]
   (reduce-blocks
    (fn [_ ^Block b]
      (let [vs (.-vs b)
            n (alength vs)]
        (aset acc 0 (+ (aget acc 0) n))
+       ;; The same loop twice, one for each kind of array. One loop that has
+       ;; read both kinds takes a third longer over 20,000 values of either.
        (if (instance? js/Int32Array vs)
          (loop [i 0 low (aget acc 2) high (aget acc 3)]
            (if (< i n)
              (let [x (aget vs i)]
                (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
              (do (aset acc 2 low) (aset acc 3 high) nil)))
-         ;; x - x is 0 for a finite number and NaN for any other.
-         (loop [i 0 low (aget acc 2) high (aget acc 3) odd 0]
+         (loop [i 0 low (aget acc 2) high (aget acc 3)]
            (if (< i n)
              (let [x (aget vs i)]
-               (recur (inc i) (if (< low x) low x) (if (> high x) high x) (+ odd (- x x))))
-             (do (aset acc 2 low)
-                 (aset acc 3 high)
-                 (when-not (== 0 odd)
-                   (reduced (loop [i 0]
-                              (if (js/Number.isFinite (aget vs i)) (recur (inc i)) (aget vs i)))))))))))
+               (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
+             (do (aset acc 2 low) (aset acc 3 high) nil))))))
    nil (:blocks table)))
 
 (defn- count-code [^Block b k]
@@ -765,13 +746,11 @@
         (when (or (= op '=) (= op 'not=))
           (let [hits (total #(count-code % k))]
             (if (= op '=) hits (- (:rows table) hits))))
-        :int
+        (:int :long :double :ref)
         (when (number? k)
-          (let [count-block (simd/counter op k)]
-            (total (fn [^Block b] (count-block (.-vs b) nil -1)))))
-        (:long :double :ref)
-        (when (number? k)
-          (total (fn [^Block b] (cmp/tally (.-vs b) op k))))
+          (total (if-some [count-block (int-kernel 1 table op k)]
+                   (fn [^Block b] (count-block (.-vs b) nil -1))
+                   (fn [^Block b] (cmp/tally (.-vs b) op k)))))
         nil))))
 
 (defn count-between
@@ -815,7 +794,8 @@
              (not (and (= op '=) (:index numbers)))
              (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
     (let [pred (get cmp/predicates op)
-          count-block (simd/counter op k)]
+          count-block (or (int-kernel 1 numbers op k)
+                          (fn [vs codes code] (cmp/tally-coded vs op k codes code)))]
       (aligned-fold
        numbers labels 0
        (fn [n ^Block a ^Block b]
@@ -834,7 +814,7 @@
   [filter-table op k groups]
   (when (and (= :int (:type filter-table)) op (number? k)
              (not (and (= op '=) (:index filter-table))))
-    (let [select (simd/selector op k)]
+    (let [select (or (int-kernel 0 filter-table op k) (fn [vs] (cmp/select vs op k)))]
       (some->
        (aligned-fold
         filter-table groups (transient {})
@@ -880,7 +860,7 @@
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
         pred2 (get cmp/predicates op2)
-        select-ints (int-selector table op k)
+        select-ints (int-kernel 0 table op k)
         scratch (when (cmp/text op)
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         found (array nil nil)
@@ -924,14 +904,8 @@
   (let [pred (get cmp/predicates op)]
     (when-not pred
       (throw (ex-info "Unknown comparison" {:op op})))
-    (let [select-ints (int-selector table op k)]
+    (let [select-ints (int-kernel 0 table op k)]
       (block-seq table #(select-block % op k pred select-ints)))))
-
-(defn seek-value
-  "IDs carrying v, via the optional persistent reverse index or a scan.
-   Always a set. A caller that counts, reduces or joins has cheaper readers."
-  [{:keys [index] :as table} v]
-  (if index (entry-set (get index v)) (into #{} (map first) (scan table '= v))))
 
 (defn seek-rows
   "A row [e v] for each entity carrying v, via the reverse index or a scan."
