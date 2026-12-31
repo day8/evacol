@@ -7,8 +7,7 @@
             [evacol.core :as d]
             [evacol.facts :as facts]
             [evacol.maintained :as m]
-            [evacol.query :as query]
-            [evacol.rules :as expansion]))
+            [evacol.query :as query]))
 
 (def ^:private schema
   {:name  {:type :string}
@@ -472,6 +471,18 @@
           (let [lazy (map identity leads)]
             (dotimes [_ 2] (is (= #{[1] [5]} (d/q q db lazy))))
             (is (= 4 @calls))))))
+    (testing "a query written where it is asked reads its rules twice, and then finds its plan"
+      ;; Each call makes another vector, which is found by its value from
+      ;; the third call on. The rules are read where a query is compiled.
+      (let [compile query/compile-query
+            calls (volatile! 0)
+            ask (fn [given] (d/q '[:find ?written-in-place :in $ % :where (chosen ?written-in-place)] db given))]
+        (with-redefs [query/compile-query (fn [& args] (vswap! calls inc) (apply compile args))]
+          (dotimes [_ 5] (is (= #{[1] [5]} (ask leads))))
+          (is (= 2 @calls))
+          ;; Rules that are another object and equal the rules of the plan.
+          (dotimes [_ 3] (is (= #{[1] [5]} (ask '[[(chosen ?p) [?p :tags :lead]]]))))
+          (is (= 2 @calls)))))
     (testing "rules that can change under one object are read on each call"
       (let [q '[:find ?p :in $ % :where (chosen ?p)]
             box (to-array leads)
@@ -499,13 +510,11 @@
         (is (= #{[1] [2]} (d/view (d/restore (d/snapshot view)) :v)))
         (is (= #{[2]} (d/view (d/db-with (d/restore (d/snapshot view)) [[:db/retract 1 :tags :lead]]) :v)))))))
 
-(deftest a-set-of-rules-is-read-once
+(deftest a-set-of-rules-serves-each-call
   (let [q '[:find ?p :in $ % ?tag :where (has ?p ?tag)]
         mine '[[(has ?p ?tag) [?p :tags ?tag]] [(unused ?p) [?p :nope 1]]]]
-    (is (not (expansion/kept? mine)))
     (is (= #{[1] [2]} (d/q q db mine :a)))
-    (is (expansion/kept? mine))
-    ;; Another value of the scalar compiles the query again, with the rules as they were read.
+    ;; Another value of the scalar, with the same rules.
     (is (= #{[4] [5]} (d/q q db mine :flag)))
     (is (= #{[1] [5]} (d/q q db mine :lead)))
     (testing "a rule that the query does not call has only its head checked"
@@ -515,15 +524,13 @@
       (let [box (to-array mine)
             given (seq box)]
         (is (= #{[1] [2]} (d/q q db given :a)))
-        (is (not (expansion/kept? given)))
         (aset box 0 '[(has ?p ?tag) [?p :tags ?tag] [?p :dept :eng]])
         (is (= #{[1] [2]} (d/q q db given :a)))
         (is (= #{} (d/q q db given :flag)))))
-    (testing "rules that are refused are not kept"
+    (testing "rules that are refused are refused at each call"
       (let [bad '[[(has ?p ?tag) [?p :tags ?tag]] [(lost ?p ?q) [?p :name _]]]]
         (dotimes [_ 2]
-          (is (str/starts-with? (message (fn [] (d/q q db bad :a))) "Rule lost lists ?q in its head")))
-        (is (not (expansion/kept? bad)))))))
+          (is (str/starts-with? (message (fn [] (d/q q db bad :a))) "Rule lost lists ?q in its head")))))))
 
 (deftest a-cons-is-immutable-only-over-a-list
   (is (facts/immutable? (cons 1 '(2 3))))
@@ -545,7 +552,6 @@
       (let [box (to-array [lead])
             given (cons other (seq box))]
         (is (= #{[1] [5]} (d/q q db given)))
-        (is (not (expansion/kept? given)))
         (aset box 0 flag)
         (is (= #{[4] [5]} (d/q q db given)))))
     (testing "rules and a query built with cons or list* over lists are kept"

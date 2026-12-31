@@ -239,23 +239,8 @@
                :else [clause])))
           clauses)))
 
-;; The checked definitions of a set of rules, kept for as long as the set
-;; itself is, so that a query compiled again reads only the rules it calls.
-(defonce ^:private tables (js/WeakMap.))
-
-(defn kept?
-  "True for rules that were read before. They were immutable as given."
-  [rules]
-  (.has tables rules))
-
 (defn expand
   "The clauses of :where with each call to a rule replaced by the clauses
-   of the rule. rules is the argument of %, already checked to be data.
-   keep? says that it was immutable as given, so that what is read from it
-   holds for the same object given again."
-  [rules where keep?]
-  (let [table (or (when keep? (.get tables rules))
-                  (let [table (parse rules)]
-                    (when keep? (.set tables rules table))
-                    table))]
-    (expand-all {:table table :ids (volatile! 0) :calls (volatile! 0)} :top [] where)))
+   of the rule. rules is the argument of %, already checked to be data."
+  [rules where]
+  (expand-all {:table (parse rules) :ids (volatile! 0) :calls (volatile! 0)} :top [] where))

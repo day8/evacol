@@ -593,13 +593,8 @@
           rules (when rules?
                   (when-not (= at (.lastIndexOf forms '%))
                     (fail "% is given twice in :in. A query takes one set of rules" query))
-                  ;; Rules that were read before were immutable as given, and are
-            ;; not walked again.
-            (let [given (nth inputs at)]
-              (if (rules/kept? given) given (some-> given data-query))))
-          where (if rules?
-                  (rules/expand rules where (and (some? rules) (identical? rules (nth inputs at))))
-                  where)
+                  (some-> (nth inputs at) data-query))
+          where (if rules? (rules/expand rules where) where)
           forms (if rules? (without forms at) forms)
           inputs (if rules? (without inputs at) inputs)
           scalar? (every? variable? forms)
