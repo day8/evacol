@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { checkSource, clojureFences, fences, livePages, marker } from './lesson-check.mjs'
+import { checkSource, fences, livePages, marker } from './lesson-check.mjs'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
@@ -21,13 +21,15 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
   'derive', 'recursion', 'rules', 'rules-acting',
   'datascript',
 ].map(name => `docs/${name}.md`)
-// A page that holds a fence of Clojure and is in neither list of pages
-// that are run, with the reason that nothing runs it. A page with such a
-// fence that is in no list and not here fails the check.
+// A page that holds fences of Clojure and is in neither list of pages that
+// are run: how many such fences it holds, and the reason that nothing runs
+// them. A page with such a fence that is in no list and not here fails the
+// check, and so does a page here that holds another number of them, so a
+// new example on one of these pages is seen.
 const notRun = {
-  'datascript-benchmarks': 'its examples call DataScript, which the build of the tutorial does not have',
-  'start': 'its one example shows how a result is written, with a database that the page does not define, and the page says that it is not run',
-  'testing': 'its one fence is typed at the REPL of the integration project, to load that project, and shows no value',
+  'datascript-benchmarks': [5, 'its examples call DataScript, which the build of the tutorial does not have'],
+  'start': [1, 'its one example shows how a result is written, with a database that the page does not define, and the page says that it is not run'],
+  'testing': [1, 'its one fence is typed at the REPL of the integration project, to load that project, and shows no value'],
 }
 // A namespace with a hyphen in its name is read from a file with an underscore.
 const emit = (name, source) =>
@@ -80,41 +82,57 @@ function lesson(file, name, markdown) {
 await mkdir(dir, { recursive: true })
 await emit('check', checkSource)
 
-const lessons = []
-let total = 0
-for (const file of pages) {
-  const name = file.split('/').pop().slice(0, -3).toLowerCase()
-  let source, checks
+// A page is read with what was refused before it still reported, should the
+// page itself not be readable.
+const reading = read => {
   try {
-    ({ source, checks } = lesson(file, name, await readFile(new URL(file, root), 'utf8')))
+    return read()
   } catch (error) {
-    // What was refused before the page could not be read is still reported.
     if (faults.length) console.error(faults.join('\n\n') + '\n')
     throw error
   }
+}
+
+// A page is run once, by one script.
+const listed = [...pages, ...livePages.map(name => `docs/${name}.md`)]
+for (const file of new Set(listed.filter((file, at) => listed.indexOf(file) !== at))) {
+  faults.push(`${file} is listed twice, in scripts/tutorial.mjs or in the list of the pages on live queries in scripts/lesson-check.mjs.\n  Remove one entry.`)
+}
+
+const lessons = []
+let total = 0
+for (const file of new Set(pages)) {
+  const name = file.split('/').pop().slice(0, -3).toLowerCase()
+  const markdown = await readFile(new URL(file, root), 'utf8')
+  const { source, checks } = reading(() => lesson(file, name, markdown))
   await emit(name, source)
   lessons.push(`[lesson.${name}]`)
   total += checks
 }
 
-// A page that no script runs must hold no fence of Clojure, or be in the
-// table above with its reason.
-const run = new Set([...pages, ...livePages.map(name => `docs/${name}.md`)])
+// A page that no script runs, in docs/ or in a folder below it, is held to
+// the rules for a fence that is not run, and it holds no fence of Clojure,
+// or as many as the table above excuses.
+const run = new Set(listed)
 const table = 'the table `notRun` of scripts/tutorial.mjs'
-const docs = (await readdir(new URL('docs/', root))).filter(name => name.endsWith('.md')).sort()
+const count = n => `${n} fence${n === 1 ? '' : 's'} of Clojure`
+const docs = (await readdir(new URL('docs/', root), { recursive: true }))
+  .map(name => name.replaceAll('\\', '/')).filter(name => name.endsWith('.md')).sort()
 for (const name of docs) {
   const file = `docs/${name}`
-  const reason = notRun[name.slice(0, -3)]
+  const excused = Object.hasOwn(notRun, name.slice(0, -3)) ? notRun[name.slice(0, -3)][0] : null
   if (run.has(file)) {
-    if (reason) faults.push(`${file} is run, and ${table} names it.\n  Remove the entry.`)
+    if (excused !== null) faults.push(`${file} is run, and ${table} names it.\n  Remove the entry.`)
     continue
   }
-  const lines = clojureFences(await readFile(new URL(file, root), 'utf8'))
-  if (lines.length && !reason) {
-    faults.push(`${file}:${lines[0]} opens a fence of Clojure${lines.length > 1 ? `, the first of ${lines.length} on the page` : ''}, and nothing runs the page.\n  The page is not in the list of scripts/tutorial.mjs or in the list of the pages on live queries in scripts/lesson-check.mjs.\n  Add it to a list so that its examples are run, tag the fence \`edn\` if it holds data alone, or add the page to ${table} with the reason.`)
-  }
-  if (reason && !lines.length) {
+  const markdown = await readFile(new URL(file, root), 'utf8')
+  const clojure = reading(() => fences(file, markdown, null, faults)).filter(fence => fence.clojure)
+  if (clojure.length && excused === null) {
+    faults.push(`${file}:${clojure[0].first + 1} opens a fence of Clojure${clojure.length > 1 ? `, the first of ${clojure.length} on the page` : ''}, and nothing runs the page.\n  The page is not in the list of scripts/tutorial.mjs or in the list of the pages on live queries in scripts/lesson-check.mjs.\n  Add it to a list so that its examples are run, tag the fence \`edn\` if it holds data alone, or add the page to ${table} with the number of such fences and the reason.`)
+  } else if (excused !== null && !clojure.length) {
     faults.push(`${file} holds no fence of Clojure, and ${table} names it.\n  Remove the entry.`)
+  } else if (excused !== null && clojure.length !== excused) {
+    faults.push(`${file} holds ${count(clojure.length)}, and ${table} excuses ${excused}.\n  Put the new example on a page that is run, or change the number in the table, with a reason that is true of every fence.`)
   }
 }
 for (const name of Object.keys(notRun)) {
@@ -135,4 +153,5 @@ await emit('runner', `(ns lesson.runner
 (defn main []
   (println "PASS ${total} tutorial examples across ${pages.length} pages"))
 `)
-console.log(`${pages.length} pages are run, ${skipped} fences on them are marked as not run, and ${Object.keys(notRun).length} pages with a fence of Clojure are not run, each for a stated reason`)
+const excused = Object.values(notRun).reduce((sum, [fences]) => sum + fences, 0)
+console.log(`${pages.length} pages are run, ${skipped} fences on them are marked as not run, and ${count(excused)} on ${Object.keys(notRun).length} other pages are not run, each page for a stated reason`)
