@@ -50,7 +50,11 @@
                 [[:db/add 1 :unknown 42]] [[:db/put 1 :salary 0]]
                 [{:db/id 1 :tags :single}]]]
       (is (fails? #(d/with a tx)))
-      (is (= 100 (:salary (d/pull a '[*] 2)))))))
+      (is (= 100 (:salary (d/pull a '[*] 2)))))
+    ;; A vector that is no operation says so, by its keyword and by its length.
+    (doseq [op [[:db/put 1 :salary 0] [:db/add 1 :salary] [:db/retract 1] [:db/retractEntity 1 2]]]
+      (is (= ["Invalid transaction operation" {:op op}]
+             (try (d/with a [op]) (catch :default e [(ex-message e) (ex-data e)])))))))
 
 (deftest negative-clauses-follow-crossings
   (let [query '[:find ?e :where [?e :name _] (not [?e :tags _])]

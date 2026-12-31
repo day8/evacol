@@ -1,7 +1,6 @@
 (ns evacol.facts
   "Resolve an ordered transaction against its parent, then publish net changes."
-  (:require [clojure.set :as set]
-            [evacol.storage :as storage]
+  (:require [evacol.storage :as storage]
             [evacol.directory :as directory]))
 
 (defn id? [x]
@@ -36,10 +35,13 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
+(defn- mismatch [spec a v]
+  (ex-info "Value does not match the attribute type"
+           {:attribute a :type (:type spec) :value v}))
+
 (defn check-value [spec a v]
   (when-not ((valid (:type spec)) v)
-    (throw (ex-info "Value does not match the attribute type"
-                    {:attribute a :type (:type spec) :value v}))))
+    (throw (mismatch spec a v))))
 
 (defn add-attribute [db a spec]
   (when-not (and (keyword? a) (not= :db/id a) (not (contains? (:schema db) a))
@@ -211,10 +213,6 @@
 (defn- missing [ref]
   (ex-info "A lookup ref names no entity" {:lookup ref}))
 
-(defn- mismatch [spec a v]
-  (ex-info "Value does not match the attribute type"
-           {:attribute a :type (:type spec) :value v}))
-
 (defn- settle
   "Give each new entity the next free ID, in order of first appearance.
    Return the IDs by slot, or nil when the transaction has no new entity.
@@ -366,22 +364,22 @@
 
 (defn- referent
   "The entity that a lookup ref names at this point of the transaction:
-   an ID, the key of a new entity, or nil."
+   an ID, the key of a new entity, or nil. The loader has no pending
+   transaction to ask, and hands its batch to the editor."
   [db alloc pending ref]
+  (when (nil? pending) (throw ordered))
   (holder db alloc pending (lookup-attribute db ref) (nth ref 1)))
 
 (defn- subject
   "Who an addition is about: an ID, the name of an entity whose ID is
    not yet known, or the entity that a lookup ref finds, which can be the
    key of a new one. A name and a key are both negative, and named? tells
-   them apart. Only a map may leave the ID out."
-  [db ^Alloc alloc pending e map?]
+   them apart."
+  [db alloc pending e]
   (cond
-    (id? e) e
-    (temp? e) e
-    (and map? (nil? e)) (unnamed (.-at alloc))
+    (or (id? e) (temp? e)) e
     (vector? e) (or (referent db alloc pending e) (throw (missing e)))
-    :else (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
+    :else (check-id e)))
 
 (defn- named?
   "Whether the subject s of an addition, written as e, is a name. A
@@ -404,18 +402,28 @@
 (defn- value
   "The value to stage for an added fact. A reference may name its entity
    by a temporary ID or a lookup ref, and the key of a new entity then
-   stands in for it."
+   stands in for it. The mark rises to an ID that a reference names."
   [db ^Alloc alloc pending spec a v]
-  (let [ok? (valid (:type spec))]
+  (let [ok? (valid (:type spec))
+        ref? (identical? ok? id?)
+        v (cond
+            (ok? v) v
+            (and ref? (temp? v)) (key-of alloc v)
+            (and ref? (vector? v)) (or (referent db alloc pending v) (throw (missing v)))
+            :else (throw (mismatch spec a v)))]
     (cond
-      (ok? v) v
-      (not (identical? ok? id?)) (throw (mismatch spec a v))
-      :else (let [k (cond
-                      (temp? v) (key-of alloc v)
-                      (vector? v) (or (referent db alloc pending v) (throw (missing v)))
-                      :else (throw (mismatch spec a v)))]
-              (when (neg? k) (set! (.-refs? alloc) true))
-              k))))
+      (not ref?) nil
+      (neg? v) (set! (.-refs? alloc) true)
+      (> v (.-top alloc)) (set! (.-top alloc) v))
+    v))
+
+(defn- mark!
+  "Note a fact added to e: a new entity has one, and the mark covers the
+   ID of any other."
+  [^Alloc alloc e]
+  (if (neg? e)
+    (aset (.-facts alloc) (- -1 e) true)
+    (when (> e (.-top alloc)) (set! (.-top alloc) e))))
 
 (defn- clash [data]
   (ex-info "Upsert values name two entities" data))
@@ -493,22 +501,15 @@
             (throw (clash (cond-> {:attribute a :value raw :ids (shown alloc [e h])}
                             (temp? s) (assoc :tempid s)))))
         pending (if move? (unify db alloc pending e h) pending)
-        e (if move? h e)
-        ref? (= :ref (:type spec))]
-    (if (neg? e)
-      (aset (.-facts alloc) (- -1 e) true)
-      (when (> e (.-top alloc)) (set! (.-top alloc) e)))
-    (when (and ref? (> v (.-top alloc))) (set! (.-top alloc) v))
+        e (if move? h e)]
+    (mark! alloc e)
     ;; What a later lookup ref or upsert value finds. An entity that is
     ;; already found by the value needs no record.
     (when (and (:unique? spec) (nil? h))
       (when-some [held (.-held alloc)]
         (set! (.-held alloc) (hold held a v e))))
     (cond-> (if (:many? spec) (stage db pending e a v true) (assoc-in pending [:cells e a] #{v}))
-      ref? (update-in [:inbound v] (fnil conj #{}) [e a]))))
-
-(defn- drop-value [db pending e a v]
-  (stage db pending e a v false))
+      (= :ref (:type spec)) (update-in [:inbound v] (fnil conj #{}) [e a]))))
 
 (defn- retract-fact
   "Take the value v of a away from e. A lookup ref that names no entity
@@ -527,8 +528,8 @@
       ;; A reference written with a temporary ID holds a key until the
       ;; entity behind it is known, and this retraction cannot tell whether
       ;; that is the entity it names. unify then reads the transaction again.
-      (and ref? (.-refs? alloc)) (assoc (drop-value db pending e a v) :dropped true)
-      :else (drop-value db pending e a v))))
+      (and ref? (.-refs? alloc)) (assoc (stage db pending e a v false) :dropped true)
+      :else (stage db pending e a v false))))
 
 (defn- lookup-shaped? [value]
   (and (vector? value) (== 2 (count value)) (keyword? (nth value 0))))
@@ -606,7 +607,8 @@
 
 (defn- map-op [db ^Alloc alloc pending row]
   (let [id (:db/id row)
-        s (subject db alloc pending id true)
+        ;; Only a map may leave the ID out.
+        s (if (nil? id) (unnamed (.-at alloc)) (subject db alloc pending id))
         soft? (named? id s)
         pending (if soft? (claim db alloc pending s row) pending)]
     ;; The slot of a map comes before the slots of the entities it refers to.
@@ -631,28 +633,27 @@
                          (fn [p a spec]
                            (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
                              (storage/reduce-matches
-                              (table db a) '= e (fn [p id _] (drop-value db p id a e)) p)
+                              (table db a) '= e (fn [p id _] (stage db p id a e false)) p)
                              p)) initial (:schema db)))]
-    (reduce (fn [p [id a]] (drop-value db p id a e))
+    (reduce (fn [p [id a]] (stage db p id a e false))
             with-incoming (get-in pending [:inbound e]))))
 
 (defn- apply-op [db alloc pending form]
   (cond
     (map? form) (map-op db alloc pending form)
     (vector? form)
-    (let [[op e a v] form]
+    (let [[op e a v] form n (count form)]
       (cond
-        (= 4 (count form))
-        (case op
-          :db/add (let [s (subject db alloc pending e false)]
-                    (add-fact db alloc pending s (named? e s) a v))
-          :db/retract (retract-fact db alloc pending (object db alloc pending e) a v)
-          (throw (ex-info "Invalid transaction operation" {:op form})))
-        (and (= 3 (count form)) (= :db/retract op))
+        (and (== 4 n) (= :db/add op))
+        (let [s (subject db alloc pending e)]
+          (add-fact db alloc pending s (named? e s) a v))
+        (and (== 4 n) (= :db/retract op))
+        (retract-fact db alloc pending (object db alloc pending e) a v)
+        (and (== 3 n) (= :db/retract op))
         (let [k (object db alloc pending e)]
           (check-base db a)
           (if (some? k) (assoc-in pending [:cells k a] #{}) pending))
-        (and (= 2 (count form)) (= :db/retractEntity op))
+        (and (== 2 n) (= :db/retractEntity op))
         (if-some [k (object db alloc pending e)] (retract-entity db pending k) pending)
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
@@ -666,34 +667,11 @@
       (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
 
 (defn- staged-key
-  "The key that the loader stages an addition under: a real ID as it is,
-   or the key of a new entity. Only a map may leave the ID out. A lookup
-   ref needs the ordered editor."
-  [^Alloc alloc e map?]
-  (cond
-    (id? e) e
-    (temp? e) (key-of alloc e)
-    (and map? (nil? e)) (slot! alloc (unnamed 0))
-    (vector? e) (throw ordered)
-    :else (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
-
-(defn- note!
-  "Check the value of one fact that the loader adds, record what the fact
-   means for allocation and return the value to stage. A temporary ID is
-   a value only of a reference, where its key stands in for it."
-  [^Alloc alloc spec a e v]
-  (let [ok? (valid (:type spec))
-        ref? (identical? ok? id?)
-        v (cond
-            (ok? v) v
-            (and ref? (temp? v)) (do (set! (.-refs? alloc) true) (key-of alloc v))
-            (and ref? (vector? v)) (throw ordered)
-            :else (throw (mismatch spec a v)))]
-    (if (neg? e)
-      (aset (.-facts alloc) (- -1 e) true)
-      (when (> e (.-top alloc)) (set! (.-top alloc) e)))
-    (when (and ref? (> v (.-top alloc))) (set! (.-top alloc) v))
-    v))
+  "The key that the loader stages an addition about e under: a real ID
+   as it is, or the key of a new entity."
+  [alloc e]
+  (let [s (subject nil alloc nil e)]
+    (if (neg? s) (key-of alloc s) s)))
 
 (defn- new-cells
   "The staged values of one attribute by entity. The cells of an upsert
@@ -766,7 +744,8 @@
                     cells (or existing (new-cells spec))]
                 ;; Numeric IDs have JS map equality. Values, including :any,
                 ;; use ClojureScript equality for cardinality-many membership.
-                (.set cells e (let [v (note! alloc spec a e v)]
+                (.set cells e (let [v (value nil alloc nil spec a v)]
+                                (mark! alloc e)
                                 (cond
                                   (:many? spec) (conj (or (.get cells e) #{}) v)
                                   ;; The value that goes was there for a
@@ -779,13 +758,13 @@
         staged (reduce (fn [cols form]
                          (if (map? form)
                            (let [id (:db/id form)
-                                 e (staged-key alloc id true)
+                                 e (if (nil? id) (slot! alloc (unnamed 0)) (staged-key alloc id))
                                  out (entity-map spec-of cols form e add)]
                              ;; A map with no ID is the only place its entity can get a fact.
                              (when (and (nil? id) (not (aget (.-facts alloc) (- -1 e))))
                                (throw (lacking nil form)))
                              out)
-                           (let [[_ e a v] form] (add cols (staged-key alloc e false) a v))))
+                           (let [[_ e a v] form] (add cols (staged-key alloc e) a v))))
                        {} tx)
         real (settle alloc (upserts? (:schema db)))]
     (if (empty? staged)
@@ -912,8 +891,8 @@
                (let [before (storage/lookup (table db a) e)]
                  (if (= before after)
                    d
-                   (let [d (reduce #(note-change %1 a [e %2] -1) d (set/difference before after))]
-                     (reduce #(note-change %1 a [e %2] 1) d (set/difference after before))))))
+                   (let [d (reduce #(if (contains? after %2) %1 (note-change %1 a [e %2] -1)) d before)]
+                     (reduce #(if (contains? before %2) %1 (note-change %1 a [e %2] 1)) d after)))))
              (let [before (storage/lookup-one (table db a) e)
                    v (first after)]
                (if (= before v)
