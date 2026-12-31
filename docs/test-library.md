@@ -276,7 +276,11 @@ The files of these entries are under `test/evacol/`. `npm test` and
   that `:find` does not show, so that the step adds for itself. The
   fresh query would not show a mistake in any of these, because the
   result is the same whether or not equal bindings were added
-  together before the next step.
+  together before the next step. A last test derives one row in more
+  ways than a number counts exactly, with five patterns over a value
+  that 1,553 entities share, and pins
+  [`Weight overflow`](view-reference.md#messages) from `d/materialise`
+  and from a transaction under the view.
 * **Live queries through a stream of events.** The
   [stream test](https://github.com/day8/evacol/blob/main/test/evacol/live_stream_test.cljs)
   keeps fourteen reactions over ten queries through 700 generated

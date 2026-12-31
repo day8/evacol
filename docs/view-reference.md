@@ -415,15 +415,17 @@ that brings the row.
 | `View still has dependents` | `d/drop-view` names a view that the query of another view reads. The data of the error holds the name under `:view` and the views that read it under `:dependents`. | [`d/drop-view`](view-composition.md#drop-view) |
 | `Updating view :bosses failed.` followed by the message of the cause | A transaction changed a fact that the view `:bosses` reads, and the view could not be brought up to date. The data of the error is that of the cause, with the name under `:view`. | [A view can reject a transaction](view-transactions.md#views-can-reject-a-transaction) |
 | `Unknown view or invalid tuple width` | A view clause names a view that the database does not hold, or gives more or fewer terms than the view has columns. | [A view clause](view-composition.md#composing-views) |
+| `Weight overflow` | The query derives one row of a view in more ways than a number counts exactly, which is 9,007,199,254,740,991. Five patterns that share only a value derive a row once for each choice of five of the entities that have it, so 1,553 entities with one value are enough. The data of the error holds the row under `:tuple`. | [The support count of a row](maintain-cancellation.md#support-counts) |
 | `A view with a pulled column cannot be read by a view clause` | A view clause names a view whose query has a pull expression. | [What a pulled column rules out](view-pull.md#pulled-column-rules) |
 | `A view with an order, a limit or an offset cannot be read by a view clause` | A view clause names a view whose query has `:order-by`, `:limit` or `:offset`. | [A view is one window](view-windows.md#one-window) |
 | `A pulled variable must be bound to entity IDs` | A row of a view with a pulled column holds a value that is not an entity ID in the pulled position, inside the window or outside it. | [The limits of a pulled column](#pulled-column-limits) |
 | `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a view holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](queries.md#pulled-map-depth) and [the limits of a pulled column](#pulled-column-limits) |
 
-The calls below give each message of the table but two.
+The calls below give each message of the table but three.
 `Updating view` is the result of the example under
-[the limits of a pulled column](#pulled-column-limits), and the last
-message needs a chain of some thousands of entities.
+[the limits of a pulled column](#pulled-column-limits), `Weight
+overflow` needs 1,553 entities, and the last message needs a chain of
+some thousands of entities.
 
 ```clojure
 (message (fn [] (d/materialise registered :ids '[:find ?e :where [?e :dept :sales]])))
