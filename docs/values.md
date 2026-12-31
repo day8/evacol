@@ -233,7 +233,8 @@ and a printed copy or a JSON copy of it cannot bring those back.
 
 `d/snapshot` returns the contents of a database as plain ClojureScript
 data, called a **snapshot**, and `d/restore` builds a database from
-one. A snapshot can be printed, stored, sent and compared.
+one. A snapshot can be printed, stored, sent and
+[compared](saving.md#compare).
 
 For example, `saved` below is a snapshot of `staff`, and `restored` is
 a database built from it.
@@ -242,13 +243,17 @@ a database built from it.
 (def saved (d/snapshot staff))
 (def restored (d/restore saved))
 
-(get-in saved [:facts :salary]) ;; => #{[101 120000] [102 95000] [103 105000]}
+(get-in saved [:facts :salary]) ;; => [[101 120000] [102 95000] [103 105000]]
 (vec (d/datoms restored :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 (= saved (d/snapshot restored)) ;; => true
 ```
 
-The snapshot holds the salaries as a set of `[entity value]` pairs,
-which is plain data. The database built from it holds the same
-salaries, and a snapshot of that database equals the first.
+The snapshot holds the salaries as a vector of `[entity value]` pairs
+in entity ID order, which is plain data. The database built from it
+holds the same salaries. No employee of `staff` has a `:skill`, the
+one many-valued attribute of the schema, so a snapshot of that
+database equals the first as it stands. Under a many-valued attribute
+a restore may store an entity's values in another order, and the two
+snapshots are then compared with each vector as a set.
 [Load, save and restore](saving.md#snapshot) describes what a snapshot
 holds and how `d/restore` rebuilds a database from it.
