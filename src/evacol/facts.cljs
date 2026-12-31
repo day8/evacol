@@ -17,15 +17,16 @@
       (recur (-rest x))
       (or (instance? List x) (instance? EmptyList x)))))
 
-(defn immutable?
-  "Whether x is a value that a fact, a query or an input can hold. A
-   sorted map is none: it throws when it is asked for a key that it
-   cannot order against its own, as = of a plain map and it does."
-  [x]
+;; The sorted map that immutable? refused last, for mismatch to name.
+(def ^:private sorted-met nil)
+
+(defn immutable? [x]
   (cond
     (or (keyword? x) (string? x) (boolean? x) (symbol? x) (uuid? x)
         (js/Number.isFinite x)) true
-    (map? x) (and (not (record? x)) (not (sorted? x))
+    ;; A sorted map is refused and noted: = of a plain map and it throws
+    ;; when it cannot order a key of the plain map against its own.
+    (map? x) (and (not (record? x)) (not (and (sorted? x) (set! sorted-met x)))
                   (every? immutable? (keys x)) (every? immutable? (vals x)))
     (or (vector? x) (set? x) (persistent-list? x)) (every? immutable? x)
     :else false))
@@ -40,32 +41,13 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
-(defn- sorted-in
-  "A sorted map in the value v, or nil. The collections that immutable?
-   reads wait in an array and not on the call stack, so no value is too
-   deep, and each is entered once, however many places hold it."
-  [v]
-  (let [todo (array v)
-        seen (js/Set.)]
-    (loop []
-      (when-some [x (.pop todo)]
-        (cond
-          (and (map? x) (sorted? x)) x
-          (or (map? x) (vector? x) (set? x) (persistent-list? x))
-          (do (run! #(when (and (coll? %) (not (.has seen %))) (.add seen %) (.push todo %)) x)
-              (recur))
-          :else (recur))))))
-
-(defn- mismatch
-  "The error for a value that its attribute refuses. Under :any it names
-   a sorted map, wherever one stands in the value, and holds that map as
-   :sorted."
-  [spec a v]
-  (let [data {:attribute a :type (:type spec) :value v}
-        found (when (= :any (:type spec)) (sorted-in v))]
-    (if (some? found)
+(defn- mismatch [spec a v]
+  (set! sorted-met nil)
+  (let [data {:attribute a :type (:type spec) :value v}]
+    ;; A sorted map is named if it is the first thing immutable? refuses in v.
+    (if (and (= :any (:type spec)) (not (immutable? v)) sorted-met)
       (ex-info "A sorted map cannot be stored, so make it a plain map with (into {} m)"
-               (assoc data :sorted found))
+               (assoc data :sorted sorted-met))
       (ex-info "Value does not match the attribute type" data))))
 
 (defn check-value [spec a v]

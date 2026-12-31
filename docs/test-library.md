@@ -594,11 +594,15 @@ listed with what its tests cover.
   empty database and on one that holds the plain value of the same
   shape, in a retraction, a lookup ref, a restore and the check of a
   derived fact, with the database unchanged each time and the sorted
-  map that was found in the data of the error. A value refused for
-  another reason keeps its message beside a chain of 100,000 levels,
+  map that was met in the data of the error. The sorted map is named
+  when it is the first thing in the value that is refused, and a
+  value with `NaN` or another refused thing before it keeps the
+  message of every refused value, in each order and whatever was
+  refused just before. A value refused at its first element keeps
+  its message, in under a second, beside a chain of 100,000 levels,
   a vector of a million numbers and 24 levels that each hold the next
-  one twice, each in under a second, and a sorted map at the end of
-  each is still named. Writes, retractions and comparisons of plain
+  one twice, and a sorted map past a thousand levels or a million
+  numbers is named. Writes, retractions and comparisons of plain
   maps that follow a refusal go through, the same entries in a plain
   map are stored and read back, and a query refuses a sorted map in
   its text and in each kind of input, as `d/pull` and `d/pull-many`

@@ -1,9 +1,10 @@
 (ns evacol.sorted-map-test
-  "A sorted map is refused as a stored value, by name, wherever it stands
-   in the value and by whichever route the value arrives. ClojureScript's
-   = throws when it looks a key of a plain map up in a sorted map of the
-   same size that cannot order the key against its own. A database that
-   held a sorted map threw that error from later writes of plain maps."
+  "A sorted map is refused as a stored value, wherever it stands in the
+   value and by whichever route the value arrives, and by name when it is
+   the first thing in the value that is refused. ClojureScript's = throws
+   when it looks a key of a plain map up in a sorted map of the same size
+   that cannot order the key against its own. A database that held a
+   sorted map threw that error from later writes of plain maps."
   (:require [cljs.test :refer-macros [deftest is testing]]
             [evacol.core :as d]
             [evacol.facts :as facts]))
@@ -81,7 +82,7 @@
 
 (defn- told
   "The data of the refusal of v under a, where m is the sorted map that v
-   was made around. The walk stops at the first sorted map on its way
+   was made around. The check stops at the first sorted map on its way
    down, which is v itself when v is one."
   [a v m]
   {:attribute a :type :any :value v :sorted (if (sorted? v) v m)})
@@ -132,30 +133,96 @@
       (is (= [refused (told a v m)] (failure #(write db (tx v)))))
       (is (= before (d/snapshot db))))))
 
-(deftest a-deep-or-a-wide-value-keeps-its-refusal
-  ;; The name comes from a walk of the whole refused value, which keeps
-  ;; what it has yet to read in an array and enters each collection once.
-  ;; So a value that is refused at its first element keeps that refusal
-  ;; when the element beside it is a chain of 100,000 levels, a vector of
-  ;; a million numbers, or 24 levels that each hold the next one twice,
-  ;; which is 24 vectors at sixteen million places. A sorted map at the
-  ;; end of each is still found. A level of the chain holds the next one
-  ;; before another element. None of these values is printed or compared
-  ;; here, which would descend on the call stack.
+(def ^:private unfit "Value does not match the attribute type")
+
+;; A record is refused before anything in it is read.
+(defrecord Kept [m])
+
+(deftest a-sorted-map-is-named-when-it-is-the-first-thing-refused
+  ;; The check of a value stops at the first thing it refuses, and the
+  ;; error names a sorted map when that thing is one. A map is read keys
+  ;; first, and a vector and a list in their order. A value that holds
+  ;; something else that is refused, before its sorted map, gets the
+  ;; message of every other refused value, and no :sorted in the data.
   (let [db (held)
-        chain (fn [end] (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) end (range 100000)))
+        refusal (fn [v] (failure #(d/db-with db [[:db/add 3 :note v]])))
+        named (fn [v m] [refused {:attribute :note :type :any :value v :sorted m}])
+        plain (fn [v] [unfit {:attribute :note :type :any :value v}])
+        object (js-obj)]
+    (doseq [[label v] [["NaN, then the sorted map" [##NaN odd]]
+                       ["the same in a list" (list ##NaN odd)]
+                       ["NaN in a level above the sorted map" [##NaN [{:k odd}]]]
+                       ["NaN under an earlier key of a map" {:a ##NaN :b odd}]
+                       ["nil, then the sorted map" [nil odd]]
+                       ["a JavaScript object, then the sorted map" [object odd]]
+                       ["a lazy sequence that holds the sorted map" (map identity [odd])]
+                       ["a record that holds the sorted map" (->Kept odd)]]]
+      (is (= (plain v) (refusal v)) label))
+    (doseq [[label v m] [["the sorted map, then NaN" [odd ##NaN] odd]
+                         ["the same in a list" (list odd ##NaN)  odd]
+                         ["the sorted map in a level below, then NaN" [[{:k odd}] ##NaN] odd]
+                         ["the sorted map under an earlier key of a map" {:a odd :b ##NaN} odd]
+                         ["the sorted map as a key, NaN as a value" {odd ##NaN} odd]
+                         ["a sorted map that holds NaN" (sorted-map :a ##NaN) nil]
+                         ["a sorted map that holds a JavaScript object" (sorted-map :a object) nil]
+                         ["the sorted map in a set" #{odd} odd]]]
+      (is (= (named v (or m v)) (refusal v)) label))
+    (testing "a refusal for something else, after one that met a sorted map"
+      ;; Nothing is kept from one refusal to the next. A transaction, a
+      ;; lookup ref, an upsert value and a query each refuse a sorted map,
+      ;; and the value refused after each holds none, or holds it later.
+      (doseq [[label earlier] [["a transaction" #(d/db-with db [[:db/add 3 :note odd]])]
+                               ["a lookup ref" #(d/entid db [:key odd])]
+                               ["an upsert value" #(d/with db [{:slug [odd] :name "new"}])]
+                               ["a query" #(d/q '[:find ?e :in $ ?v :where [?e :note ?v]] db odd)]]
+              v [[##NaN] [##NaN odd] object]]
+        (is (some? (failure earlier)) label)
+        (is (= (plain v) (refusal v)) label)
+        (is (some? (failure earlier)) label)
+        (is (= [unfit {:attribute :key :type :any :value v}] (failure #(d/entid db [:key v]))) label))
+      (testing "and within one entity map, whose upsert value is checked before its facts are read"
+        (let [v [##NaN]]
+          (is (= (plain v) (failure #(d/with db [{:note v :slug odd :name "new"}])))))))
+    (testing "under a type that is not :any a sorted map is a value of the wrong type"
+      (is (= [unfit {:attribute :name :type :string :value odd}]
+             (failure #(d/db-with db [[:db/add 3 :name odd]]))))
+      (is (= [unfit {:attribute :boss :type :ref :value odd}]
+             (failure #(d/db-with db [[:db/add 3 :boss odd]])))))))
+
+(deftest a-deep-or-a-wide-value-keeps-its-refusal
+  ;; The name comes from the check itself, asked again once it has refused
+  ;; the value, and it stops where it stopped the first time. So a value
+  ;; that is refused at its first element keeps that refusal, and takes no
+  ;; longer for it, when the element beside it is a chain of 100,000
+  ;; levels, a vector of a million numbers, or 24 levels that each hold the
+  ;; next one twice, which is 24 vectors at sixteen million places.
+  ;; Nothing after the NaN is read, a sorted map at the end included. In
+  ;; the other order the sorted map is read first, through a thousand
+  ;; levels or past a million numbers, and is named. A level of the chain
+  ;; holds the next one before another element. None of these values is
+  ;; printed or compared here, which would descend on the call stack.
+  (let [db (held)
+        chain (fn [n end] (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) end (range n)))
         wide (fn [end] (conj (vec (range 1000000)) end))
         shared (fn [end] (reduce (fn [v _] [v v]) [end] (range 24)))
         routes [["[:db/add e a v] by d/with" :note (fn [v] (d/with db [[:db/add 3 :note v]]))]
                 ["[:db/add e a v] by d/db-with" :note (fn [v] (d/db-with db [[:db/add 3 :note v]]))]
                 ["an upsert value" :slug (fn [v] (d/with db [{:slug v :name "new"}]))]
                 ["[:db/retract e a v]" :note (fn [v] (d/with db [[:db/retract 1 :note v]]))]
-                ["d/entid" :key (fn [v] (d/entid db [:key v]))]]]
-    (doseq [[shape make] [["a chain" chain] ["a wide vector" wide] ["a shared vector" shared]]
-            [end message] [[:end "Value does not match the attribute type"] [odd refused]]
-            :let [v [##NaN (make end)]]
+                ["d/entid" :key (fn [v] (d/entid db [:key v]))]]
+        cases (concat
+               (for [[shape make] [["a chain of 100,000 levels" #(chain 100000 %)]
+                                   ["a vector of a million numbers" wide]
+                                   ["a shared vector" shared]]
+                     end [:end odd]]
+                 [(str "NaN, then " shape " that ends in " (pr-str end)) [##NaN (make end)] unfit nil])
+               (for [[shape make] [["a chain of 1,000 levels" #(chain 1000 %)]
+                                   ["a vector of a million numbers" wide]
+                                   ["a shared vector" shared]]]
+                 [(str shape " that ends in a sorted map, then NaN") [(make odd) ##NaN] refused odd]))]
+    (doseq [[label v message found] cases
             [route a run] routes]
-      (testing (str shape ", " route ", " (pr-str end))
+      (testing (str label ", " route)
         (let [start (js/Date.now)
               [said data] (failure #(run v))
               ms (- (js/Date.now) start)]
@@ -163,10 +230,10 @@
           (is (= [a :any] [(:attribute data) (:type data)]))
           ;; true? keeps a failure from printing the value.
           (is (true? (identical? v (:value data))))
-          (is (true? (if (= :end end) (not (contains? data :sorted)) (identical? odd (:sorted data)))))
+          (is (true? (if found (identical? found (:sorted data)) (not (contains? data :sorted)))))
           (is (< ms 1000) "a refusal takes a few milliseconds"))))
     (testing "a thousand levels that hold nothing refused are stored"
-      (let [v (reduce (fn [v i] (if (even? i) [v :z] {:k v :z i})) {:y 1} (range 1000))]
+      (let [v (chain 1000 {:y 1})]
         (is (nil? (failure #(d/db-with db [[:db/add 3 :note v]]))))))))
 
 (deftest the-error-holds-the-sorted-map-that-the-remedy-is-for

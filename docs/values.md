@@ -129,10 +129,17 @@ The remedy is for the sorted map itself, wherever it stands.
 `(into {} m)` gives a plain map with the same entries, and the value
 that holds this map in its place is accepted. On a value that only
 holds a sorted map, `into` changes nothing. So the data of the error
-holds the sorted map that was found, under `:sorted`, beside the
-whole value under `:value`. A value that holds several sorted maps is
-rejected for one of them at a time, and where one sorted map holds
-another, the outer one is found first.
+holds the sorted map that was met, under `:sorted`, beside the whole
+value under `:value`.
+
+A value is read from its start, a map by its keys and then by its
+values, and it is rejected for the first thing in it that no value
+may hold. So a value that holds several sorted maps is rejected for
+one of them at a time, and where one sorted map holds another, the
+outer one is met first. A value that holds something else that is
+rejected, such as `NaN`, in a place that is read before its sorted
+map gets `Value does not match the attribute type`, and the sorted
+map is named once that is put right.
 
 The first transaction below is rejected, and its message names the
 remedy. The second stores the same entries in a plain map. The third

@@ -233,7 +233,7 @@ lookup ref of its collection.
 | `A lookup ref is a vector of an attribute and a value` | A vector stands for the entity and does not hold two items. | [Lookup refs](pull.md#lookup-refs) |
 | `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not declared with `:unique? true`. | [Lookup refs](pull.md#lookup-refs) |
 | `Value does not match the attribute type` | The value of a lookup ref is not of its attribute's type, such as a number for a string attribute. | [Lookup refs](pull.md#lookup-refs) |
-| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | The value of a lookup ref under an `:any` attribute is a sorted map or holds one. No entity holds such a value. | [The eight types](values.md#schema) |
+| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | The value of a lookup ref under an `:any` attribute is a sorted map, or holds one as the first thing in it that is rejected. No entity holds such a value. | [The eight types](values.md#schema) |
 | `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A set of more than eight maps compared two maps of nine keys or more that each hold a chain some thousands of entities long, and met no value that differs before the chains. The cause of the exception is the engine's error for its call stack. | [The rules of a recursive key](#recursion-rules) |
 
 The attribute options of DataScript's pull, `:limit`, `:default`,
