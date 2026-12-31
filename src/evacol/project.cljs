@@ -10,8 +10,6 @@
   (let [known? #(and (symbol? %) (contains? bound %))
         aggregate? #(and (seq? %) (= 2 (count %))
                          (operations (first %)) (known? (second %)))]
-    (when-not (seq terms)
-      (throw (ex-info "Expected at least one :find term" {})))
     (run! (fn [t]
             (when-not (or (known? t) (aggregate? t))
               ;; The marks of the other forms, where no form has them.

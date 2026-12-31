@@ -361,7 +361,12 @@ The files of these entries are under `test/evacol/`. `npm test` and
   hold a list where a vector belongs after and before the query they
   equal, compile more queries than are remembered by value and count
   which are still found, and check that a query built once leaves no
-  plan and that a refused query takes the place of none. The retention
+  plan and that a refused query takes the place of none. One more
+  gives a kept plan a scalar that is not immutable, a limit and an
+  offset that are no whole numbers, and requires each to be refused
+  as a first call refuses it, in the same words and with the same
+  data, while the compiler is
+  [not entered](execution-reference.md#compile-again). The retention
   tests drop a literal query, a query found by its value, a query
   called with a hundred arguments and queries given collections of
   5,000 items. The database, the result and the
