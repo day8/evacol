@@ -353,30 +353,35 @@
   "Walk one attribute in entity order. Write each value to the caller's
    private column at its original request position, including duplicates.
    The values of a many-valued attribute are a set, or an array when the
-   caller only wants to walk them."
+   caller only wants to walk them. The IDs ascend, as they stand or in the
+   order given."
   [{:keys [blocks]} many? ids order col arrays?]
-  (let [first-id (aget ids (if order (aget order 0) 0))
-        ^Directory d (directory blocks)
+  (let [^Directory d (directory blocks)
         bases (.-bases d)
         all (.-blocks d)
         total (alength all)
         n (alength ids)]
-    (loop [i 0 at (max 0 (floor-index bases first-id))]
-      (when (and (< at total) (< i n))
-        (let [b (aget all at)
-              end (if (< (inc at) total) (aget bases (inc at)) 4294967296)
-              j (loop [j i]
-                  (if (== j n) j
-                      (let [ix (if order (aget order j) j)
-                            e (aget ids ix)]
-                        (if (>= e end) j
-                            (do
-                              (when-some [r (first-row b e)]
-                                (aset col ix (if many?
-                                               (if arrays? (run-array b r e) (run-values b r e))
-                                               (value-at b r))))
-                              (recur (inc j)))))))]
-          (recur j (inc at)))))))
+    (loop [i 0]
+      (when (< i n)
+        ;; The block of the next ID is found by a search, so the blocks
+        ;; between two distant IDs are not visited. The search gives the
+        ;; last block that begins at or below the ID, so the ID is below
+        ;; `end` and each round reads at least one.
+        (let [at (max 0 (floor-index bases (aget ids (if order (aget order i) i))))]
+          (when (< at total)
+            (let [b (aget all at)
+                  end (if (< (inc at) total) (aget bases (inc at)) 4294967296)]
+              (recur (loop [j i]
+                       (if (== j n) j
+                           (let [ix (if order (aget order j) j)
+                                 e (aget ids ix)]
+                             (if (>= e end) j
+                                 (do
+                                   (when-some [r (first-row b e)]
+                                     (aset col ix (if many?
+                                                    (if arrays? (run-array b r e) (run-values b r e))
+                                                    (value-at b r))))
+                                   (recur (inc j)))))))))))))))
 
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so

@@ -144,29 +144,18 @@
   (contains? (:directory db) e))
 
 (defn- survey
-  "How to read a batch of IDs: an order to visit them in, unless they
-   already ascend, or what the directory knows of each when a lookup per
-   ID is cheaper than a walk."
-  [db ids]
-  (let [n (alength ids)
-        ordered? (loop [i 0 prev 0 ordered? true]
-                   (if (== i n) ordered?
-                       (let [e (aget ids i)]
-                         (facts/check-id e)
-                         (recur (inc i) e (and ordered? (<= prev e))))))
-        ;; Avoid sorting a small scattered request or walking thousands
-        ;; of intervening blocks for distant, already ordered IDs. One ID
-        ;; needs no walk at all.
-        points? (or (== n 1)
-                    (and (< n 128)
-                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n)))))
-        dir (:directory db)]
-    #js [(when-not (or ordered? points?)
-           (let [order (js/Uint32Array. n)]
-             (dotimes [i n] (aset order i i))
-             (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
-         ;; An unknown entity in a scattered request costs no lookups.
-         (when points? (.map ids #(contains? dir %)))]))
+  "The order to visit a batch of IDs in so that they ascend, or nil when
+   they already do. Each ID is checked on the way."
+  [ids]
+  (let [n (alength ids)]
+    (when-not (loop [i 0 prev 0 ordered? true]
+                (if (== i n) ordered?
+                    (let [e (aget ids i)]
+                      (facts/check-id e)
+                      (recur (inc i) e (and ordered? (<= prev e))))))
+      (let [order (js/Uint32Array. n)]
+        (dotimes [i n] (aset order i i))
+        (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))))
 
 (defn- members
   "The IDs of a set, or the one ID that stands for a set of one, as an
@@ -182,24 +171,16 @@
   "One attribute's values in request order. A hole reads as nil. The
    values of a many-valued attribute are a set, or an array for a caller
    that follows them."
-  [t many? ids how arrays?]
-  (let [n (alength ids)
-        col (js/Array. n)]
-    (if-some [known (aget how 1)]
-      (dotimes [i n]
-        (when (aget known i)
-          (let [e (aget ids i)
-                v (if many? (storage/lookup t e) (storage/lookup-one t e))]
-            (when (if many? (seq v) (some? v))
-              (aset col i (if (and many? arrays?) (members v) v))))))
-      (storage/gather! t many? ids (aget how 0) col arrays?))
+  [t many? ids order arrays?]
+  (let [col (js/Array. (alength ids))]
+    (storage/gather! t many? ids order col arrays?)
     col))
 
 (defn- references
   "Where a join leads from each ID: one ID, or an array of them when the
    join can lead to many. A reverse join that is not followed keeps the
    entry of the reverse index as it is."
-  [tables ^Join j ids how]
+  [tables ^Join j ids order]
   (let [t (get tables (.-attr j))]
     (if (.-back? j)
       (let [index (:index t)
@@ -210,7 +191,7 @@
           (when-some [entry (get index (aget ids i))]
             (aset col i (if follow? (members entry) entry))))
         col)
-      (column t (.-many? j) ids how true))))
+      (column t (.-many? j) ids order true))))
 
 (defn ascending
   "The distinct IDs of an array in ascending order, which is often how
@@ -227,21 +208,6 @@
           (when-not (== id prev) (.push out id))
           (recur (inc i) id))))
     out))
-
-(defn- position
-  "Where an ID is in the ascending array that holds it. References often
-   arrive in order, so the place after the last one found is tried first."
-  [ids id near]
-  (let [next (inc near)]
-    (cond
-      (== (aget ids near) id) near
-      (and (< next (alength ids)) (== (aget ids next) id)) next
-      :else (loop [lo 0 hi (dec (alength ids))]
-              (let [mid (unsigned-bit-shift-right (+ lo hi) 1)
-                    x (aget ids mid)]
-                (cond (== x id) mid
-                      (< x id) (recur (inc mid) hi)
-                      :else (recur lo (dec mid))))))))
 
 (defn overflow?
   "Whether an error is the engine's own for a call stack that ran out.
@@ -379,22 +345,16 @@
           ;; Sorting the targets finds the distinct ones and puts them in
           ;; the order that reads them fastest.
           (let [kids (ascending all)
-                maps (rows db level kids true deep?)]
-            (loop [i 0 at 0]
-              (when (< i n)
-                (recur (inc i)
-                       (if-some [v (aget col i)]
-                         (if many?
-                           (let [at (areduce v k at at
-                                             (let [at (position kids (aget v k) at)]
-                                               (aset v k (aget maps at))
-                                               at))]
-                             (aset col i (set-of v deep?))
-                             at)
-                           (let [at (position kids v at)]
-                             (aset col i (aget maps at))
-                             at))
-                         at)))))))
+                maps (rows db level kids true deep?)
+                ;; The map of each target, by its ID.
+                by-id (js/Map.)]
+            (dotimes [k (alength kids)] (.set by-id (aget kids k) (aget maps k)))
+            (dotimes [i n]
+              (when-some [v (aget col i)]
+                (aset col i (if many?
+                              (do (dotimes [k (alength v)] (aset v k (.get by-id (aget v k))))
+                                  (set-of v deep?))
+                              (.get by-id v))))))))
       ;; An underscore entry outside a map. Its IDs stay as they are.
       (dotimes [i n]
         (when-some [v (aget col i)] (aset col i (storage/entry-set v)))))))
@@ -402,17 +362,17 @@
 (defn- pulled
   "Build one row at its final size, or nil for an unknown entity. Only
    the first `proof` columns hold facts of the entity itself."
-  [dir known e keys cols proof i]
+  [dir e keys cols proof i]
   (let [nf (alength keys)
         found (loop [f 0 c 0]
                 (if (== f nf) c
                     (recur (inc f) (if (nil? (aget cols f i)) c (inc c)))))]
     ;; A value proves the entity exists. Only an empty row needs the
-    ;; directory, unless a scattered request has already read it.
+    ;; directory.
     (when (or (if (== proof nf)
                 (pos? found)
                 (loop [f 0] (and (< f proof) (or (some? (aget cols f i)) (recur (inc f))))))
-              (if known (aget known i) (contains? dir e)))
+              (contains? dir e))
       (let [kvs (js/Array. (* 2 (inc found)))]
         (aset kvs 0 :db/id)
         (aset kvs 1 e)
@@ -436,11 +396,11 @@
    has no facts."
   [db ^Level level ids deep?]
   (let [n (alength ids)
-        how (survey db ids)
+        order (survey ids)
         tables (:tables db)
         links (.-links level)
         followed (.map links (fn [j]
-                               (let [col (references tables j ids how)]
+                               (let [col (references tables j ids order)]
                                  (follow! db j col deep?)
                                  col)))
         out (js/Array. n)]
@@ -453,14 +413,13 @@
                                  m)))))
       (let [fields (.-fields level)
             manys (.-manys level)
-            cols (.concat (.map fields (fn [a f] (column (get tables a) (aget manys f) ids how false)))
+            cols (.concat (.map fields (fn [a f] (column (get tables a) (aget manys f) ids order false)))
                           followed)
             keys (.-keys level)
             proof (.-proof level)
-            dir (:directory db)
-            known (aget how 1)]
+            dir (:directory db)]
         (dotimes [i n]
-          (aset out i (pulled dir known (aget ids i) keys cols proof i)))))
+          (aset out i (pulled dir (aget ids i) keys cols proof i)))))
     out))
 
 (defn- grown
@@ -485,12 +444,13 @@
         bound (areduce loops q total 0
                        (let [depth (.-depth ^Join (aget loops q))]
                          (if (zero? depth) js/Infinity (+ total depth))))
+        ;; A frontier ascends, and so do the nodes, so each is read as it
+        ;; stands, with no order to visit it in.
         _ (loop [frontier (ascending roots) round 0]
             (when (and (pos? (alength frontier)) (< round bound))
-              (let [how (survey db frontier)
-                    reached (array)]
+              (let [reached (array)]
                 (dotimes [q nl]
-                  (let [col (references tables (aget loops q) frontier how)]
+                  (let [col (references tables (aget loops q) frontier nil)]
                     (dotimes [i (alength frontier)]
                       (when-some [v (aget col i)]
                         (if (number? v)
@@ -501,8 +461,7 @@
         n (alength nodes)
         _ (dotimes [i n] (.set at (aget nodes i) i))
         base (fixed db level nodes deep?)
-        how (survey db nodes)
-        refs (.map loops #(references tables % nodes how))
+        refs (.map loops #(references tables % nodes nil))
         on-path (js/Uint8Array. n)
         ;; A map built without meeting its own path is the same on every
         ;; path, so it is kept. A depth makes it depend on the levels left.
@@ -599,31 +558,18 @@
   (facts/check-id e)
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [present (get (:directory db) e)
-        all? (= '[*] attrs)
-        schema (:schema db)
-        tables (:tables db)
-        ;; The directory already names exactly the attributes of this entity.
-        ;; Explicit requests must still check unknown names, even on a miss.
-        ;; An entry that is not an attribute ends the flat read. No result
-        ;; is the table map itself, so that map can stand for the ending.
-        ;; Only a keyword is looked up: a map would be compared with every
-        ;; attribute name.
-        m (reduce
-           (fn [m a]
-             (if (= a :db/id)
-               m
-               (if-some [t (when (keyword? a) (get tables a))]
-                 (if (or all? (contains? present a))
-                   (assoc m a (if (:many? (get schema a))
-                                (storage/lookup t e)
-                                (storage/lookup-one t e)))
-                   m)
-                 (reduced tables))))
-           (when present {:db/id e}) (if all? present attrs))]
-    (if (identical? m tables)
-      (aget (rows db (plan db attrs) #js [e] false true) 0)
-      m)))
+  (if (= everything attrs)
+    ;; The directory names exactly the attributes of this entity.
+    (when-some [present (get (:directory db) e)]
+      (let [schema (:schema db)
+            tables (:tables db)]
+        (reduce (fn [m a]
+                  (let [t (get tables a)]
+                    (assoc m a (if (:many? (get schema a))
+                                 (storage/lookup t e)
+                                 (storage/lookup-one t e)))))
+                {:db/id e} present)))
+    (aget (rows db (plan db attrs) #js [e] false true) 0)))
 
 (defn pull [db attrs e]
   (if (vector? e)
@@ -648,8 +594,7 @@
       ;; told from a vector by its type, which costs less than asking it.
       (loop [i 0] (and (< i n) (or (let [e (aget ids i)] (and (not (number? e)) (vector? e)))
                                    (recur (inc i)))))
-      (let [find (facts/resolver db)
-            found (.map ids #(if (vector? %) (or (find %) nobody) %))
+      (let [found (.map ids #(if (vector? %) (or (facts/lookup db %) nobody) %))
             pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
         (loop [i 0 j 0 out (transient [])]
           (cond
@@ -657,7 +602,7 @@
             (identical? nobody (aget found i)) (recur (inc i) j (conj! out nil))
             :else (recur (inc i) (inc j) (conj! out (nth pulled j))))))
       ;; Each entity is read through the directory, with no batch to prepare.
-      (= '[*] attrs) (mapv #(pull db attrs %) ids)
+      (= everything attrs) (mapv #(pull db attrs %) ids)
       :else (vec (rows db level ids false true)))))
 
 (defn each

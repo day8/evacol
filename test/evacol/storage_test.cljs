@@ -459,3 +459,68 @@
       (let [edited (s/apply-delta loaded {[600 (value (mod 4200 size))] -1 [601 (value 0)] 1})
             after (-> (set rows) (disj [600 (value (mod 4200 size))]) (conj [601 (value 0)]))]
         (is (= (expected-index after) (:index edited) (:index (load-all spec after))))))))
+
+(defn- gathered
+  "The column that gather! fills for a request, as a vector. The IDs are
+   read as they stand when they ascend, and through an order when they
+   do not. A hole is nil, and an array of values comes back as a vector."
+  [t many? arrays? request]
+  (let [ids (to-array request)
+        n (alength ids)
+        col (js/Array. n)
+        order (when-not (= (vec request) (sort request))
+                (js/Uint32Array.from (to-array (sort-by #(aget ids %) (range n)))))]
+    (s/gather! t many? ids order col arrays?)
+    (mapv #(let [x (aget col %)] (cond (array? x) (vec x) (undefined? x) nil :else x)) (range n))))
+
+(deftest a-column-is-gathered-for-ids-near-and-far
+  ;; gather! reads the IDs of a request in ascending order. When it has
+  ;; read the IDs that fall in one block, a search finds the block of the
+  ;; next ID, so the blocks between two distant IDs are not visited. The
+  ;; search must land on the right block whatever lies between. So each
+  ;; request below is compared with the rows the table was loaded from:
+  ;; IDs in one block, in neighbouring blocks and many blocks apart, IDs
+  ;; before the first block and past the last, IDs that no row has, an ID
+  ;; given several times, and IDs that do not ascend. The tables have no
+  ;; block, one block and more than a thousand, with consecutive IDs and
+  ;; with gaps, up to the last ID there is, and one has entities with
+  ;; several values, some in a block of their own.
+  (let [top 4294967295]
+    (doseq [[label spec rows many? blocks?]
+            [["no block" {:type :int} [] false zero?]
+             ["one block" {:type :int} (for [e (range 10 110)] [e (* 2 e)]) false #(= 1 %)]
+             ["consecutive IDs" {:type :int :block-size 2} (for [e (range 1000 7000)] [e (- e)]) false #(= 3000 %)]
+             ["IDs with gaps" {:type :string :block-size 3}
+              (for [k (range 1 4001)] [(* 37 k) (str "s" (mod k 50))]) false #(< 1000 %)]
+             ["the last IDs there are" {:type :int :block-size 2}
+              (for [k (range 40)] [(- top (* 3 k)) k]) false #(= 20 %)]
+             ["several values an entity" {:type :int :block-size 4}
+              (for [k (range 1 1501) i (range (inc (mod k 6)))] [(* 11 k) (+ (* 100 k) i)]) true #(< 1000 %)]]
+            :let [t (load-all spec rows)
+                  model (reduce (fn [m [e v]] (update m e (fnil conj []) v)) {} rows)
+                  have (vec (sort (keys model)))
+                  low (or (first have) 500)
+                  high (or (peek have) 500)
+                  above #(min top (+ % %2))
+                  near (vec (take 60 have))
+                  apart (vec (take-nth (max 1 (quot (count have) 12)) have))]]
+      (testing label
+        (is (blocks? (:blocks (s/table-info t))))
+        (doseq [request [[] [low] [high] [(dec low)] [(above high 1)] [1] [top]
+                         (vec (take 2 have)) near apart [low high]
+                         [1 (dec low) low]
+                         [high (above high 1) (above high 5000) top]
+                         (vec (mapcat (fn [e] [e (above e 1)]) apart))
+                         (vec (mapcat (fn [e] [e e e]) (take 5 apart)))
+                         (vec (rseq apart)) (vec (rseq near)) [high low] [top high low 1]
+                         (vec (sort-by #(mod (* 7919 %) 1009)
+                                       (concat apart near (take 5 apart) [1 (dec low) (above high 1) top])))
+                         have
+                         (vec (mapcat (fn [e] [(dec e) e]) have))]]
+          (if many?
+            (let [sets (gathered t true false request)
+                  arrays (gathered t true true request)]
+              (is (= (mapv #(some-> (model %) set) request) sets (mapv #(some-> % set) arrays)))
+              (is (every? #(or (nil? %) (set? %)) sets))
+              (is (= (mapv #(count (model %)) request) (mapv count arrays))))
+            (is (= (mapv #(first (model %)) request) (gathered t false false request)))))))))
