@@ -439,13 +439,19 @@
     (is (= want (d/pull a kept 2)))
     (is (fails-with? "Unknown attribute" #(d/pull a twin 2)))
     (is (fails-with? "Unknown attribute" #(d/pull-many a twin [2])))
-    (is (fails-with? "Unknown attribute"
+    ;; A query takes no sorted map anywhere in its text, and says so before
+    ;; it reads the pattern.
+    (is (fails-with? "Queries and inputs must use immutable finite values"
                      #(d/q [:find (list 'pull '?e twin) :where ['?e :name '_]] a)))
-    (testing "a sorted map of attributes is a pattern, before and after the map it equals"
+    ;; This one equals the kept pattern and can be asked for :boss. Were it
+    ;; compared with the kept pattern, it would be given the kept levels.
+    (testing "a sorted map of attributes is no pattern, before and after the map it equals"
       (let [sorted [:name (sorted-map :boss [:name])]]
+        (is (= kept sorted))
+        (is (== (hash kept) (hash sorted)))
         (is (= want (d/pull a kept 2)))
-        (is (= want (d/pull a sorted 2)))
-        (is (= want (d/pull a [:name (sorted-map :boss [:name])] 2)))
+        (is (fails-with? "Unknown attribute" #(d/pull a sorted 2)))
+        (is (fails-with? "Unknown attribute" #(d/pull-many a [:name (sorted-map :boss [:name])] [2])))
         (is (= want (d/pull a kept 2)))))))
 
 (deftest a-derived-reference-can-be-followed
@@ -719,24 +725,51 @@
                  (let [m (d/pull a (pattern after '...) 1)]
                    (into (followed (item m 2) after) (followed (item m 3) after))))))))))
 
+;; While this is true, one Unordered throws when it is compared with another.
+(def ^:private armed (volatile! false))
+
+(def ^:private no-order (js/Error. "no order"))
+
+;; A vector of one keyword to the library, which reads a value by its
+;; protocols, and to = a value that has no answer about another of its kind.
+(deftype Unordered [k]
+  IVector
+  (-assoc-n [this _ _] this)
+  ISeqable
+  (-seq [_] (list k))
+  IHash
+  (-hash [_] (hash k))
+  IEquiv
+  (-equiv [_ other]
+    (if (and @armed (instance? Unordered other)) (throw no-order) false)))
+
 (deftest an-error-of-another-kind-in-the-second-try-is-thrown-as-it-is
-  ;; Only the failure of the call stack is told by name. ClojureScript's =
-  ;; throws when a plain map is compared with a sorted map that cannot
-  ;; order its key. Item 2 stands above a chain, so the first try fails at
-  ;; its hash, before any item with the sorted map is added. In the second
-  ;; try such an item meets one with the plain map, where the attribute
-  ;; that holds them is kept before :db/id.
+  ;; Only the failure of the call stack is told by name, and it is told
+  ;; apart by the message of the error. So the other error here is a
+  ;; js/Error with a message of its own. No value built from ClojureScript's
+  ;; own collections makes = throw one, now that a sorted map is not
+  ;; stored: a set catches every js/Error that comparing its elements
+  ;; throws. An Unordered throws it from its own comparison, and it stands
+  ;; in a pulled map as the value of an attribute, where nothing catches.
+  ;; Item 2 stands above a chain, so the first try fails at its hash,
+  ;; before any map is compared. In the second try an item with one
+  ;; Unordered meets an item with the other, where the attribute that holds
+  ;; them is kept before :db/id.
   (let [scalars (mapv #(keyword (str "a" %)) (range 1 9))
-        direct (try (= {:y 1} (sorted-map 5 1)) nil (catch :default e (ex-message e)))
-        made (fn [what plain sorted deep]
+        one (Unordered. :one)
+        other (Unordered. :other)
+        caught (fn [f]
+                 (vreset! armed true)
+                 (try (f) nil (catch :default e e) (finally (vreset! armed false))))
+        made (fn [what ones others deep]
                (let [facts (fn [id v] (into {:db/id id what v} (map (fn [a] [a 7])) scalars))]
                  (d/db-with (d/empty-db (assoc wide-schema what {:type :any} :next {:type :ref}))
                             (concat
-                             [(assoc (facts 1 {:y 1}) :children (vec (range 2 (+ 2 plain sorted))))]
-                             (for [c (range 2 (+ 2 plain))]
-                               (cond-> (facts c {:y 1}) (and (== c 2) (pos? deep)) (assoc :next 5001)))
-                             (for [c (range (+ 2 plain) (+ 2 plain sorted))]
-                               (facts c (sorted-map 5 1)))
+                             [(assoc (facts 1 one) :children (vec (range 2 (+ 2 ones others))))]
+                             (for [c (range 2 (+ 2 ones))]
+                               (cond-> (facts c one) (and (== c 2) (pos? deep)) (assoc :next 5001)))
+                             (for [c (range (+ 2 ones) (+ 2 ones others))]
+                               (facts c other))
                              (for [i (range 1 (inc deep))]
                                (cond-> {:db/id (+ 5000 i) :a1 i} (< i deep) (assoc :next (+ 5001 i))))))))
         pattern (fn [what] (conj scalars what {:children (conj scalars what {:next '...})}))
@@ -746,16 +779,17 @@
                        order (vec (keys (some #(when (== 3 (:db/id %)) %) (:children m))))]
                    (< (.indexOf order what) (.indexOf order :db/id))))
         what (first (filter first? [:what :note :v :any :w :x]))]
-    (is (some? direct)
-        (str "= of a plain map and a sorted map that cannot order its key throws; "
-             "if it no longer does, this test needs another error"))
+    (is (instance? js/Error no-order))
+    (is (not (instance? ExceptionInfo no-order)))
+    (is (false? (evacol.pull/overflow? no-order)))
+    (is (false? (= one other)))
+    (is (identical? no-order (caught #(= one other))))
+    (is (identical? no-order (caught #(= {:k one} {:k other}))))
+    (is (nil? (caught #(= #{one} #{other}))) "a set catches it, so no set can hold the two")
     (is (some? what) "one of the names is kept before :db/id")
     (when what
-      (let [a (made what 1000 50 20000)
-            e (try (d/pull a (pattern what) 1) nil (catch :default e e))]
-        (is (some? e))
-        (is (not (instance? ExceptionInfo e)))
-        (is (= direct (some-> e ex-message)))))))
+      (let [a (made what 1000 50 20000)]
+        (is (identical? no-order (caught #(d/pull a (pattern what) 1))))))))
 
 (deftest a-fresh-query-in-a-form-that-hashes-no-row-returns-such-a-map-whole
   ;; The scalar, the collection and the tuple form put no map in a set, and

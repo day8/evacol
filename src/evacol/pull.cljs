@@ -74,7 +74,8 @@
     (dotimes [i (count attrs)]
       (let [x (nth attrs i)]
         (cond
-          (map? x) (reduce-kv join nil x)
+          ;; A sorted map is no element, as a query takes none in its text.
+          (and (map? x) (not (sorted? x))) (reduce-kv join nil x)
           (contains? tables x) (when-not (.has names (spelling x))
                                  (.set names (spelling x) true)
                                  (.push fields x))

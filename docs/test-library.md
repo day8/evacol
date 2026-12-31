@@ -614,6 +614,27 @@ listed with what its tests cover.
   belongs, a pair that is not a vector of two, two pairs for one
   entity of a single-valued attribute, an entity or a reference that
   is no ID, a value of another type and a snapshot without `:max-id`.
+* [sorted_map_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/sorted_map_test.cljs):
+  a sorted map refused by name under `:any`: as the value itself and
+  inside a map, a map of ten entries, a sorted map, a vector, a list
+  or a set, by each form of edit and each form of upsert value, on an
+  empty database and on one that holds the plain value of the same
+  shape, in a retraction, a lookup ref, a restore and the check of a
+  derived fact, with the database unchanged each time and the sorted
+  map that was met in the data of the error. The sorted map is named
+  when it is the first thing in the value that is refused, and a
+  value with `NaN` or another refused thing before it keeps the
+  message of every refused value, in each order and whatever was
+  refused just before. A value refused at its first element keeps
+  its message, in under a second, beside a chain of 100,000 levels,
+  a vector of a million numbers and 24 levels that each hold the next
+  one twice, and a sorted map past a thousand levels or a million
+  numbers is named. Writes, retractions and comparisons of plain
+  maps that follow a refusal go through, the same entries in a plain
+  map are stored and read back, and a query refuses a sorted map in
+  its text and in each kind of input, as `d/pull` and `d/pull-many`
+  refuse one in a pattern. A sorted set is checked to give, by every
+  one of those routes, what a plain set of the same elements gives.
 * [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
   string columns: `d/string-block`, codes that widen and narrow on a
   branch, replacements in batches that copy no unchanged column,

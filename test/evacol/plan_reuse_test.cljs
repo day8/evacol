@@ -372,13 +372,13 @@
     (testing "a sorted map is not looked into, and its query gets the compiler's answer"
       ;; A number that hashes as the keyword does gives the two queries one
       ;; place, and a sorted map cannot compare a keyword with its number.
-      ;; The data holds no map of two entries and no set of three items, so
-      ;; nothing but the comparison of the two queries looks into them.
+      ;; The compiler refuses a sorted map, and the comparison of the two
+      ;; queries comes before the compiler, so it must not throw.
       (let [good (fn [] [:find '?e :where ['?e :held {:y 1 :z 2}]])
             bad (fn [] [:find '?e :where ['?e :held (sorted-map (hash :y) 1 (hash :z) 2)]])
             expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
         (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
-        (is (= :ok (first expected)))
+        (is (= [:refused "Queries and inputs must use immutable finite values"] (pop expected)))
         (dotimes [_ 3] (d/q (good) db))
         (is (= 0 (compiles #(d/q (good) db))))
         (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
@@ -396,7 +396,7 @@
             bad (fn [] [:find (list 'pull '?e [:name (sorted-map (hash :boss) [:name])]) :where ['?e :name "six"]])
             expected (outcome #(query/batch db (query/compile-query db (bad) nil)))]
         (is (= (@#'d/form-hash (good)) (@#'d/form-hash (bad))))
-        (is (= [:refused "Unknown attribute"] (pop expected)))
+        (is (= [:refused "Queries and inputs must use immutable finite values"] (pop expected)))
         (dotimes [_ 3] (d/q (good) db))
         (dotimes [_ 2] (is (= expected (outcome #(d/q (bad) db)))))))
     (testing "a date is no immutable value, so a query that holds one is refused each time"

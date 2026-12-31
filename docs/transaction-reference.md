@@ -330,6 +330,7 @@ a snapshot.
 | `Unknown attribute` | An edit or a lookup ref names an attribute that is not in the schema. `d/datoms` gives the same message. | [The schema](values.md#schema) |
 | `Derived attributes are read-only` | An edit names a derived attribute. | [Derived attributes](derive.md#read-only) |
 | `Value does not match the attribute type` | A value does not fit the `:type` of its attribute. `nil` fits no type. Under a `:ref` attribute, the value is not an entity ID, a temporary ID or a lookup ref. The value of a lookup ref is checked in the same way. | [The eight types](values.md#schema) and [absent values](transactions.md#missing-values) |
+| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | A value under an `:any` attribute is a sorted map, or holds one at any depth, as a key or a value of a map or as an element of a vector, a list or a set, and the sorted map is the first thing in the value that is rejected. A value that holds something else that is rejected, such as `NaN`, in a place that is read before its sorted map gets `Value does not match the attribute type`. The value of a lookup ref is checked in the same way. The remedy is applied to the sorted map itself, wherever it stands, and the data of the error holds that map under `:sorted`. | [The eight types](values.md#schema) |
 | `Many-valued map entries require a collection` | In an entity map, the value of a many-valued attribute is not a vector, a set or a list. | [Assertion](transactions.md#assertion) |
 | `Unique value already in use` | Two entities hold one value of a `:unique?` attribute when the transaction ends. A lookup ref or an upsert value that asks for a value while two entities hold it gets the same message. | [Uniqueness](transaction-report.md#uniqueness) and [how a lookup ref is resolved](lookup-refs.md#lookup-ref-resolution) |
 
@@ -365,8 +366,10 @@ to `d/pull` or `d/pull-many`, and the Pull reference lists
 ### Restoring a snapshot { #messages-restore }
 
 `d/restore` also gives the [messages of a schema](#messages-schema)
-for `:schema`, `Entity IDs must be positive uint32 integers` and
-`Value does not match the attribute type` for a fact,
+for `:schema`, `Entity IDs must be positive uint32 integers` for the
+entity of a fact, `Value does not match the attribute type` and
+`A sorted map cannot be stored, so make it a plain map with (into {} m)`
+for its value,
 `Unique value already in use` for facts that give one value of a
 `:unique?` attribute to two entities, and the messages of
 `d/materialise`, `d/derive` and `d/closure` for a definition.

@@ -235,7 +235,7 @@ lookup ref of its collection.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Pull expects an attribute vector` | The pattern is not a vector. A list or a set of attributes is refused, and so is a single keyword. | [The pattern](pull.md#attribute-vector) |
-| `Unknown attribute` | An element is a keyword that the schema does not declare, or a value that is no element at all, such as a string or a vector. The key of a map, or the attribute of a lookup ref, is not declared. | [The pattern](pull.md#attribute-vector) |
+| `Unknown attribute` | An element is a keyword that the schema does not declare, or a value that is no element at all, such as a string, a vector or a sorted map: a map in a pattern is a plain one. The key of a map, or the attribute of a lookup ref, is not declared. | [The pattern](pull.md#attribute-vector) |
 | `A nested pull needs a reference attribute` | The key of a map is a declared attribute whose type is not `:ref`. | [Nested maps](pull-references.md#nested) |
 | `A reverse pull needs a reference attribute` | An underscore stands before an attribute whose type is not `:ref`, as an element or as the key of a map. | [Reverse references](pull-references.md#reverse) |
 | `A map in a pull needs a pattern, ... or a depth` | The value of a map is not a vector, `...` or a positive integer, as in `{:manager :name}` and `{:manager 0}`. | [Nested maps](pull-references.md#nested) and [recursion](pull-recursion.md#recursion) |
@@ -243,6 +243,7 @@ lookup ref of its collection.
 | `A lookup ref is a vector of an attribute and a value` | A vector stands for the entity and does not hold two items. | [Lookup refs](pull.md#lookup-refs) |
 | `A lookup ref needs a unique attribute` | The attribute of a lookup ref is not declared with `:unique? true`. | [Lookup refs](pull.md#lookup-refs) |
 | `Value does not match the attribute type` | The value of a lookup ref is not of its attribute's type, such as a number for a string attribute. | [Lookup refs](pull.md#lookup-refs) |
+| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | The value of a lookup ref under an `:any` attribute is a sorted map, or holds one as the first thing in it that is rejected. No entity holds such a value. | [The eight types](values.md#schema) |
 | `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A set of more than eight maps compared two maps of nine keys or more that each hold a chain some thousands of entities long, and met no value that differs before the chains. The cause of the exception is the engine's error for its call stack. | [The rules of a recursive key](#recursion-rules) |
 
 The attribute options of DataScript's pull, `:limit`, `:default`,
@@ -250,11 +251,12 @@ The attribute options of DataScript's pull, `:limit`, `:default`,
 pattern, so each is refused with `Unknown attribute`.
 
 The first call below is refused for an attribute option. Together the
-calls give each message of the table but
+calls give each message of the table but two:
 `A nested pull needs a reference attribute`, which is shown
-[where a map in the pattern is taught](pull-references.md#nested). The
-staff schema has no unique attribute, so the last call makes a
-database that has one.
+[where a map in the pattern is taught](pull-references.md#nested), and
+the last, which takes a chain some thousands of entities long. The
+staff schema has no unique attribute, so the last two calls each make
+a database that has one.
 
 ```clojure
 (message (fn [] (d/pull db [[:skill :limit 2]] 102)))
@@ -273,4 +275,6 @@ database that has one.
 ;; => "A lookup ref needs a unique attribute"
 (message (fn [] (d/pull (d/empty-db {:email {:type :string :unique? true}}) [:email] [:email 7])))
 ;; => "Value does not match the attribute type"
+(message (fn [] (d/pull (d/empty-db {:key {:type :any :unique? true}}) [:key] [:key (sorted-map 5 1)])))
+;; => "A sorted map cannot be stored, so make it a plain map with (into {} m)"
 ```
