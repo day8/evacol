@@ -472,15 +472,19 @@
           (trim-arrangements)))))
 
 (defn snapshot
-  "Plain data for archiving and logical comparison. Rebuildable indexes,
-   compiled functions and derived tuples are omitted."
+  "Plain data for archiving. Rebuildable indexes, compiled functions and
+   derived tuples are omitted. The facts of an attribute are a vector of
+   [entity value] pairs as its table stores them: by entity, and the
+   values of one entity in an order that depends on how they were
+   written. So equal facts need not give equal snapshots."
   [db]
   (let [schema (apply dissoc (:schema db) (:derived db))]
     {:format :evacol/v1
      :max-id (:max-id db)
      :schema schema
-     ;; into reduces the rows directly. set would walk them as a lazy sequence.
-     :facts (into {} (map (fn [a] [a (into #{} (datoms db a))])) (keys schema))
+     ;; A table is read out as it stands. A set of the pairs would hash
+     ;; every fact of the database.
+     :facts (into {} (map (fn [a] [a (storage/pairs (facts/table db a))])) (keys schema))
      :definitions
      (mapv (fn [k]
              (let [{:keys [query inputs source reach]} (get-in db [:plans k])]
@@ -494,7 +498,7 @@
   (let [spec (get-in db [:schema a])
         invalid #(throw (ex-info "Invalid snapshot table" {:attribute a :type (:type spec)}))
         seen (when-not (:many? spec) (js/Set.))]
-    (when-not (set? pairs) (invalid))
+    (when-not (vector? pairs) (invalid))
     (reduce (fn [out pair]
               (when-not (and (vector? pair) (= 2 (count pair))) (invalid))
               (let [[e v] pair]
@@ -521,17 +525,17 @@
       :else (throw (ex-info "Invalid snapshot definition" {:definition form})))))
 
 (defn restore
-  "Rebuild a snapshot made by snapshot. Recheck the schema and recompute views."
+  "Rebuild a snapshot made by snapshot. Recheck the schema and recompute
+   views. The pairs of an attribute may come in any order."
   [{:keys [format schema facts definitions max-id]}]
   (when-not (and (= format :evacol/v1)
                  (map? schema) (map? facts) (= (set (keys facts)) (set (keys schema)))
                  (vector? definitions) (every? vector? definitions)
-                 ;; A snapshot written before IDs were allocated has no mark.
-                 (or (nil? max-id) (and (js/Number.isInteger max-id) (<= 0 max-id 4294967295))))
+                 (js/Number.isInteger max-id) (<= 0 max-id 4294967295))
     (throw (ex-info "Invalid snapshot structure or format" {:format format})))
   (let [db (empty-db schema)
         tx (persistent! (reduce-kv #(restore-table db %1 %2 %3) (transient []) facts))
         ;; The facts give the mark its floor. The saved mark can be higher,
         ;; when the highest ID ever used has since been retracted.
-        loaded (facts/raise (db-with db tx) (or max-id 0))]
+        loaded (facts/raise (db-with db tx) max-id)]
     (reduce restore-definition loaded definitions)))

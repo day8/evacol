@@ -29,6 +29,13 @@
   [db]
   (into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms db a)))) (keys schema)))
 
+(defn- saved
+  "The snapshot of db with the facts of each attribute as a set. A vector
+   has the values of one entity in the order they are stored, which the
+   loader and the ordered editor do not share."
+  [db]
+  (update (d/snapshot db) :facts update-vals set))
+
 (defn- next-id
   "The ID that the next new entity of db gets."
   [db]
@@ -71,7 +78,7 @@
              [62 :name "Omar"] [62 :members 50] [62 :members 7] [3 :name "Three"]}
            (facts loaded)))
     (is (= (facts loaded) (facts edited)))
-    (is (= (d/snapshot loaded) (d/snapshot edited)))
+    (is (= (saved loaded) (saved edited)))
     (is (= 63 (next-id loaded) (next-id edited)))))
 
 (deftest the-mark-is-the-highest-id-ever-used
@@ -232,7 +239,7 @@
         report (d/with empty tx)]
     (is (= {-1 51 -2 52 -3 54} (:tempids report)))
     (is (= (facts loaded) (facts (:db-after report))))
-    (is (= (d/snapshot loaded) (d/snapshot (:db-after report))))
+    (is (= (saved loaded) (saved (:db-after report))))
     (is (= {:db/id 53 :name "Anon" :members #{51 52}} (d/pull loaded '[*] 53)))
     (is (= {:db/id 50 :name "Fifty" :manager 54} (d/pull loaded '[*] 50)))
     (is (= 55 (next-id loaded)))))
@@ -318,11 +325,12 @@
     (is (= 103 (:max-id checkpoint)))
     (is (= checkpoint (d/snapshot copy)))
     (is (= 104 (next-id db) (next-id copy)))
-    ;; A snapshot written before IDs were allocated has no mark. The
-    ;; highest ID in its facts, entity or reference, stands in for it.
-    (let [old (dissoc checkpoint :max-id)]
-      (is (= 103 (next-id (d/restore old))))
-      (is (= 301 (next-id (d/restore (update-in old [:facts :manager] conj [101 300]))))))
+    ;; A snapshot without the mark is refused. Under a mark below the
+    ;; facts, the highest ID in them, entity or reference, stands in for it.
+    (is (= "Invalid snapshot structure or format" (message #(d/restore (dissoc checkpoint :max-id)))))
+    (let [low (assoc checkpoint :max-id 0)]
+      (is (= 103 (next-id (d/restore low))))
+      (is (= 301 (next-id (d/restore (update-in low [:facts :manager] conj [101 300]))))))
     ;; A saved mark below the facts is raised to them.
     (is (= 103 (next-id (d/restore (assoc checkpoint :max-id 5)))))
     (is (= 9001 (next-id (d/restore (assoc checkpoint :max-id 9000)))))
