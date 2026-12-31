@@ -1004,20 +1004,20 @@
       (when-some [i (row-of b e v)] (value-at b i)))))
 
 ;; The next two functions keep an entry in its form. A view keeps its own
-;; indexes of rows and of IDs in the same form, so they are public, and they
-;; tell a set from the one thing an entry holds without asking for a number.
+;; indexes of rows and of IDs in the same form, so they are public, and an
+;; entry is a set only when it is the set that add-id made.
 (defn add-id [entry e]
   ;; The second entity turns the bare ID into a set. Two conj calls leave
   ;; the set at its exact size. A set literal is built with spare slots.
   (cond
     (nil? entry) e
-    (set? entry) (conj entry e)
+    (instance? PersistentHashSet entry) (conj entry e)
     (= entry e) entry
     :else (conj (conj #{} entry) e)))
 
 (defn remove-id [entry e]
   ;; Nil once no entity is left. A set of one goes back to its bare ID.
-  (if (set? entry)
+  (if (instance? PersistentHashSet entry)
     (let [left (disj entry e)]
       (if (== 1 (count left)) (first left) left))
     (when-not (= entry e) entry)))

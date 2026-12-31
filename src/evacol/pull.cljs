@@ -478,7 +478,9 @@
                  (.set at id -1)
                  (when (< size (.-size at)) (.push found id) (.push into id))))
         roots (array)
-        _ (dotimes [k (alength ids)] (note roots (aget ids k)))
+        ;; An ID is checked before the IDs are sorted, which would alter one
+        ;; that is no ID.
+        _ (dotimes [k (alength ids)] (facts/check-id (aget ids k)) (note roots (aget ids k)))
         ;; No path is longer than its depths allow together.
         bound (areduce loops q total 0
                        (let [depth (.-depth ^Join (aget loops q))]
@@ -642,8 +644,9 @@
     (cond
       (zero? n) []
       ;; A lookup ref stands for the ID of its entity. One that names no
-      ;; entity gives nil, as an ID that no entity has does.
-      (.some ids vector?)
+      ;; entity gives nil, as an ID that no entity has does. A number is
+      ;; told from a vector by its type, which costs less than asking it.
+      (.some ids #(and (not (number? %)) (vector? %)))
       (let [find (facts/resolver db)
             found (.map ids #(if (vector? %) (or (find %) nobody) %))
             pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
@@ -652,8 +655,9 @@
             (== i n) (persistent! out)
             (identical? nobody (aget found i)) (recur (inc i) j (conj! out nil))
             :else (recur (inc i) (inc j) (conj! out (nth pulled j))))))
-      :else (do (dotimes [i n] (facts/check-id (aget ids i)))
-                (vec (rows db level ids false true))))))
+      ;; Each entity is read through the directory, with no batch to prepare.
+      (= '[*] attrs) (mapv #(pull db attrs %) ids)
+      :else (vec (rows db level ids false true)))))
 
 (defn each
   "The map of each ID in an ascending array of distinct IDs, as an array.
