@@ -6,6 +6,12 @@
             [evacol.shared :as shared]
             [evacol.transition :as transition]))
 
+(defn- handed
+  "The changes kept for a reader of parent that leads to child, or nil
+   when none are kept."
+  [parent child]
+  (some-> (transition/handoff parent child) transition/changes))
+
 (defn- reaction [compute]
   (let [close (volatile! nil)
         base {:make-derived-value (fn [_ f] (fn [x] (f x)))
@@ -57,7 +63,7 @@
           (close!)
           (is (nil? (live/status read!)))
           (is (= initial (read! db)))
-          (is (nil? (transition/between db (d/db-with db [{:db/id 1 :other true}])))))))))
+          (is (nil? (handed db (d/db-with db [{:db/id 1 :other true}])))))))))
 
 ;; Every test wraps its adapter when it runs, so no adapter is wrapped while
 ;; the test namespaces load. This is the one place that sees what a handler
@@ -114,7 +120,7 @@
         broken (d/db-with db [{:db/id 1 :salary 0}])]
     (is (thrown? js/Error (read! broken)))
     (is (nil? (live/status read!)))
-    (is (nil? (transition/between db broken)))
+    (is (nil? (handed db broken)))
     (is (= answer (read! db)))
     (close!)))
 
@@ -270,7 +276,7 @@
           _ (is (= #{[1] [3]} (b child)))
           reverted (d/db-with child [{:db/id 1 :team "A"}])
           fork (d/db-with child [{:db/id 2 :team "B"}])]
-      (is (= {} (transition/between db reverted)))
+      (is (= {} (handed db reverted)))
       (is (identical? initial (a reverted)))
       (is (= 2 (:last-batches (live/status a))))
       (is (= 1 (:skips (live/status a))))
@@ -285,7 +291,7 @@
         (is (= 8 (:last-batches (live/status a))))
         (is (= #{[2] [3]} (b (versions 9))))
         (is (= 2 (:builds (live/status b))))
-        (is (nil? (transition/between fork (versions 8))))))
+        (is (nil? (handed fork (versions 8))))))
     (close-a!)
     (close-b!)))
 
@@ -299,8 +305,8 @@
       (is (= 2 (:last-batches (live/status a))))
       (let [large (d/db-with added (mapv #(hash-map :db/id % :team "A") (range 3 260)))
             last-db (d/db-with large [[:db/retractEntity 3]])]
-        (is (some? (transition/between added large)))
-        (is (nil? (transition/between added last-db)))
+        (is (some? (handed added large)))
+        (is (nil? (handed added last-db)))
         (is (= (d/q by-team last-db "A") (a last-db)))
         (is (= 2 (:builds (live/status a))))
         (close!)
@@ -706,11 +712,11 @@
     (let [child (d/db-with db [{:db/id 1 :other true}])
           grandchild (d/db-with child [{:db/id 2 :other true}])]
       (is (every? transition/observed? [db child grandchild]))
-      (is (= #{:other} (set (keys (transition/between db grandchild)))))
+      (is (= #{:other} (set (keys (handed db grandchild)))))
       (close-a!)
       ;; b still reads the first database.
       (is (every? transition/observed? [db child grandchild]))
-      (is (some? (transition/between db child)))
+      (is (some? (handed db child)))
       (is (= #{[3]} (b grandchild)))
       (is (= {:builds 1 :advances 0 :skips 1 :last-batches 2}
              (dissoc (live/status b) :indexes)))
@@ -718,16 +724,16 @@
       (is (not (transition/observed? db)))
       (is (not (transition/observed? child)))
       (is (transition/observed? grandchild))
-      (is (nil? (transition/between db child)))
+      (is (nil? (handed db child)))
       ;; A transaction on a database that nobody can reach keeps nothing.
       (let [aside (d/db-with child [{:db/id 3 :other true}])]
         (is (not (transition/observed? aside)))
-        (is (nil? (transition/between child aside))))
+        (is (nil? (handed child aside))))
       (let [next-db (d/db-with grandchild [{:db/id 3 :team "A"}])]
         (is (transition/observed? next-db))
         (close-b!)
         (is (not-any? transition/observed? [db child grandchild next-db]))
-        (is (nil? (transition/between grandchild next-db)))))))
+        (is (nil? (handed grandchild next-db)))))))
 
 (deftest arguments-are-compared-once-for-each-query-vector
   ;; re-frame2 gives a reaction the same query vector every time, and the

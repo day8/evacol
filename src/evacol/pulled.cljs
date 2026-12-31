@@ -7,15 +7,16 @@
             [evacol.facts :as facts]
             [evacol.ordered :as ordered]
             [evacol.pull :as pull]
-            [evacol.shape :as shape]))
+            [evacol.shape :as shape]
+            [evacol.storage :as storage]))
 
 (defn element? [term]
   (and (seq? term) (= 'pull (first term))))
 
 (defn present?
-  "Whether :find holds a pull element. Every query asks, so it builds nothing."
+  "Whether :find holds a pull element."
   [find]
-  (reduce (fn [_ term] (if (element? term) (reduced true) false)) false find))
+  (some element? find))
 
 (defn compile
   "Read the pull elements of :find. Return the terms that the query itself
@@ -148,7 +149,6 @@
    vector hashes and compares none of its rows, so its maps may nest as
    deep as d/pull allows."
   ([db pulls rows] (fill db pulls rows nil #{}))
-  ([db pulls rows finish] (fill db pulls rows finish #{}))
   ([db pulls rows finish to]
   (if (zero? (count rows))
     to
@@ -166,17 +166,12 @@
                  nil rows)
          (let [deep? (vector? to)
                maps (into-array (map-indexed (fn [i spec] (pull-all db (:attrs spec) (aget wanted i) deep?)) pulls))
-               find (fn [i id] (.get (aget maps i) id))
-               lone? (and (== n 1) (== 1 (count (aget all 0))))]
+               find (fn [i id] (.get (aget maps i) id))]
            (loop [i 0 out (transient to)]
              (if (== i (alength all))
                (persistent! out)
-               (let [row (aget all i)]
-                 (recur (inc i)
-                        (conj! out (let [row (if lone?
-                                               [(.get (aget maps 0) (nth row 0))]
-                                               (shown positions find row))]
-                                     (if (nil? finish) row (finish row)))))))))))))))
+               (let [row (shown positions find (aget all i))]
+                 (recur (inc i) (conj! out (if (nil? finish) row (finish row))))))))))))))
 
 (defn- one
   "A row of IDs with each pulled position replaced by its map, pulled for
@@ -198,7 +193,7 @@
                       ids (js/Set.)]
                   (reduce (fn [_ row] (.add ids (root spec (nth row 0))) nil) nil rows)
                   (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)) true)))
-    :relation (fill db pulls rows #(shape/as-map names %))
+    :relation (fill db pulls rows #(shape/as-map names %) #{})
     (when-some [row (first rows)]
       (shape/of-row kind (one db pulls row)))))
 
@@ -218,22 +213,14 @@
 (defn- link
   "Add x to what a transient index holds under k."
   [index k x]
-  (let [held (get index k)]
-    (assoc! index k (cond
-                      (nil? held) x
-                      (set? held) (conj held x)
-                      (= held x) held
-                      :else #{held x}))))
+  (assoc! index k (storage/add-id (get index k) x)))
 
 (defn- unlink
   "Take x from what a transient index holds under k."
   [index k x]
-  (let [held (get index k)]
-    (cond
-      (set? held) (let [left (disj held x)]
-                    (assoc! index k (if (== 1 (count left)) (first left) left)))
-      (= held x) (dissoc! index k)
-      :else index)))
+  (if-some [left (storage/remove-id (get index k) x)]
+    (assoc! index k left)
+    (dissoc! index k)))
 
 (defn- each-held [held f]
   (cond
@@ -348,32 +335,30 @@
                              (.delete want r)))))
         (.forEach entering (fn [r] (when (nil? (get (aget maps i) r)) (.add want r))))
         (when (pos? (.-size want))
-          (let [ids (pull/ascending (js/Array.from want))
-                found (pull/each db attrs ids)]
-            (vswap! pulled + (alength ids))
-            (dotimes [x (alength ids)]
-              (let [r (aget ids x)
-                    old (get (aget maps i) r)
-                    new (aget found x)
-                    ;; A set of eight rows or fewer compares its rows and
-                    ;; hashes none, so it would take a map that a recursive
-                    ;; pattern nested too deep to hash, and every later
-                    ;; transaction that read the map would fail on it. Such
-                    ;; a map is hashed as it enters, where the failure is
-                    ;; named, and a view holds no map that it cannot hash.
-                    known (when (or recursive? (some? old)) (hash new))]
-                ;; Equal maps have equal hashes, and a map keeps its hash.
-                (when-not (and (some? old) (== (hash old) known) (= old new))
-                  (vreset! dirty true)
-                  (aset maps i (assoc! (aget maps i) r new))
-                  (when (some? old)
-                    (each-held (get (aget rows i) r) #(.add moved %)))
-                  (when-not flat?
-                    (let [seen (entities new)]
-                      (when-not (and (some? old) (same-array? (entities old) seen))
-                        (when (some? old) (forget i r old))
-                        (dotimes [y (alength seen)]
-                          (aset readers i (link (aget readers i) (aget seen y) r)))))))))))))
+          (vswap! pulled + (.-size want))
+          (.forEach
+           (pull-all db attrs want false)
+           (fn [new r]
+             (let [old (get (aget maps i) r)
+                   ;; A set of eight rows or fewer compares its rows and
+                   ;; hashes none, so it would take a map that a recursive
+                   ;; pattern nested too deep to hash, and every later
+                   ;; transaction that read the map would fail on it. Such
+                   ;; a map is hashed as it enters, where the failure is
+                   ;; named, and a view holds no map that it cannot hash.
+                   known (when (or recursive? (some? old)) (hash new))]
+               ;; Equal maps have equal hashes, and a map keeps its hash.
+               (when-not (and (some? old) (== (hash old) known) (= old new))
+                 (vreset! dirty true)
+                 (aset maps i (assoc! (aget maps i) r new))
+                 (when (some? old)
+                   (each-held (get (aget rows i) r) #(.add moved %)))
+                 (when-not flat?
+                   (let [seen (entities new)]
+                     (when-not (and (some? old) (same-array? (entities old) seen))
+                       (when (some? old) (forget i r old))
+                       (dotimes [y (alength seen)]
+                         (aset readers i (link (aget readers i) (aget seen y) r)))))))))))))
     ;; Rows that stay and show a map that changed.
     (.forEach moved (fn [base]
                       (leave (shown positions prior base))

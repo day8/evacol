@@ -267,7 +267,8 @@
     (transition/observe! db)
     (let [report (d/with db [[:db/add 1 :salary 40]])]
       (is (= {[1 40] 1 [2 20] -1} (get-in report [:view-changes :top])))
-      (is (= #{:salary :plain} (set (keys (transition/between db (:db-after report)))))))
+      (is (= #{:salary :plain}
+             (set (keys (transition/changes (transition/handoff db (:db-after report))))))))
     (transition/release! db)))
 
 (deftest a-window-of-maps-nested-too-deep

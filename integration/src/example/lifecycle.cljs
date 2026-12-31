@@ -25,7 +25,7 @@
 ;; even a transaction *after* disposal to leave a handoff for that child.
 (defn- observed? [db]
   (let [child (d/db-with db [[:db/add 777 :salary 1]])]
-    (some? (transition/between db child))))
+    (some? (transition/handoff db child))))
 
 (def ^:private eli #{[102 "Eli"]})
 (def ^:private both (conj eli [101 "Maya"]))

@@ -36,13 +36,6 @@
     (reduce-kv (fn [_ b w] (.push out b w) nil) nil sums)
     out))
 
-(defn- wild? [terms]
-  (let [n (count terms)]
-    (loop [i 0]
-      (cond (== i n) false
-            (= '_ (nth terms i)) true
-            :else (recur (inc i))))))
-
 (defn- settle
   "What leaves a step: its output with the variables that no later step
    reads dropped, and equal bindings added together where there can be any."
@@ -195,7 +188,7 @@
                                  raw
                                  (settle step raw
                                          (and (not scanned?)
-                                              (or (and left? (pos? (count dr))) (wild? (:terms step))))))
+                                              (or (and left? (pos? (count dr))) (some #{'_} (:terms step))))))
                     ;; Only a join with a changed left input needs a new index.
                     ;; The rows of an input never change, so it needs none.
                     active (if (and left? (:source step))
