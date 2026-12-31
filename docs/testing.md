@@ -209,10 +209,10 @@ ClojureScript build.
 * **SIMD.** The
   [SIMD tests](https://github.com/day8/evacol/blob/main/test/evacol/simd_test.cljs)
   compare the scalar path and the WebAssembly path with elementwise
-  predicates. They cover subarrays, signed limits, tails, chunk
-  boundaries and retained results. Under Node the WebAssembly module
-  is required to load, so a fallback to the scalar path cannot
-  silently replace the SIMD checks.
+  predicates, over subarrays, signed limits, tails, chunk boundaries and
+  retained results. A scan must use the module's loops only while it is
+  loaded. Under Node the WebAssembly module is required to load, so a
+  fallback to the scalar path cannot silently replace the SIMD checks.
 * **Generated histories.** The
   [property tests](https://github.com/day8/evacol/blob/main/test/evacol/properties_test.cljs)
   maintain an independent model of ordinary entity maps. Each branch
