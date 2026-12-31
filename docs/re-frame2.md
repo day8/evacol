@@ -33,7 +33,7 @@ pages: Maya, ID 101, on $99,000 and Eli, ID 102, on $120,000. Its
 and `::pay` replaces it with the result of `d/db-with`.
 
 The code needs re-frame2, so
-[the integration check](testing.md#live-pages) runs it and compares
+[the integration check](test-docs.md#live-pages) runs it and compares
 each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install

@@ -20,7 +20,7 @@ the frame it means, here `frame`,
 [because re-frame2 has no default frame](re-frame2.md#adapter).
 
 The code needs re-frame2, so
-[the integration check](testing.md#live-pages) runs it and compares
+[the integration check](test-docs.md#live-pages) runs it and compares
 each value shown with the one returned. A reader runs it in
 [a REPL in the integration project](testing.md#integration-repl). The
 forms given there load `example.team` under the alias `team`, install
