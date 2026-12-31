@@ -572,9 +572,12 @@
                                    :given (group-by #(binding/pick % cols) rows)))
                           step))))]
     (cond-> (assoc plan :seed seed :steps (select-scan db seed steps))
-      (:ordered plan) (update :ordered assoc
-                              :limit (first-rows single? (whole seed limit :limit))
-                              :offset (or (whole seed offset :offset) 0)))))
+      ;; A plan bound before holds the size of its window, unless an input gives it.
+      (and (:ordered plan)
+           (or (not (contains? plan :seed)) (variable? (first limit)) (variable? (first offset))))
+      (update :ordered assoc
+              :limit (first-rows single? (whole seed limit :limit))
+              :offset (or (whole seed offset :offset) 0)))))
 
 (defn compile-query [db query inputs]
   (let [query (data-query query)
