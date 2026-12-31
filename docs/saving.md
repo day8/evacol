@@ -186,10 +186,16 @@ attribute must itself be readable EDN to survive that journey.
 ```
 
 The restored database has the same facts. Nobody in `loaded` has a
-skill, so its snapshot equals the original as it stands. The two
-database values are not `=`, because each has storage of its own. In
-`revived`, a new employee is `104` and not `103`, the ID that Nora
-had.
+skill, so its snapshot equals the original as it stands. That need
+not hold where a many-valued attribute has facts: a restore writes
+every value again, and the restored database may store an entity's
+values in another order than the saved one did. Its snapshot is then
+compared with the original as any two are,
+[with each vector as a set](#compare).
+
+The two database values are not `=`, because each has storage of its
+own. In `revived`, a new employee is `104` and not `103`, the ID that
+Nora had.
 
 A snapshot holds the facts of one database. To keep a history, keep
 each database value, or a snapshot of each, that the history needs.

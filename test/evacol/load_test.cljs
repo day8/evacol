@@ -180,7 +180,7 @@
               checkpoint (d/snapshot child)
               copy (d/restore checkpoint)]
           (is (= 6 @calls))
-          (is (= checkpoint (d/snapshot (:db-after expected)) (d/snapshot copy)))
+          (is (= (saved child) (saved (:db-after expected)) (saved copy)))
           (is (= (:views child) (:views (:db-after expected)) (:views copy)))
           (is (= (merge (:changes expected) (:view-changes expected))
                  (transition/changes (transition/handoff base child))))

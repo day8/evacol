@@ -374,5 +374,5 @@ for `:schema`, `Entity IDs must be positive uint32 integers` and
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Invalid snapshot structure or format` | `:format` is not `:evacol/v1`, `:schema` or `:facts` is not a map, the keys of `:facts` are not exactly the attributes of `:schema`, `:definitions` is not a vector of vectors, or `:max-id` is missing or is not an integer from 0 to 4,294,967,295. | [The keys of a snapshot](#snapshot-keys) |
-| `Invalid snapshot table` | The facts of an attribute are not a vector: a set of pairs is refused. Or an element of the vector is not a vector of two elements, or a single-valued attribute has two pairs for one entity. | [The keys of a snapshot](#snapshot-keys) |
+| `Invalid snapshot table` | The facts of an attribute are not a vector: a set of pairs is refused. Or an element of the vector is not a vector of two elements, or a single-valued attribute has two pairs for one entity, also where the two are the same pair. | [The keys of a snapshot](#snapshot-keys) |
 | `Invalid snapshot definition` | An entry of `:definitions` is not `[:materialise name query inputs]`, `[:derive name spec query inputs]` or `[:closure name attribute]`. | [What a snapshot saves of a view](view-reference.md#snapshots) |

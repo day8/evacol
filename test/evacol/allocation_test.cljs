@@ -29,6 +29,13 @@
   [db]
   (into #{} (mapcat (fn [a] (map (fn [[e v]] [e a v]) (d/datoms db a)))) (keys schema)))
 
+(defn- saved
+  "The snapshot of db with the facts of each attribute as a set. A vector
+   has the values of one entity in the order they are stored, which the
+   loader and the ordered editor do not share."
+  [db]
+  (update (d/snapshot db) :facts update-vals set))
+
 (defn- next-id
   "The ID that the next new entity of db gets."
   [db]
@@ -71,7 +78,7 @@
              [62 :name "Omar"] [62 :members 50] [62 :members 7] [3 :name "Three"]}
            (facts loaded)))
     (is (= (facts loaded) (facts edited)))
-    (is (= (d/snapshot loaded) (d/snapshot edited)))
+    (is (= (saved loaded) (saved edited)))
     (is (= 63 (next-id loaded) (next-id edited)))))
 
 (deftest the-mark-is-the-highest-id-ever-used
@@ -232,7 +239,7 @@
         report (d/with empty tx)]
     (is (= {-1 51 -2 52 -3 54} (:tempids report)))
     (is (= (facts loaded) (facts (:db-after report))))
-    (is (= (d/snapshot loaded) (d/snapshot (:db-after report))))
+    (is (= (saved loaded) (saved (:db-after report))))
     (is (= {:db/id 53 :name "Anon" :members #{51 52}} (d/pull loaded '[*] 53)))
     (is (= {:db/id 50 :name "Fifty" :manager 54} (d/pull loaded '[*] 50)))
     (is (= 55 (next-id loaded)))))

@@ -315,7 +315,7 @@ Explained in [Explain and work counts](explain.md#explain-keys).
 ### `(d/snapshot db)` { #snapshot }
 
 Returns the database as plain data that can be printed, stored and
-compared.
+[compared](saving.md#compare).
 
 | Key | Value |
 | --- | --- |
