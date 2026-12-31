@@ -1,6 +1,6 @@
 (ns evacol.project
   "Projection and incremental grouped aggregates over weighted bindings."
-  (:require [evacol.binding :as binding]))
+  (:require [evacol.binding :as binding :refer [add-weight add-weight! exact]]))
 
 (def ^:private operations '#{sum avg min max count count-distinct})
 
@@ -121,20 +121,6 @@
             (group-by #(binding/retain % keys) rows)))
     (into #{} (map #(binding/pick % terms)) bindings)))
 
-(defn- checked-add [previous weight]
-  (let [n (+ previous weight)]
-    (when-not (js/Number.isSafeInteger n)
-      (throw (ex-info "Inexact support count" {:weight n})))
-    n))
-
-(defn- add-weight [counts row weight]
-  (let [n (checked-add (get counts row 0) weight)]
-    (if (zero? n) (dissoc counts row) (assoc counts row n))))
-
-(defn- add-weight! [counts row weight]
-  (let [n (checked-add (get counts row 0) weight)]
-    (if (zero? n) (dissoc! counts row) (assoc! counts row n))))
-
 (defn- memberships
   "Project before distinct. A row can lose one derivation and gain another
    in this batch without changing the projection's membership."
@@ -154,7 +140,7 @@
             counts (reduce-kv
                     (fn [counts row w]
                       (let [before (get counts row 0)
-                            after (checked-add before w)]
+                            after (exact (+ before w) row)]
                         (cond
                           (neg? after) (throw (ex-info "Cannot retract an absent result" {:row row}))
                           (zero? after) (do (vswap! delta assoc! row -1) (dissoc! counts row))

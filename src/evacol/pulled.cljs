@@ -3,7 +3,8 @@
    entity IDs. This stage replaces each ID by its map, and keeps the maps
    of a view current from the facts that a transaction changed."
   (:refer-clojure :exclude [compile])
-  (:require [evacol.facts :as facts]
+  (:require [evacol.binding :refer [fail variable?]]
+            [evacol.facts :as facts]
             [evacol.ordered :as ordered]
             [evacol.pull :as pull]
             [evacol.shape :as shape]))
@@ -15,9 +16,6 @@
   "Whether :find holds a pull element. Every query asks, so it builds nothing."
   [find]
   (reduce (fn [_ term] (if (element? term) (reduced true) false)) false find))
-
-(defn- fail [reason form]
-  (throw (ex-info reason {:form form})))
 
 (defn compile
   "Read the pull elements of :find. Return the terms that the query itself
@@ -34,7 +32,7 @@
                                            4 (when (= '$ (second term)) (drop 2 term))
                                            nil)
                                attrs (if (contains? seed given) (get seed given) given)]
-                           (when-not (and (symbol? v) (= "?" (.charAt (name v) 0)))
+                           (when-not (variable? v)
                              (fail "Expected (pull ?entity pattern) in :find" term))
                            (when-not (vector? attrs)
                              (fail "A pull pattern is a vector, or an :in variable that is given one" term))

@@ -3,8 +3,8 @@
   (:require [cljs.tools.reader.edn :as edn]
             [cljs.tools.reader.reader-types :as readers]
             [clojure.string :as str]
-            [evacol.core :as d]
-            [evacol.query :as query]))
+            [evacol.binding :as binding]
+            [evacol.core :as d]))
 
 (def employees
   [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
@@ -99,7 +99,7 @@
   (let [steps (element "ol")]
     (doseq [end (range 1 (inc (count clauses)))]
       (let [prefix (subvec clauses 0 end)
-            vars (distinct (filter query/variable? (mapcat identity prefix)))
+            vars (distinct (filter binding/variable? (mapcat identity prefix)))
             rows (d/q (into (into [:find] vars) (cons :where prefix)) database)
             item (element "li" (element "code" (pr-str (peek prefix))))]
         (if (seq rows)
@@ -169,7 +169,7 @@
                      (when (= "managers" (.-id lab))
                        (set! (.-textContent hint) (manager-feedback rows)))
                      (when (and (every? vector? patterns)
-                                (some query/variable? (first patterns)))
+                                (some binding/variable? (first patterns)))
                        (set! (.-hidden matches) false)
                        (when (.-open matches) (matches! panel database patterns))))
                    (catch :default error

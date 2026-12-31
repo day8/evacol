@@ -1,6 +1,7 @@
 (ns evacol.transition
   "Short-lived handoff from committed snapshots to external query plans.
-   No state here participates in snapshot equality or serialisation.")
+   No state here participates in snapshot equality or serialisation."
+  (:require [evacol.binding :as binding]))
 
 ;; Only active readers retain deltas. A mailbox holds no snapshots or plans.
 ;; Parent and child identities are weak keys. Descendants can forward a
@@ -42,10 +43,7 @@
   (reduce-kv
    (fn [out source edits]
      (if-let [rows (get out source)]
-       (let [net (reduce-kv (fn [m row w]
-                              (let [n (+ w (get m row 0))]
-                                (if (zero? n) (dissoc m row) (assoc m row n))))
-                            rows edits)]
+       (let [net (reduce-kv binding/add-weight rows edits)]
          (if (seq net) (assoc out source net) (dissoc out source)))
        (assoc out source edits)))
    prior changes))

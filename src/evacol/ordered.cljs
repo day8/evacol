@@ -65,9 +65,6 @@
           9 (compare-in-turn (in-order a) (in-order b))
           (garray/defaultCompare a b))))))
 
-(defn- fail [reason data]
-  (throw (ex-info reason data)))
-
 (defn- row-order
   "A comparator of rows. The order terms decide first, each in its
    direction. Rows that they leave level are placed by their other
@@ -290,7 +287,7 @@
             (when-not (and (some? leaving) (contains? leaving row))
               (.push all row))))))
     (when-not (== (alength all) (- (.-total rows) (alength gone)))
-      (fail "Cannot remove a row that is absent" {:leaving (alength gone)}))
+      (throw (ex-info "Cannot remove a row that is absent" {:leaving (alength gone)})))
     (dotimes [a (alength added)] (.push all (aget added a)))
     (pack (arrange spec all))))
 
@@ -314,7 +311,7 @@
             ci (chunk-of order chunks row)
             si (if (< ci (alength chunks)) (slot-of order (aget chunks ci) row) -1)]
         (when-not (and (>= si 0) (zero? (order (aget (aget chunks ci) si) row)))
-          (fail "Cannot remove a row that is absent" {:row row}))
+          (throw (ex-info "Cannot remove a row that is absent" {:row row})))
         (let [chunk (mine ci)]
           (.splice chunk si 1)
           (cond
@@ -326,7 +323,7 @@
             si (slot-of order (aget chunks ci) row)]
         (when (and (< si (alength (aget chunks ci)))
                    (zero? (order (aget (aget chunks ci) si) row)))
-          (fail "Cannot add a row that is present" {:row row}))
+          (throw (ex-info "Cannot add a row that is present" {:row row})))
         (let [chunk (mine ci)]
           (.splice chunk si 0 row)
           (when (> (alength chunk) wide)
