@@ -204,6 +204,13 @@
                             (d/q '[:find (max ?v) :where [_ :x ?v]] db))
           label))))
 
+(defn- shared-blocks
+  "How many blocks two tables have in common. retained-info counts a block
+   once, however many of the tables hold it."
+  [a b]
+  (- (+ (:blocks (s/table-info a)) (:blocks (s/table-info b)))
+     (:blocks (s/retained-info [a b]))))
+
 (defn- agrees
   "Every reader of storage against the model, for each attribute. The
    readers that take a comparison are asked only when deep? is set, and
@@ -232,9 +239,9 @@
       (is (= (reduce + (map count (vals by-e))) (count rows) (:rows info)) label)
       (is (= (sort (map first rows)) (map first rows)) label)
       (is (= rows (vec (d/datoms db a)) (vec (seq (s/entries t)))) label)
-      (is (= ids (vec (s/ids t))) label)
+      (is (= ids (vec (s/select-ids t nil nil))) label)
       (is (= (:bytes info) (:bytes held)) label)
-      (is (= (:blocks info) (:blocks held) (s/shared-blocks t t)) label)
+      (is (= (:blocks info) (:blocks held) (shared-blocks t t)) label)
       ;; One entity.
       (is (= (mapv #(get by-e % #{}) sample) (mapv #(s/lookup t %) sample)) label)
       (when-not (many? a)
@@ -279,7 +286,6 @@
           (when op
             (is (= hits (vec (s/scan t op k))) label)
             (when (= op '=)
-              (is (= (set (map first hits)) (s/seek-value t k)) label)
               (is (= (set hits) (set (s/seek-rows t k))) label)))
           (when-not (many? a)
             (when-some [n (s/count-matches t op k)]
@@ -467,28 +473,28 @@
 (defn- table [spec rows]
   (s/load-table (s/empty-table spec) (to-array rows)))
 
-(deftest an-aggregate-refuses-the-first-number-that-is-not-finite
+(deftest a-sum-refuses-the-first-number-that-is-not-finite
   ;; No transaction stores such a number. A table loaded by hand can hold
-  ;; one, and the aggregate names the first in entity order.
+  ;; one, and a sum, which reads each value, names the first in entity
+  ;; order. A count, a least and a greatest alone read the column in one
+  ;; loop that looks for no such number.
   (let [db (d/db-with (d/empty-db {:d {:type :double :block-size 4} :n {:type :int :block-size 4}})
                       (mapv (fn [i] {:db/id i :d (/ i 2) :n i}) (range 1 12)))
         holding (fn [& pairs]
                   (assoc-in db [:tables :d]
                             (table {:type :double :block-size 4}
                                    (into (mapv #(vector % (/ % 2)) (range 1 12)) (map vec (partition 2 pairs))))))
-        refused (fn [db q]
+        q '[:find (sum ?v) (max ?v) :with ?e :where [?e :d ?v]]
+        refused (fn [db]
                   (try (d/q q db) nil
                        (catch :default e [(ex-message e) (:value (ex-data e))])))]
     (is (= #{[0.5 5.5]} (d/q '[:find (min ?v) (max ?v) :where [_ :d ?v]] db)))
     (is (= #{[1 11]} (d/q '[:find (min ?v) (max ?v) :where [_ :n ?v]] db)))
-    (doseq [q '[[:find (max ?v) :where [_ :d ?v]]
-                [:find (count ?e) (min ?v) :where [?e :d ?v]]
-                [:find (sum ?v) (max ?v) :with ?e :where [?e :d ?v]]]]
-      (let [[message value] (refused (holding 20 ##NaN) q)]
-        (is (= "Expected a finite aggregate number" message) (pr-str q))
-        (is (js/Number.isNaN value) (pr-str q)))
-      (is (= ["Expected a finite aggregate number" ##Inf] (refused (holding 20 ##Inf 21 ##NaN) q)) (pr-str q))
-      (is (= ["Expected a finite aggregate number" ##-Inf] (refused (holding 13 ##-Inf 14 ##Inf) q)) (pr-str q)))))
+    (let [[message value] (refused (holding 20 ##NaN))]
+      (is (= "Expected a finite aggregate number" message))
+      (is (js/Number.isNaN value)))
+    (is (= ["Expected a finite aggregate number" ##Inf] (refused (holding 20 ##Inf 21 ##NaN))))
+    (is (= ["Expected a finite aggregate number" ##-Inf] (refused (holding 13 ##-Inf 14 ##Inf))))))
 
 (deftest two-tables-are-equal-when-they-hold-the-same-blocks
   (let [spec {:type :int :block-size 4}
@@ -537,7 +543,7 @@
     (is (not= db next-db))
     (is (identical? (get-in db [:tables :s]) (get-in next-db [:tables :s])))
     (is (not= (get-in db [:tables :n]) (get-in next-db [:tables :n])))
-    (is (= 2 (s/shared-blocks (get-in db [:tables :n]) (get-in next-db [:tables :n]))))
+    (is (= 2 (shared-blocks (get-in db [:tables :n]) (get-in next-db [:tables :n]))))
     ;; The same facts loaded twice, or saved and loaded, are in other blocks.
     (is (= (d/snapshot db) (d/snapshot twin) (d/snapshot restored)))
     (is (not= db twin))
@@ -624,7 +630,6 @@
                        ["d/datoms" (d/datoms after :n)]
                        ["d/datoms as a sequence" (doall (seq (d/datoms after :tags)))]
                        ["the rows of a table" (s/entries n)]
-                       ["the IDs of a table" (s/ids n)]
                        ["a scan" (s/scan n '> 3)]
                        ["a scan as a sequence" (doall (seq (s/scan n '> 3)))]
                        ["a reader of one column" (s/column-reader n)]

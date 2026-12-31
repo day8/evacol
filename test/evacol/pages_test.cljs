@@ -53,9 +53,6 @@
            (into {} (map (fn [[k [_ n]]] [k n]) (:field-sets db)))))
     (is (every? (fn [[_ v]] (identical? v (first (get (:field-sets db) v)))) dir))
     (is (= 1 (reduce-kv (fn [n _ _] (reduced (inc n))) 0 dir)))
-    (is (= {} (empty dir)))
-    (is (= (dissoc expected 1) (dissoc dir 1)))
-    (is (= (assoc expected "extra" false) (conj dir ["extra" false])))
     (doseq [invalid [nil 0 -1 1.1 "1" 4294967297]]
       (is (= :absent (get dir invalid :absent))))))
 

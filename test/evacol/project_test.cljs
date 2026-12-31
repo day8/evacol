@@ -371,3 +371,37 @@
     (testing "No numeric column can hold a value that is not finite"
       (doseq [kind [:int :long :double] x [js/Infinity js/NaN]]
         (is (thrown? js/Error (table kind [x])))))))
+
+(deftest no-write-stores-a-number-that-is-not-finite
+  ;; The least and the greatest of a numeric column are read in a loop that
+  ;; looks for no such number, so every way a number reaches a column has to
+  ;; refuse one. The first load is above. Here: a transaction on a database
+  ;; that holds facts, a many-valued attribute, a snapshot that is restored,
+  ;; and a derived attribute whose query divides by zero, when it is derived
+  ;; and by a later transaction.
+  (let [message (fn [f] (try (f) nil (catch :default e (ex-message e))))
+        mismatch "Value does not match the attribute type"
+        ratio '[:find ?e ?r :where [?e :x ?x] [?e :y ?y] [(/ ?x ?y) ?r]]]
+    (doseq [x [##NaN ##Inf ##-Inf]
+            :let [refusals (fn [write]
+                             (mapv (fn [kind]
+                                     (let [db (d/db-with (d/empty-db {:x {:type kind} :xs {:type kind :many? true}})
+                                                         [{:db/id 1 :x 1 :xs [1 2]}])]
+                                       (message (fn [] (write db)))))
+                                   [:int :long :double]))]]
+      (is (= [mismatch mismatch mismatch] (refusals #(d/with % [[:db/add 2 :x x]])))
+          (str "a transaction, " x))
+      (is (= [mismatch mismatch mismatch] (refusals #(d/with % [[:db/add 1 :xs x]])))
+          (str "a many-valued attribute, " x))
+      (is (= [mismatch mismatch mismatch]
+             (refusals #(d/restore (assoc-in (d/snapshot %) [:facts :x] #{[1 x]}))))
+          (str "a snapshot, " x)))
+    ;; 1/0, 0/0 and -1/0.
+    (doseq [x [1 0 -1]
+            :let [db (d/db-with (d/empty-db {:x {:type :double} :y {:type :double}}) [{:db/id 1 :x x :y 2}])]]
+      (is (= "Non-finite arithmetic result"
+             (message #(d/derive (d/db-with db [[:db/add 1 :y 0]]) :r {:type :double} ratio)))
+          (str "derived, " x "/0"))
+      (is (= "Updating view :r failed. Non-finite arithmetic result"
+             (message #(d/db-with (d/derive db :r {:type :double} ratio) [[:db/add 1 :y 0]])))
+          (str "a later transaction, " x "/0")))))
