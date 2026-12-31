@@ -1217,7 +1217,7 @@
                     (when-some [x (read (aget ids i))] (step acc nil x))))
           sum? (storage/reduce-matches table nil nil step acc)
           ;; A count, a least and a greatest need no call for each value.
-          :else (some-> (storage/extremes! table acc) project/finite))
+          :else (storage/extremes! table acc))
         (let [[n total low high] acc]
           (if (zero? n)
             #{}

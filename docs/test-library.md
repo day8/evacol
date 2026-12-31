@@ -245,7 +245,14 @@ The files of these entries are under `test/evacol/`. `npm test` and
 * **Aggregates.** The
   [aggregation tests](https://github.com/day8/evacol/blob/main/test/evacol/project_test.cljs)
   compare incremental and full group results across every transition
-  of a small set.
+  of a small set. The least and the greatest of a numeric column are
+  read without a look for a number that is not finite, so the same
+  tests pin that no write stores one. `##NaN`, `##Inf` and `##-Inf`
+  must be refused under `:int`, `:long` and `:double` by a transaction
+  on a database that holds facts, under a many-valued attribute and by
+  `d/restore` of a snapshot that holds one. A derived attribute whose
+  query divides by zero must be refused when it is derived and by a
+  later transaction.
 * **Every kind of view on one database.** The
   [differential test](https://github.com/day8/evacol/blob/main/test/evacol/differential_test.cljs)
   registers 71 views on one database: filters, joins through

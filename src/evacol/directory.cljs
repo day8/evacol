@@ -110,9 +110,9 @@
     (when (and (js/Number.isInteger e) (<= 1 e 4294967295))
       (read-page (page (get pages (page-id e))) (slot e))))
   (-lookup [this e absent] (or (-lookup this e) absent))
-  ;; A map to read and to compare, which is what = asks of the other side.
-  ;; None of the edits of a map: updates go through patch, with validated
-  ;; IDs and canonical sets.
+  ;; Read-only: assoc, dissoc, conj and into throw and empty gives nil. Updates
+  ;; go through patch, with validated IDs and canonical sets. IAssociative is
+  ;; for the contains? of pull and patch, and IMap for the map? that = asks.
   IAssociative
   (-contains-key? [this k] (some? (-lookup this k)))
   IMap

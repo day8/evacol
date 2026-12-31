@@ -162,6 +162,7 @@
           (doseq [[i [read expected]] (map-indexed vector reads)]
             (is (= expected (read)) (str "loaded, read " i)))
           (simd/disable!)
+          (is (every? nil? cmp/kernels) "disable! leaves nothing where storage looks")
           (all-in-javascript "dropped")))
       (finally
         (if initial (simd/enable!) (simd/disable!))))))
