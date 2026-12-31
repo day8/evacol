@@ -19,6 +19,12 @@
          (text op) (and (= kind :string) (string? k))
          :else (and (#{:int :long :double :ref} kind) (number? k)))))
 
+;; What evacol.simd/enable! puts in place of the loops below for an :int
+;; column, and disable! takes away: at 0 its selector and at 1 its counter,
+;; each a function of an operator and a number. Storage looks here and never
+;; requires that namespace, so a build that never calls enable! has none of it.
+(defonce kernels (array nil nil))
+
 ;; The loops below read a numeric typed array, where = is JavaScript's ===.
 ;; Pass them only Int32Array, Float64Array and Uint32Array values. A read that
 ;; has seen more than four kinds of array stops being compiled as a plain load.

@@ -15,6 +15,7 @@
   "Release the scratch memory and use the scalar path. Returns false."
   []
   (vreset! backend nil)
+  (.fill cmp/kernels nil)
   false)
 
 (defn- instantiate []
@@ -32,14 +33,6 @@
          :codes (js/Uint8Array. buffer ((aget exports "codes")) capacity)
        :input (js/Int32Array. buffer address capacity)
        :output (js/Uint32Array. buffer address capacity)})))
-
-(defn enable!
-  "Try synchronous SIMD initialisation. A missing feature or a CSP restriction
-   leaves the scalar selector in place. Returns the resulting enabled state."
-  []
-  (when-not (enabled?)
-    (vreset! backend (try (instantiate) (catch :default _ nil))))
-  (enabled?))
 
 (defn- vectorized [{:keys [input output exports]} op k]
   (let [scan (aget exports op)
@@ -109,6 +102,18 @@
                     total))))
             (scalar vs labels code))))
       scalar)))
+
+(defn enable!
+  "Try synchronous SIMD initialisation. A missing feature or a CSP restriction
+   leaves the scalar selector in place. Returns the resulting enabled state.
+   Storage finds the selector and the counter where this leaves them."
+  []
+  (when-not (enabled?)
+    (vreset! backend (try (instantiate) (catch :default _ nil))))
+  (when (enabled?)
+    (aset cmp/kernels 0 selector)
+    (aset cmp/kernels 1 counter))
+  (enabled?))
 
 (defn count-i32
   "Count in place, optionally restricting rows to an aligned dictionary code."
