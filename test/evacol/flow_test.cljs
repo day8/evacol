@@ -1,7 +1,8 @@
 (ns evacol.flow-test
   "Equal bindings that leave a step are added together before they are
    counted and handed on. :stage-deltas reports the count, so each test
-   pins it for one of the places where a step can make one binding twice."
+   pins it for one of the places where a step can make one binding twice.
+   The last test adds weights past what a number counts, which is refused."
   (:require [cljs.test :refer-macros [deftest is]]
             [evacol.core :as d]))
 
@@ -111,3 +112,24 @@
                   [{:db/id 1 :name "Ann" :age 30} {:db/id 2 :name "Ann" :age 40}]
                   [{:db/id 1 :age 31} {:db/id 2 :age 41}]
                   [[:db/retract 1 :age] [:db/retract 2 :age]]))))
+
+(deftest a-row-derived-more-ways-than-a-number-counts-is-refused
+  ;; A pattern whose entity no other clause reads multiplies the weight of
+  ;; a binding by the number of entities that have the value. Five such
+  ;; patterns over a value that n entities share derive the one row n^5
+  ;; ways, and 2^53 is above 1,552^5 and below 1,553^5.
+  (let [five '[:find ?x :where [?a :k ?x] [?b :k ?x] [?c :k ?x] [?d :k ?x] [?e :k ?x]]
+        crowd (fn [n]
+                (d/db-with (d/empty-db {:k {:type :keyword :index? true}})
+                           (mapv (fn [i] {:db/id i :k :x}) (range 1 (inc n)))))
+        refused (fn [f]
+                  (try (f) nil
+                       (catch cljs.core/ExceptionInfo e [(ex-message e) (ex-data e)])))
+        held (d/materialise (crowd 1552) :v five)]
+    (is (= ["Weight overflow" {:tuple [:x]}]
+           (refused #(d/materialise (crowd 1553) :v five))))
+    (is (= ["Updating view :v failed. Weight overflow" {:tuple [:x] :view :v}]
+           (refused #(d/db-with held [{:db/id 1553 :k :x}]))))
+    ;; The database that was refused is as it was, and takes another change.
+    (is (= #{[:x]} (d/view held :v)))
+    (is (= #{[:x]} (d/view (d/db-with held [[:db/retractEntity 1]]) :v)))))

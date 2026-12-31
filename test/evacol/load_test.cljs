@@ -160,7 +160,8 @@
     (is (= #{[1]} (d/view (d/db-with tracked tx) :disabled)))
     (transition/observe! blank)
     (try
-      (is (= {:enabled {[1 false] 1}} (transition/between blank (d/db-with blank tx))))
+      (is (= {:enabled {[1 false] 1}}
+             (transition/changes (transition/handoff blank (d/db-with blank tx)))))
       (finally (transition/release! blank)))))
 
 (deftest bulk-load-sequences-and-restore-with-readers
@@ -182,7 +183,7 @@
           (is (= checkpoint (d/snapshot (:db-after expected)) (d/snapshot copy)))
           (is (= (:views child) (:views (:db-after expected)) (:views copy)))
           (is (= (merge (:changes expected) (:view-changes expected))
-                 (transition/between base child)))
+                 (transition/changes (transition/handoff base child))))
           (is (identical? base (d/db-with base (list {:db/id 1 :tags []}))))
           (is (= #{[2 2]} (d/view (d/db-with child [[:db/retractEntity 1]]) :pairs)))))
       (finally (transition/release! base)))

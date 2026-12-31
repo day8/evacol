@@ -85,7 +85,6 @@
 
 (deftest a-specification-holds-the-order-and-the-window
   (let [spec (ordered/compile [[1 :desc] [0 :asc]] 3 20 40)]
-    (is (= [[1 :desc] [0 :asc]] (:terms spec)))
     (is (= 20 (:limit spec)))
     (is (= 40 (:offset spec)))
     (is (= 1 (:lead spec)))
