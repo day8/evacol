@@ -2,7 +2,7 @@
   "Compile a finite, data-only Datalog subset. Both evaluators share the
    language and row matcher. Batch evaluation never uses incremental state."
   (:require [clojure.string :as str]
-            [evacol.binding :as binding]
+            [evacol.binding :as binding :refer [fail variable?]]
             [evacol.comparison :as cmp]
             [evacol.facts :as facts]
             [evacol.histogram :as histogram]
@@ -12,12 +12,6 @@
             [evacol.rules :as rules]
             [evacol.shape :as shape]
             [evacol.storage :as storage]))
-
-(defn- fail [reason form]
-  (throw (ex-info reason {:form form})))
-
-(defn variable? [term]
-  (and (symbol? term) (str/starts-with? (name term) "?")))
 
 (defn- resolve-term [row t]
   (if (variable? t) (get row t) t))
@@ -524,12 +518,7 @@
                 (let [n (whole seed section)]
                   (when (false? n) (fail (amount k) (into [k] section)))
                   n))
-        place (fn [element]
-                (loop [i 0]
-                  (cond
-                    (== i (count find)) nil
-                    (= element (nth find i)) i
-                    :else (recur (inc i)))))
+        place (fn [element] (some #(when (= element (nth find %)) %) (range (count find))))
         by (mapv (fn [term]
                    (let [pair? (and (vector? term) (= 2 (count term))
                                     (contains? #{:asc :desc} (second term)))

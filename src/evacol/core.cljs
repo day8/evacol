@@ -414,9 +414,11 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
+  ;; Reading the view refuses a name under which the database holds none.
+  (view db k)
   (let [{:keys [deps source reach steps histogram projection pulls base shape ordered window]} (get-in db [:plans k])]
     (cond-> {:dependencies deps
-             :rows (count (or (get-in db [:views k]) (throw (ex-info "Unknown view" {:view k}))))}
+             :rows (count (get-in db [:views k]))}
       ;; The rows are counted whatever the form: a scalar shows one of them.
       shape (assoc :form (:form shape))
       (:names shape) (assoc :names (:names shape))

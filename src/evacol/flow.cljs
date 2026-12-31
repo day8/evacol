@@ -1,6 +1,6 @@
 (ns evacol.flow
   "A signed, left-deep join pipeline with persistent arrangements."
-  (:require [evacol.binding :as binding]
+  (:require [evacol.binding :as binding :refer [add-weight add-weight! exact]]
             [evacol.histogram :as histogram]
             [evacol.ordered :as ordered]
             [evacol.query :as q]
@@ -8,12 +8,6 @@
             [evacol.pulled :as pulled]
             [evacol.shape :as shape]
             [evacol.storage :as storage]))
-
-(defn- emit [weights tuple change]
-  (let [n (+ (get weights tuple 0) change)]
-    (when-not (js/Number.isSafeInteger n)
-      (throw (ex-info "Weight overflow" {:tuple tuple})))
-    (if (zero? n) (dissoc weights tuple) (assoc weights tuple n))))
 
 ;; Between two steps a batch of changes is a JavaScript array that holds a
 ;; binding and then its weight, for each change. A step appends to the array
@@ -27,9 +21,7 @@
 (defn- size [delta] (/ (alength delta) 2))
 
 (defn- push! [out binding w]
-  (when-not (js/Number.isSafeInteger w)
-    (throw (ex-info "Weight overflow" {:tuple binding})))
-  (.push out binding w)
+  (.push out binding (exact w binding))
   nil)
 
 (defn- consolidate
@@ -38,11 +30,7 @@
   (let [n (alength delta)
         sums (loop [i 0 m (transient {})]
                (if (< i n)
-                 (let [b (aget delta i)
-                       w (+ (get m b 0) (aget delta (inc i)))]
-                   (when-not (js/Number.isSafeInteger w)
-                     (throw (ex-info "Weight overflow" {:tuple b})))
-                   (recur (+ i 2) (if (zero? w) (dissoc! m b) (assoc! m b w))))
+                 (recur (+ i 2) (add-weight! m (aget delta i) (aget delta (inc i))))
                  (persistent! m)))
         out (array)]
     (reduce-kv (fn [_ b w] (.push out b w) nil) nil sums)
@@ -79,7 +67,7 @@
       (if (< i n)
         (let [binding (aget changes i)
               k (key-fn binding)
-              bucket (emit (get m k {}) binding (aget changes (inc i)))]
+              bucket (add-weight (get m k {}) binding (aget changes (inc i)))]
           (recur (+ i 2) (if (zero? (count bucket)) (dissoc! m k) (assoc! m k bucket))))
         (persistent! m)))))
 
@@ -90,7 +78,7 @@
         table (when (and (= access :entity) (not (get-in db [:schema source :many?])))
                 (get-in db [:tables source]))
         entity (nth terms 0)
-        variable? (q/variable? entity)]
+        variable? (binding/variable? entity)]
     (loop [i 0]
       (when (< i n)
         (let [binding (aget delta i)

@@ -5,10 +5,8 @@
    map. Every form is a way to present the same rows, so a view keeps its
    rows as any view does and keeps the presented value beside them."
   (:refer-clojure :exclude [compile])
-  (:require [evacol.ordered :as ordered]))
-
-(defn- fail [reason form]
-  (throw (ex-info reason {:form form})))
+  (:require [evacol.binding :refer [fail]]
+            [evacol.ordered :as ordered]))
 
 (defn marked?
   "Whether a query asks for anything but plain rows. Every query asks, so
