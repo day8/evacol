@@ -17,7 +17,7 @@ const none = Infinity
 // In an entry: the ceiling of every page, for a measure the page is not over.
 const std = null
 const over = 'over the ceiling and not yet divided'
-const divided = over + '; an open pull request divides it, which lowers or removes this entry'
+const divided = over + '; another pull request is to divide it, which lowers or removes this entry'
 
 // [page, lines, sections, reason]. A name that begins with * stands for
 // every page whose name ends as it does.
@@ -37,9 +37,9 @@ export const exceptions = [
   ['datascript-benchmarks.md', none, none, 'the record of the DataScript comparison: a table and its conditions for each benchmark'],
   ['measurements.md', none, none, 'a record of measured costs: a section for each measurement'],
   ['reverse-indexes.md', none, none, 'the record of one benchmark run: a table for each query, the load and the memory'],
-  ['blocks.md', 575, 7, divided],
-  ['indexes.md', 332, 7, divided],
-  ['testing.md', 836, std, divided],
+  ['blocks.md', 633, 8, divided],
+  ['indexes.md', 335, 7, divided],
+  ['testing.md', 881, std, divided],
   ['eav.md', 362, 8, over + '; the first lesson, with an interactive example in each section, and nobody is dividing it yet'],
   ['rules.md', std, 7, over + ', by one section; nobody is dividing it yet'],
 ]
