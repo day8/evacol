@@ -809,32 +809,6 @@
              (pred (aget vs code) k) (inc n)
              :else n)))))))
 
-(defn grouped-matches
-  "Feed one integer predicate into local histogram bins. Codes are block-local."
-  [filter-table op k groups]
-  (when (and (= :int (:type filter-table)) op (number? k)
-             (not (and (= op '=) (:index filter-table))))
-    (let [select (or (int-kernel 0 filter-table op k) (fn [vs] (cmp/select vs op k)))]
-      (some->
-       (aligned-fold
-        filter-table groups (transient {})
-        (fn [out ^Block a ^Block b]
-          (let [positions (select (.-vs a))
-                n (alength positions) dict (.-dictionary b) vs (.-vs b)]
-            (cond
-              (zero? n) out
-              (and dict vs)
-              (let [bins (js/Uint32Array. (alength dict))]
-                (dotimes [i n]
-                  (let [code (aget vs (aget positions i))]
-                    (aset bins code (inc (aget bins code)))))
-                (merge-bins! out dict bins))
-              :else
-              (loop [i 0 m out]
-                (if (== i n) m
-                    (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
-       persistent!))))
-
 (defn- select-block [b op k pred select-ints]
   (let [offsets (matching-offsets b op k pred select-ints)]
     (when (pos? (alength offsets))

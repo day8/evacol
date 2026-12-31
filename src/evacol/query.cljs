@@ -1273,13 +1273,9 @@
       buckets (gather out buckets)
       folded (gather out folded)
       group
-      (let [all (into (or scans []) (:scans group))
-            table (get-in db [:tables (:source group)])
-            counts (when (= 1 (count all))
-                     (let [[a op k again] (first all)]
-                       (when-not again
-                         (storage/grouped-matches (get-in db [:tables a]) op k table))))]
-        (gather out (histogram/batch (or counts (storage/selected-counts table (matching-ids db all))) terms)))
+      (gather out (histogram/batch (storage/selected-counts (get-in db [:tables (:source group)])
+                                                            (matching-ids db (into (or scans []) (:scans group))))
+                                   terms))
 
       (and scans (empty? tail)
            (or (= [entity] terms)

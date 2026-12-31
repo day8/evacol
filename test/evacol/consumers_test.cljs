@@ -111,8 +111,9 @@
         (backend)
         (with-redefs [s/select-ids forbidden]
           (is (= #{[42]} (d/q q db 0)))
-          (is (= #{[14]} (d/q pairs db 0)))
-          (is (= #{["0" 14] ["1" 14] ["2" 14]} (d/q counts db 0))))
+          (is (= #{[14]} (d/q pairs db 0))))
+        ;; A count for each value lists the IDs that pass.
+        (is (= #{["0" 14] ["1" 14] ["2" 14]} (d/q counts db 0)))
         (is (= #{[2]} (d/q q many 1)))
         (doseq [snap [db gap (people 2) (d/db-with db [[:db/retract 20 :n]])]
                 query [q pairs counts]

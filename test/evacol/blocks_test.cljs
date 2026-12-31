@@ -305,15 +305,16 @@
                 (when-not (many? a)
                   (when-some [n (s/count-between t op k op2 k2)]
                     (is (= (count both) n) label))))))
-          ;; The comparison beside a value of another column, where both
-          ;; columns hold the same entities in the same blocks.
+          ;; The comparison beside a value of another column: a count for
+          ;; each value from the IDs that pass, and a count for one value
+          ;; where both columns hold the same entities in the same blocks.
           (when (and (= a :i) op (number? k))
             (doseq [other [:s :k :b :x]]
               (let [labels (get-in db [:tables other])
                     of (get model other)
                     passing (keep (fn [[e]] (when-some [vs (get of e)] (first vs))) hits)]
-                (when-some [counts (s/grouped-matches t op k labels)]
-                  (is (= (frequencies passing) counts) (str label " grouped by " other)))
+                (is (= (frequencies passing) (s/selected-counts labels (s/select-ids t op k)))
+                    (str label " grouped by " other))
                 (when (seq passing)
                   (when-some [n (s/paired-count t op k labels (first passing))]
                     (is (= (count (filter #(= (first passing) %) passing)) n)
