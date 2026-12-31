@@ -510,9 +510,14 @@ destruction. They also check that a subsequent transaction finds no
 live reader after release.
 
 The check runs both a second time in a build that sets
-[`live-only`](live-cost.md#live-only). The pure read of
-`rf/compute-sub` in the lifecycle checks then builds a view and drops
-it, where the first run answers with a fresh query.
+[`live-only`](live-only.md). A handler with
+[no view of its own](live-cost.md#unowned) then builds a view and
+drops it, where the first run answers with a fresh query. Each run
+calls three such handlers: the second query of a composite handler,
+which must follow an edit, a pure read by `rf/compute-sub` of a query
+with an argument, and a scalar pull beside a value that is no entity
+ID, which the first run must answer and the run with the option must
+refuse.
 
 ## The other test files under `test/evacol/` { #other-test-files }
 
@@ -562,7 +567,7 @@ listed with what its tests cover.
   of [a handler with no view of its own](live-cost.md#unowned): with
   no reaction, as a later query of a composite handler and in a
   reaction that was closed. The tests are one build, which does not
-  set [`live-only`](live-cost.md#live-only). So each calls the
+  set [`live-only`](live-only.md). So each calls the
   handler, which answers with `d/q`, and also the private function
   that answers when the option is set, which builds a view and drops
   it. The first calls six queries twenty times in each of those places

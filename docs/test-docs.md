@@ -5,7 +5,7 @@ code blocks of the pages listed in
 [scripts/tutorial.mjs](https://github.com/day8/evacol/blob/main/scripts/tutorial.mjs)
 and compares each printed result with the real one.
 [The integration check](#live-pages) does the same for `re-frame2.md`
-and the four pages `live-*.md`, whose examples need re-frame2. A third
+and four of the pages `live-*.md`, whose examples need re-frame2. A third
 check compares the tables of the
 [DataScript comparison](datascript-benchmarks.md) with the results
 that were recorded. The site check loads the built site in a browser,

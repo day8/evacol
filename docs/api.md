@@ -395,11 +395,12 @@ vector for a query [with an order](live-lists.md#sorted-pages).
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
 result current from one database to the next. It runs `d/q` each time
-instead where [it has no view of its own](live-cost.md#unowned):
-without a wrapped adapter, in a subscription that has more than one
-input signal, for the second and later queries called inside one
-handler, and for other arguments than those its view was built with.
-When there is no database at
+instead in
+[each place where it has no view of its own](live-cost.md#unowned),
+among them a call without a wrapped adapter, a subscription that has
+more than one input signal, the second and later queries called
+inside one handler, and arguments other than those its view was built
+with. When there is no database at
 `path`, it returns what the query's form gives for no rows, which is
 `#{}` for a set of rows, `[]` for rows in an order and for a
 collection, and `nil` for a tuple or a scalar.
@@ -427,9 +428,9 @@ With the option set, a handler made by `live/query` that
 [has no view of its own](live-cost.md#unowned) builds a view, reads it
 and drops it, where it would run `d/q`. An advanced build of an
 application that never calls `d/q` then leaves the fresh query engine
-out, which is 8.7 KB of gzip.
-[The reference of the live group](live-cost.md#live-only) gives what
-such a call costs and where its answer differs from that of `d/q`.
+out. [The page on the option](live-only.md) gives what that saves,
+what such a call costs and where its answer differs from that of
+`d/q`.
 
 ## `evacol.simd` { #simd }
 

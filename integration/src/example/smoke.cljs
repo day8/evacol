@@ -120,9 +120,38 @@
         (rf/unsubscribe total)
         (rf/unsubscribe members)))))
 
+;; Three handlers that have no view of their own: the second query of a
+;; composite handler, a pure read with an argument, and a scalar pull that
+;; d/q answers from the row it shows and a view refuses for another row.
+(def ^:private members (live/query [::team/team :current] team/seniors))
+(def ^:private paid
+  (live/query [::team/team :current] '[:find ?e . :in $ ?pay :where [?e :salary ?pay]]))
+(def ^:private named-by-pay
+  (live/query [::team/team :current] '[:find (pull ?v [:name]) . :where [?e :salary ?v]]))
+
+(rf/reg-sub ::members-and-paid
+  {:sensitive [[]]}
+  (fn [app-db [_ pay]] [(members app-db [::members]) (paid app-db [::paid pay])]))
+
+(defn- unowned! [frame]
+  (let [app-db (rf/app-db-value frame)
+        both   (rf/subscribe [::members-and-paid 120000] {:frame frame})
+        odd    {::team/team {:current (d/db-with (team/initial-snapshot)
+                                                 [{:db/id 101 :salary 102} {:db/id 102 :salary -1}])}}]
+    (try
+      (check (= [#{[102 "Eli"]} 102] @both) "Wrong second query of a composite handler")
+      (rf/dispatch-sync [::team/pay {:edits [[101 120000] [102 121000]]}] {:frame frame})
+      (check (= [#{[101 "Maya"] [102 "Eli"]} 101] @both) "The second query did not follow an edit")
+      (finally (rf/unsubscribe both)))
+    (check (= #{[102]} (rf/compute-sub [::lifecycle/at-salary 120000] app-db)) "Wrong pure read with an argument")
+    (check (= (if live/live-only "A pulled variable must be bound to entity IDs" {:db/id 102 :name "Eli"})
+              (try (named-by-pay odd [::named-by-pay]) (catch :default refused (ex-message refused))))
+           "A scalar pull beside a value that is no entity ID")))
+
 (defn main []
   (rf/init! (live/adapter plain/adapter))
   (lifecycle/with-team! exercise!)
+  (lifecycle/with-team! unowned!)
   (lifecycle/run-checks!)
   (println (str "PASS re-frame2 subscriptions, snapshot identity, undo, branching, failed transactions and lifecycle"
                 (when live/live-only ", with the build option live-only"))))

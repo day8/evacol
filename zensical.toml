@@ -62,6 +62,7 @@ nav = [
     { "Forms, rules and pulls" = "live-results.md" },
     { "Sorted lists and pages" = "live-lists.md" },
     { "Lifetime" = "live-lifetime.md" },
+    { "A live-only build" = "live-only.md" },
     { "Cost and status" = "live-cost.md" },
   ] },
   { "Storage" = [

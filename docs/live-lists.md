@@ -145,7 +145,7 @@ limit and the offset is such a query. It runs again whenever app-db
 changes while its page is on screen, so it suits a page that is soon
 left or a list that seldom changes. A call of `d/q` keeps the fresh
 query engine in the bundle, so it gives up what the build option
-[`live-only`](live-cost.md#live-only) saves.
+[`live-only`](live-only.md) saves.
 
 ## An order that a query cannot give is sorted in a subscription { #ordering }
 

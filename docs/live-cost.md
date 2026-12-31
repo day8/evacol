@@ -191,119 +191,10 @@ its inputs,
 argument from app-db leaves the fifth when the component passes it in
 the subscription vector.
 
-## The build option `live-only` leaves the fresh query engine out of the bundle { #live-only }
-
-`d/q` is the fresh query engine: the code that answers a query from
-the facts and keeps nothing. A view is built and advanced by other
-code. An application whose every query is a subscription made with
-`live/query` may never call `d/q` itself, and it still carries the
-fresh engine, because a handler [with no view of its own](#unowned)
-calls it.
-
-`evacol.live/live-only` is a build option for such an application. In
-a build that sets it, a handler with no view of its own builds the
-view for its database and its arguments, reads the value and drops
-the view. Nothing in `evacol.live` then refers to the fresh engine,
-and an advanced build leaves it out.
-
-| | |
-| --- | --- |
-| Name | `evacol.live/live-only` |
-| Kind | A boolean that the compiler reads. A running application cannot change it. |
-| Default | `false`: a handler with no view of its own runs `d/q`. |
-| Set with | `:closure-defines {evacol.live/live-only true}` |
-
-The entry goes in a build of `shadow-cljs.edn`, as below, and in the
-options map of the ClojureScript compiler where that is used directly.
-
-```edn
-{:builds
- {:app {:target :browser
-        :modules {:main {:init-fn my.app/init}}
-        :closure-defines {evacol.live/live-only true}}}}
-```
-
-**The option saves 8.7 KB of gzip, and one call of `d/q` gives it
-back.** In the
-[small re-frame2 app](measurements.md#browser-bundle-size) it takes
-26.7 KB off the live build, which is 8.7 KB of gzip. The engine leaves
-only when nothing else reaches it. A call of `d/q` anywhere in the
-application keeps it in the bundle whatever the option says, and the
-handler then builds a view where the engine that is there would have
-answered for less. So the option is for an application that never
-calls `d/q`. [`npm run size`](testing.md#browser-checks) builds that
-app with the option, and fails if the engine is still in it.
-
-**Nothing outlasts the call.** No [arrangement](#shared-arrangements)
-is held for the view, the database gains no reader, and `live/status`
-has nothing to report for it.
-
-**The value is that of a managed reaction's first read.** For nearly
-every query that is the value `d/q` returns. The two part in four
-ways, and three of them are refusals.
-
-| The query | By default, as `d/q` | With the option |
-| --- | --- | --- |
-| A collection, a tuple or a scalar with no `:order-by` | The order of the collection, and the row that the tuple or the scalar shows among several, are those that `d/q` finds. | They are [those of a subscription](live-results.md#forms): the same elements, at times in another order, and at times another row of the result. |
-| A map that a [recursive pattern](pull-recursion.md#recursion) nests some thousands of levels deep, in a collection, a tuple or a scalar, in rows with an order, or in a set of eight rows or fewer | [Returned](queries.md#pulled-map-depth). | Refused: `A pulled map nests too deep for a row`, as [a pulled column](view-reference.md#pulled-column-limits) is. |
-| A row that the query derives in more than 2^53 ways, which is the most that a number counts exactly | Answered. | Refused: [`Weight overflow`](view-reference.md#messages). |
-| A tuple or a scalar with a pull, where a row other than the one shown holds a value that is no entity ID in the pulled position | Answered from the row shown. | Refused: `A pulled variable must be bound to entity IDs`. |
-
-A query that `d/q` refuses is refused with the option as well. The
-message is at times the one a view gives, and the data of the error
-may name another of the values that are at fault.
-
-**A build costs more than a fresh query, and the call pays for one
-every time.** A build sets up what an advance would need, and a fresh
-query does not. For a query that finds no rows by the value of an
-argument, that is two to nine times what `d/q` costs. The second and
-later queries of a composite handler pay it at every evaluation of
-the handler.
-
-The figures are for one call of a handler with no reaction, timed in
-Chromium, on a database of employees. Each has a team, which is one
-of sixteen, a pay, a path and a department, which is one of 64 and
-has a region.
-
-| Query | By default, 2,000 employees | With the option | By default, 20,000 employees | With the option |
-| --- | ---: | ---: | ---: | ---: |
-| The employees of one team, the team written in the query | 42 µs | 0.18 ms | 0.33 ms | 1.6 ms |
-| Each employee's path with the region of the department, a join of three patterns | 2.3 ms | 11 ms | 28 ms | 128 ms |
-| The path and pay of those on one team who earn at least an amount | 46 µs | 0.31 ms | 0.38 ms | 2.7 ms |
-| The count of employees on each team | 15 µs | 53 µs | 38 µs | 74 µs |
-| The pay of those on one of two teams, with an `or` | 0.91 ms | 7.6 ms | 9.4 ms | 86 ms |
-| A map of path and pay for each employee of one team | 0.19 ms | 0.40 ms | 2.3 ms | 4.5 ms |
-| The path and pay of one employee, the ID an argument | 4.9 µs | 34 µs | 5.1 µs | 36 µs |
-| The employees of one team, the team an argument | 50 µs | 2.3 ms | 0.45 ms | 26 ms |
-| The same, with `:index? true` on `:team` | 39 µs | 0.19 ms | 0.39 ms | 1.9 ms |
-| The same, while another live query reads `:team` by value | 40 µs | 0.18 ms | 0.33 ms | 1.6 ms |
-| The employees of one team with their pay, the team an argument | 65 µs | 2.2 ms | 0.63 ms | 24 ms |
-| The same, with `:index? true` on `:team` | 68 µs | 0.43 ms | 0.64 ms | 3.8 ms |
-| The employees of two teams, the teams a collection argument | 0.15 ms | 2.2 ms | 1.3 ms | 23 ms |
-| The same, with `:index? true` on `:team` | 0.14 ms | 0.39 ms | 1.6 ms | 4.1 ms |
-
-**A value that is an argument costs far more, unless the attribute
-has an index.** A view finds the rows of an argument's value in an
-[arrangement](#shared-arrangements) of the whole attribute, where
-`d/q` scans for the one value. A managed reaction builds that
-arrangement once and shares it. A build that is dropped makes it for
-one lookup, and the next call makes it again. For the employees of one
-team that is 22 times what `d/q` costs at 200 employees, 47 times at
-2,000 and 59 times at 20,000, where one call takes 26 ms.
-
-Two things take that cost away, and leave about five times, which is
-close to what the query costs with the team written in it. A
-[reverse index](indexes.md#reverse-index) declared with `:index? true`
-stands in for the arrangement, so the build makes none. And while a
-managed live query reads the attribute by value, the build takes the
-arrangement which that one keeps.
-
-**So an application that sets the option keeps its handlers out of
-the seven places.** [One subscription for each query](#unowned) does
-that for a composite handler and for an argument from app-db. What
-then remains is a call with no reaction, such as `rf/compute-sub`, a
-test and a first value that an adapter computes without one. Each
-pays for one build.
+**A build option replaces that fresh query.** In a build that sets
+[`evacol.live/live-only`](live-only.md), a handler with no view of its
+own builds the view, reads it and drops it, so that an application
+which never calls `d/q` does not carry the fresh query engine.
 
 ## An event costs a live query by how far it reaches { #event-cost }
 
@@ -553,7 +444,7 @@ covers what to review before connecting a sink or exporting a trace.
 in real frames, on re-frame2's plain-atom adapter, in ClojureScript
 under Node. CI runs the check at
 [one pinned revision of re-frame2](testing.md#pinned-ci-build), and
-runs it a second time in a build that sets [`live-only`](#live-only).
+runs it a second time in a build that sets [`live-only`](live-only.md).
 The check also [runs the examples of this group](test-docs.md#live-pages):
 it compares each value shown with the one returned, and each function
 and registration shown with the one in the project's file.
@@ -571,7 +462,7 @@ logs and does not throw.
 | --- | --- | --- |
 | `Live queries require disposable derived values` | `live/adapter` is given an adapter that lacks one of the functions `:make-derived-value`, `:add-on-dispose!` and `:dispose!`, or holds something that is not a function under one of those keys. | [The rules of the adapter](#adapter-rules) |
 | `Expected a database path and a query vector` | `live/query` is given a path or a query that is not a vector. | [The rules of the handler](#handler-rules) |
-| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and a fresh query is then what it should run. A build that sets [`live-only`](#live-only) says `building a view that it drops` where this says `running a fresh query`. | [The rules of the adapter](#adapter-rules) |
+| `live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.` | A warning on the console, in a debug build, the first time a handler made by `live/query` runs with no reaction to own its view while `live/adapter` has wrapped no adapter. Once it has wrapped one there is no warning: `rf/compute-sub` calls the handler with no reaction under any adapter, and a fresh query is then what it should run. A build that sets [`live-only`](live-only.md) says `building a view that it drops` where this says `running a fresh query`. | [The rules of the adapter](#adapter-rules) |
 
 A handler made by `live/query` checks its query as `d/q` does and
 runs it, so it also gives
