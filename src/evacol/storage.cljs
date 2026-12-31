@@ -698,11 +698,19 @@
      (let [vs (.-vs b)
            n (alength vs)]
        (aset acc 0 (+ (aget acc 0) n))
-       (loop [i 0 low (aget acc 2) high (aget acc 3)]
-         (if (< i n)
-           (let [x (aget vs i)]
-             (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
-           (do (aset acc 2 low) (aset acc 3 high) nil)))))
+       ;; The same loop twice, one for each kind of array. A loop that has
+       ;; read both kinds reads an Int32Array at half the speed.
+       (if (instance? js/Int32Array vs)
+         (loop [i 0 low (aget acc 2) high (aget acc 3)]
+           (if (< i n)
+             (let [x (aget vs i)]
+               (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
+             (do (aset acc 2 low) (aset acc 3 high) nil)))
+         (loop [i 0 low (aget acc 2) high (aget acc 3)]
+           (if (< i n)
+             (let [x (aget vs i)]
+               (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
+             (do (aset acc 2 low) (aset acc 3 high) nil))))))
    nil (:blocks table)))
 
 (defn- count-code [^Block b k]
