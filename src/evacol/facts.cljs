@@ -275,15 +275,14 @@
 ;; attribute, which a lookup ref and an upsert value read as a set.
 (def ^:private no-edits (.-EMPTY PersistentHashMap))
 
-(defn- edited
-  "The cell of e under a with the value v added, or without add? taken
-   away, when the cell so far is not a set: nothing is staged yet, or it
-   is a cell of edits. A cell of edits answers from them when it can. For
-   any other value it asks storage whether e has it: a reverse index says
-   no in one probe, and otherwise the values of e are searched once."
-  [db cell e a v add?]
+(defn- stage
+  "pending with the value v of a added to e, or without add? taken away.
+   A cell of edits answers from them when it can. For any other value it
+   asks storage whether e has it: a reverse index says no in one probe,
+   and otherwise the values of e are searched once."
+  [db pending e a v add?]
   (let [t (table db a)
-        cell (or cell
+        cell (or (cell-at pending e a)
                  (let [few (if (neg? e) #{} (storage/lookup-few t e))]
                    (cond
                      (not (number? few)) few
@@ -297,34 +296,25 @@
         cell (if (and edits (nil? w) (or (zero? seeks) (not (or add? (zero? (count edits))))))
                (reduce-kv (fn [s x sign] (if (pos? sign) (conj s x) (disj s x))) (storage/lookup t e) edits)
                cell)]
-    (cond
-      (not (array? cell)) (if add? (conj cell v) (disj cell v))
-      ;; An edit that this operation repeats stays, and one that it undoes
-      ;; goes.
-      (some? w) (if (= add? (pos? w)) cell (array (dissoc edits v) seeks))
-      :else (let [was (storage/held t e v)]
-              (array (cond
-                       (= add? (some? was)) edits
-                       add? (assoc edits v 1)
-                       :else (assoc edits was -1))
-                     ;; An index that says no has searched nothing. After a
-                     ;; value has gone, the next value that the edits do
-                     ;; not name makes the set.
-                     (cond
-                       (and (nil? was) (:index t)) seeks
-                       (or add? (nil? was)) (dec seeks)
-                       :else 0))))))
-
-(defn- stage
-  "pending with the value v of a added to e, or without add? taken away.
-   A cell that is a set already takes the value, or loses it, and nothing
-   else is read."
-  [db pending e a v add?]
-  (let [cell (cell-at pending e a)]
     (assoc-in pending [:cells e a]
-              (if (and cell (not (array? cell)))
-                (if add? (conj cell v) (disj cell v))
-                (edited db cell e a v add?)))))
+              (cond
+                (not (array? cell)) (if add? (conj cell v) (disj cell v))
+                ;; An edit that this operation repeats stays, and one that
+                ;; it undoes goes.
+                (some? w) (if (= add? (pos? w)) cell (array (dissoc edits v) seeks))
+                :else (let [was (storage/held t e v)]
+                        (array (cond
+                                 (= add? (some? was)) edits
+                                 add? (assoc edits v 1)
+                                 :else (assoc edits was -1))
+                               ;; An index that says no has searched
+                               ;; nothing. After a value has gone, the next
+                               ;; value that the edits do not name makes
+                               ;; the set.
+                               (cond
+                                 (and (nil? was) (:index t)) seeks
+                                 (or add? (nil? was)) (dec seeks)
+                                 :else 0)))))))
 
 (defn- hold
   "Record that e was given the value v of the unique attribute a."
