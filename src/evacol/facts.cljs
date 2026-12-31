@@ -17,11 +17,16 @@
       (recur (-rest x))
       (or (instance? List x) (instance? EmptyList x)))))
 
-(defn immutable? [x]
+(defn immutable?
+  "Whether x is a value that a fact, a query or an input can hold. A
+   sorted map is none: it throws when it is asked for a key that it
+   cannot order against its own, as = of a plain map and it does."
+  [x]
   (cond
     (or (keyword? x) (string? x) (boolean? x) (symbol? x) (uuid? x)
         (js/Number.isFinite x)) true
-    (map? x) (and (not (record? x)) (every? immutable? (keys x)) (every? immutable? (vals x)))
+    (map? x) (and (not (record? x)) (not (sorted? x))
+                  (every? immutable? (keys x)) (every? immutable? (vals x)))
     (or (vector? x) (set? x) (persistent-list? x)) (every? immutable? x)
     :else false))
 
@@ -35,8 +40,15 @@
   (when-not (id? e)
     (throw (ex-info "Entity IDs must be positive uint32 integers" {:id e}))))
 
-(defn- mismatch [spec a v]
-  (ex-info "Value does not match the attribute type"
+(defn- mismatch
+  "The error for a value that its attribute refuses. Under :any it names
+   a sorted map, wherever one stands in the value."
+  [spec a v]
+  (ex-info (if (and (= :any (:type spec))
+                    (some #(and (map? %) (sorted? %))
+                          (tree-seq #(or (map? %) (vector? %) (set? %) (persistent-list? %)) seq v)))
+             "A sorted map cannot be stored, so make it a plain map with (into {} m)"
+             "Value does not match the attribute type")
            {:attribute a :type (:type spec) :value v}))
 
 (defn check-value [spec a v]

@@ -125,7 +125,10 @@ The entry `%` is no binding: its argument is a set of
 * **A scalar** is a plain immutable value: a finite number, a string,
   a keyword, a boolean, a symbol or a UUID, or a ClojureScript vector,
   list, set or map of those. `NaN`, an infinity, a JavaScript array, a
-  JavaScript object and a lazy sequence are rejected.
+  JavaScript object and a lazy sequence are rejected. So is a sorted
+  map, alone or inside another value, as it is
+  [when it is stored](values.md#schema): `(into {} m)` gives a plain
+  map with the same entries.
 * **A collection** is a ClojureScript collection or a sequence. A
   vector, a list and a set are accepted, and so is a sequence such as
   the result of `map`, `filter`, `keys` or `range`. A map is accepted
@@ -543,7 +546,7 @@ speak of a match or a row.
 | `Missing query section` | A value stands before the first keyword of the query. | [Sections](#query-shape) |
 | `Unexpected or duplicate query section` | A section is written twice, or a keyword that names no section stands in `:find`, `:with`, `:in` or `:where`. | [Sections](#query-shape) |
 | `Expected :find, :where and one argument for each :in binding` | `:find` or `:where` is missing or empty, `:in` does not begin with `$`, or the arguments are more or fewer than the bindings. | [What an argument may be](#argument-values) |
-| `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
+| `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, a sorted map, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
 | `Invalid computed query form` | A list of the query is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
 
 ### `:in` and the arguments { #messages-in }

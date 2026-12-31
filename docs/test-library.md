@@ -578,6 +578,18 @@ listed with what its tests cover.
   with its parent without walking a maintained index, a view dropped
   from one database alone, and an arrangement that lives as long as a
   view reads it.
+* [sorted_map_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/sorted_map_test.cljs):
+  a sorted map refused by name under `:any`: as the value itself and
+  inside a map, a vector, a list or a set, by each form of edit on an
+  empty database and on one that holds facts, in a retraction, a
+  lookup ref, a restore and the check of a derived fact, with the
+  database unchanged each time, and a thousand levels down, where a
+  value refused for another reason keeps its message. Writes,
+  retractions and comparisons of plain maps that follow a refusal go
+  through, the same entries in a plain map are stored and read back,
+  and a query refuses a sorted map in its text and in each kind of
+  input. A sorted set is checked to give, by every one of those
+  routes, what a plain set of the same elements gives.
 * [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
   string columns: `d/string-block`, codes that widen and narrow on a
   branch, replacements in batches that copy no unchanged column,

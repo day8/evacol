@@ -439,7 +439,9 @@
     (is (= want (d/pull a kept 2)))
     (is (fails-with? "Unknown attribute" #(d/pull a twin 2)))
     (is (fails-with? "Unknown attribute" #(d/pull-many a twin [2])))
-    (is (fails-with? "Unknown attribute"
+    ;; A query takes no sorted map anywhere in its text, and says so before
+    ;; it reads the pattern.
+    (is (fails-with? "Queries and inputs must use immutable finite values"
                      #(d/q [:find (list 'pull '?e twin) :where ['?e :name '_]] a)))
     (testing "a sorted map of attributes is a pattern, before and after the map it equals"
       (let [sorted [:name (sorted-map :boss [:name])]]
@@ -720,23 +722,27 @@
                    (into (followed (item m 2) after) (followed (item m 3) after))))))))))
 
 (deftest an-error-of-another-kind-in-the-second-try-is-thrown-as-it-is
-  ;; Only the failure of the call stack is told by name. ClojureScript's =
-  ;; throws when a plain map is compared with a sorted map that cannot
-  ;; order its key. Item 2 stands above a chain, so the first try fails at
-  ;; its hash, before any item with the sorted map is added. In the second
-  ;; try such an item meets one with the plain map, where the attribute
-  ;; that holds them is kept before :db/id.
+  ;; Only the failure of the call stack is told by name. A plain set asks
+  ;; a sorted set whether it holds each of its elements, and ClojureScript's
+  ;; = catches what the comparator of the sorted set throws only if that is
+  ;; a js/Error. This comparator throws a value that is none. Item 2 stands
+  ;; above a chain, so the first try fails at its hash, before any item
+  ;; with the sorted set is added. In the second try such an item meets one
+  ;; with the plain set, where the attribute that holds them is kept before
+  ;; :db/id.
   (let [scalars (mapv #(keyword (str "a" %)) (range 1 9))
-        direct (try (= {:y 1} (sorted-map 5 1)) nil (catch :default e (ex-message e)))
+        thrown (js-obj)
+        odd (sorted-set-by (fn [a b] (if (and (number? a) (number? b)) (compare a b) (throw thrown))) 5)
+        direct (try (= #{:y} odd) nil (catch :default e e))
         made (fn [what plain sorted deep]
                (let [facts (fn [id v] (into {:db/id id what v} (map (fn [a] [a 7])) scalars))]
                  (d/db-with (d/empty-db (assoc wide-schema what {:type :any} :next {:type :ref}))
                             (concat
-                             [(assoc (facts 1 {:y 1}) :children (vec (range 2 (+ 2 plain sorted))))]
+                             [(assoc (facts 1 #{:y}) :children (vec (range 2 (+ 2 plain sorted))))]
                              (for [c (range 2 (+ 2 plain))]
-                               (cond-> (facts c {:y 1}) (and (== c 2) (pos? deep)) (assoc :next 5001)))
+                               (cond-> (facts c #{:y}) (and (== c 2) (pos? deep)) (assoc :next 5001)))
                              (for [c (range (+ 2 plain) (+ 2 plain sorted))]
-                               (facts c (sorted-map 5 1)))
+                               (facts c odd))
                              (for [i (range 1 (inc deep))]
                                (cond-> {:db/id (+ 5000 i) :a1 i} (< i deep) (assoc :next (+ 5001 i))))))))
         pattern (fn [what] (conj scalars what {:children (conj scalars what {:next '...})}))
@@ -746,16 +752,14 @@
                        order (vec (keys (some #(when (== 3 (:db/id %)) %) (:children m))))]
                    (< (.indexOf order what) (.indexOf order :db/id))))
         what (first (filter first? [:what :note :v :any :w :x]))]
-    (is (some? direct)
-        (str "= of a plain map and a sorted map that cannot order its key throws; "
+    (is (identical? thrown direct)
+        (str "= of a plain set and a sorted set lets pass what the comparator throws; "
              "if it no longer does, this test needs another error"))
     (is (some? what) "one of the names is kept before :db/id")
     (when what
       (let [a (made what 1000 50 20000)
             e (try (d/pull a (pattern what) 1) nil (catch :default e e))]
-        (is (some? e))
-        (is (not (instance? ExceptionInfo e)))
-        (is (= direct (some-> e ex-message)))))))
+        (is (identical? thrown e))))))
 
 (deftest a-fresh-query-in-a-form-that-hashes-no-row-returns-such-a-map-whole
   ;; The scalar, the collection and the tuple form put no map in a set, and
