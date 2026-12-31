@@ -693,14 +693,16 @@
 
 (deftest a-value-that-went-is-reported-before-the-value-that-came
   ;; The changes of an entity list what went and then what came. A
-  ;; transaction that gives an entity with twenty values one more and then
-  ;; takes another away reports the two in that order, whichever of them
-  ;; a hash map of the two would list first.
+  ;; transaction that gives an entity with twenty values one more and
+  ;; takes another away, in either order, reports the two in that order,
+  ;; whichever of them a hash map of the two would list first.
   (let [db (d/db-with (d/empty-db {:vs {:type :int :many? true}}) [{:db/id 50 :vs (vec (range 20))}])]
     (doseq [x (range 128 160)
-            :let [y (mod x 20)
-                  report (d/with db [[:db/add 50 :vs x] [:db/retract 50 :vs y]])]]
-      (is (= [[[50 y] -1] [[50 x] 1]] (vec (get-in report [:changes :vs]))) (str "add " x ", retract " y))
+            :let [y (mod x 20)]
+            [said tx] [["add, retract" [[:db/add 50 :vs x] [:db/retract 50 :vs y]]]
+                       ["retract, add" [[:db/retract 50 :vs y] [:db/add 50 :vs x]]]]
+            :let [report (d/with db tx)]]
+      (is (= [[[50 y] -1] [[50 x] 1]] (vec (get-in report [:changes :vs]))) (str said ": " x ", " y))
       (is (= (-> (set (range 20)) (disj y) (conj x)) (set (map second (d/datoms (:db-after report) :vs))))))))
 
 (deftest a-value-is-looked-for-among-the-rows-of-its-entity
