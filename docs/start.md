@@ -35,7 +35,7 @@ npm run tutorial
 The command runs the `clojure` code blocks of each page in its list
 of checked pages and compares every result shown there with the value
 the library returns.
-[Documentation examples](testing.md#documentation-examples) describes
+[Documentation examples](test-docs.md#documentation-examples) describes
 how. A passing run prints each result beside its page and line
 number, and ends with a line that begins `PASS` and gives the number
 of examples and the number of pages. The first result that differs
@@ -43,7 +43,7 @@ stops the run with an error.
 
 The command needs no server, no browser and no checkout of re-frame2.
 Code that needs re-frame2 is not run by it: the
-[integration check](testing.md#live-pages) runs the examples of the
+[integration check](test-docs.md#live-pages) runs the examples of the
 pages on live queries.
 
 ## A ClojureScript REPL in the repository { #start-a-clojurescript-repl }

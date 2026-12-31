@@ -108,6 +108,8 @@ nav = [
     { "API reference" = "api.md" },
     { "Differences from DataScript" = "datascript.md" },
     { "How EvaCol is tested" = "testing.md" },
+    { "How the docs are checked" = "test-docs.md" },
+    { "Tests by subject" = "test-library.md" },
   ] },
 ]
 
