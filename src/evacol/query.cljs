@@ -141,9 +141,8 @@
 (defn- optional
   "[(get-else $ ?e :attribute default) ?v]. The value of a single-valued
    attribute, or the default for an entity that has none, so the match is
-   kept where a pattern would drop it. A view keeps it as two branches
-   that cannot both hold: the fact, and its absence with the default. A
-   fresh query reads the column once for each binding instead."
+   kept where a pattern would drop it. It is two branches that cannot
+   both hold: the fact, and its absence with the default."
   [db params bound [[_ src e a default :as call] out :as clause]]
   (do
     (when-not (and (= 5 (count call)) (= 2 (count clause)) (= '$ src))
@@ -947,29 +946,17 @@
        (cond
          (= kind :expression) (eduction (keep run) bs)
          (= kind :or)
-         (if-some [{:keys [entity attribute default value test?]} (:optional step)]
-           ;; A get-else reads its column once for each binding. Its two
-           ;; branches cannot both hold, so nothing is kept between them.
-           (let [read (storage/column-reader (get-in db [:tables attribute]))]
-             (eduction (keep (fn [b]
-                               (let [e (resolve-term b entity)
-                                     found (when (number? e) (read e))
-                                     v (if (some? found) found (resolve-term b default))]
-                                 (if test?
-                                   (when (= v (get b value)) b)
-                                   (assoc b value v)))))
-                       bs))
-           ;; Each branch reads the same bindings. One that two branches
-           ;; accept arrives twice, and the result is a set.
-           (let [rows (into [] bs)]
-             (when (seq rows)
-               (eduction (mapcat (fn [branch]
-                                   (if (:locals branch)
-                                     (eduction (once-each rows branch)
-                                               (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
-                                                          (:steps branch)))
-                                     (run-steps db prepared rows (:steps branch)))))
-                         (:branches step)))))
+         ;; Each branch reads the same bindings. One that two branches
+         ;; accept arrives twice, and the result is a set.
+         (let [rows (into [] bs)]
+           (when (seq rows)
+             (eduction (mapcat (fn [branch]
+                                 (if (:locals branch)
+                                   (eduction (once-each rows branch)
+                                             (run-steps db prepared (eduction (map-indexed (place (:tag branch))) rows)
+                                                        (:steps branch)))
+                                   (run-steps db prepared rows (:steps branch)))))
+                       (:branches step))))
          (and (= access :entity) (not many?)) (entity-join table terms negative? bs)
          (= access :arranged)
          ;; The step counts its bindings and may read them twice.
