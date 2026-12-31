@@ -359,7 +359,7 @@
         row (fn [positions items]
               (when (< (count items) (count positions))
                 (fail "A tuple input must be a vector, a list or a sequence with a value for each position" form))
-              (into [] (comp (filter #(variable? (nth positions %))) (map #(nth items %))) (range (count positions))))
+              (into [] (keep #(when (variable? (nth positions %)) (nth items %))) (range (count positions))))
         elements (fn [value]
                    ;; Nil, a string, a number, a keyword and a JavaScript array
                    ;; or object are no collection.
