@@ -227,7 +227,7 @@ engineers and looks each of them up in the reverse index on
 
 A join through a value that has no reverse index, as in the
 `colleagues` query, costs each fresh query a pass over the whole
-column. A [reverse index](indexes.md#when-to-add) on the joined
+column. A [reverse index](reverse-indexes.md#when-to-add) on the joined
 attribute avoids that, and so does a
 [view](measurements.md#when-a-view-pays-off).
 

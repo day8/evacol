@@ -1,6 +1,7 @@
 # Reverse index benchmarks: lookups, counts, load time and memory { #when-to-add-a-reverse-index }
 
-In this run a [reverse index](indexes.md#reverse-index) made
+A [reverse index](indexes.md#reverse-index) maps each value of one
+attribute to the set of entities that have it. In this run it made
 exact-value lookups and counts quicker, and the gain grew with the
 size of the table. With one million employees, **counting one team's
 members** took 1.375 ms without an index and 0.004 ms with one. The
@@ -11,8 +12,6 @@ settings overlapped. The index also added load time, memory and time
 on each edit. At one million employees, the index on team took the
 load from 660.9 ms to 1204.4 ms, retained 78.41 MiB more heap and
 took an edit from 8.6 µs to 9.4 µs.
-[When a reverse index is worth adding](indexes.md#when-to-add) gives
-the rule that follows from these figures.
 
 The run compares the same fresh queries, loads and edits with and
 without a reverse index on the attribute they use, at four sizes from
@@ -21,9 +20,42 @@ attribute names: the profile path is `:path`, the team is a string
 under `:team` and the salary is `:pay`, where the other pages use a
 keyword under `:dept` and call the salary `:salary`.
 
-**Reading the tables.** **off → on** gives the two measurements with
-`:index? false` and `:index? true`. Read times are milliseconds per
-fresh `d/q` call.
+## When a reverse index is worth adding { #when-to-add }
+
+A [reverse index](indexes.md#reverse-index) is worth adding when an
+attribute is looked up by exact value often enough that the scans it
+saves outweigh what it costs: a longer load, slower edits to that
+attribute and more memory. It saves the most when the answer is a
+count or a few IDs. It saves the least when the answer is a large
+share of the table.
+
+| What you need | Where to start |
+| --- | --- |
+| An occasional exact match | Scan the column. Measure how often you repeat the lookup. |
+| Frequent equality lookups or counts | Estimate the payback for that attribute. |
+| Thousands of IDs for one value | Time the full result. Fetching IDs is only part of the job. |
+| Values above a threshold | Keep the scan. This index supports equality. |
+
+The scan is the place to start. A V column is compact and quick to
+scan, so an occasional exact match rarely justifies an index.
+References and unique attributes need no decision, because they are
+[always indexed](indexes.md#references-and-unique-attributes-are-always-indexed).
+
+[A count of one team and a list of its members](#counting-a-team-or-listing-its-members)
+show the most and the least that the index saves. The count reads the
+size of a set. The list has to build a row for each ID either way, and
+building them is most of its time.
+
+Whether the saving repays the cost depends on how many lookups happen
+between one load and the next. The
+[break-even estimate](#does-the-index-pay-for-itself) gives the
+arithmetic, and the [cost tables](#load-time-memory-and-writes) give
+the load time, memory and edit time for three kinds of attribute.
+
+A query whose result is read again after every transaction is a
+different case. A [materialised view](measurements.md#when-a-view-pays-off)
+keeps that result current, so the fresh query that an index would
+speed up runs far less often.
 
 ## Finding one profile { #finding-one-profile }
 
@@ -32,6 +64,10 @@ reverse index at every size. Without the index the time grew with the
 table. With it, every lookup took about 0.003 ms. At one million
 employees the lookup took 3 ms without the index and 0.003 ms with
 it.
+
+**Reading the tables.** **off → on** gives the two measurements with
+`:index? false` and `:index? true`. Read times are milliseconds per
+fresh `d/q` call.
 
 | Employees | Find one ID (ms) | Absent path (ms) | Approx. hits to break even |
 | ---: | ---: | ---: | ---: |

@@ -126,7 +126,7 @@ team strings and 16,384 distinct profile paths. Neither string
 attribute has a declared reverse index.
 
 A team prefix is tested against the 16 strings in each block's
-[dictionary](blocks.md#string-columns), and the scan
+[dictionary](block-values.md#string-columns), and the scan
 [skips the codes](execution-scans.md#dictionary-scans) when none of them
 matches, while a profile prefix is tested against every path, even when
 it returns only one ID. An exact match is the cheaper query when the
@@ -247,7 +247,7 @@ the same input. Build order alternates across passes.
 ## Memory for undo { #memory-for-undo }
 
 Keeping every database of an edit history retains
-[the block that each edit copied](blocks.md#updating), not a copy of
+[the block that each edit copied](block-updates.md#updating), not a copy of
 the column for each edit. With the parent and all 128 results kept, the
 salary column retained 327,680 typed bytes, against 65,536 for one
 database.
@@ -259,7 +259,7 @@ database.
 | Salary | 65,536 | 131,072 | 327,680 | 0 |
 
 The browser benchmark counts shared typed arrays once with
-`d/retained-info`. [Measuring a table](blocks.md#measuring) gives the
+`d/retained-info`. [Block updates](block-updates.md#retained-info) gives the
 scope of each counter. Each row covers only the edited attribute. The
 three histories keep one database, the parent and its batch result, or
 the parent and all 128 individual results.
@@ -271,7 +271,7 @@ references. The full history retains 81,920 such slots across distinct
 arrays. The team blocks share their dictionaries because these moves
 preserve the set of team strings.
 
-Each edit also copies the [block list](blocks.md#updating) of the
+Each edit also copies the [block list](block-updates.md#updating) of the
 table it edits, and each kept database holds the copy that its edit
 made: one pointer for each block of the table, whatever the edit
 changed. An edit that packs a block again, as an edit of a string to
@@ -366,7 +366,7 @@ browser's main thread. Three further things move the break-even point.
   cost more than the scan that finds them, so a total and a full list
   cost different amounts. The measurement should use the result the
   screen displays.
-* **A reverse index.** A [reverse index](indexes.md#when-to-add) can
+* **A reverse index.** A [reverse index](reverse-indexes.md#when-to-add) can
   replace the scan in the fresh query with a lookup. Its cost is the
   time to build the index and to keep it current.
 * **Several readers.** Subscriptions can
