@@ -118,9 +118,11 @@ of step does one thing to the bindings that reach it.
   values are among those rows.
 * An `or` step gives the same bindings to every branch and passes on
   what each branch produces.
-* A [`get-else`](query-absence.md#get-else) step reads its attribute
-  by entity ID for each binding and adds the value it finds, or the
-  default. It drops no binding.
+* A [`get-else`](query-absence.md#get-else) is an `or` step of
+  [two branches that cannot both hold](maintain-clauses.md#get-else).
+  One reads the attribute by entity ID and adds the value it finds.
+  The other keeps the bindings whose entity has no value and adds the
+  default. Between them they drop no binding.
 
 After the last step, `:find` turns the bindings into rows, and the
 result set holds each distinct row once.

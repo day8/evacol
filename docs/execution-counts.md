@@ -31,15 +31,14 @@ in the same loop. It produces a number. No array of IDs is written
 and no row is built on the way. Combining the two operations in one
 pass is called **operator fusion**.
 
-`d/q` fuses a count in four cases. The second and third are built on
-an **integer test**, a membership test that compares an `:int`
-attribute with a number.
+`d/q` fuses a count in three cases. The second is built on an
+**integer test**, a membership test that compares an `:int` attribute
+with a number.
 
 | `:where` holds | `:find` holds | What the pass does |
 | --- | --- | --- |
 | One membership test on a single-valued attribute: a number column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
 | An integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
-| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the code at that position. |
 | One membership test with two predicates on a single-valued number column: a lower bound, `>` or `>=`, and an upper bound, `<` or `<=`, each against a number | `(count ?e)` | Counts the values that pass the lower bound, counts the values that the upper bound turns away, and subtracts. Each count is a pass of the first case. |
 
 For example, the first query below is the first case on a number
@@ -82,19 +81,16 @@ second cross.
 
 ## Two tables are read by position where their blocks line up { #lined-up-blocks }
 
-The count of an integer test with an exact value, and the count for
-each value beside an integer test (the second and third rows of
-[the table](#fused-counts)), read two tables by position. That is
+The count of an integer test with an exact value (the second row of
+[the table](#fused-counts)) reads two tables by position. That is
 valid only when the two tables **line up**: they have the same blocks,
 and each pair of blocks holds the same run of consecutive IDs.
 Position 1 of one block is then the same entity as position 1 of the
-other. For the count with an exact value, that value must be on a
-`:string`, `:keyword`, `:any` or `:boolean` attribute without a
-reverse index.
+other. The exact value must be on a `:string`, `:keyword`, `:any` or
+`:boolean` attribute without a reverse index.
 
-For example, the first query below counts the engineers earning at
-least $100,000. The second counts, for each department, the employees
-who pass the salary test.
+For example, the query below counts the engineers earning at least
+$100,000.
 
 ```clojure
 (def senior-engineers
@@ -105,21 +101,12 @@ who pass the salary test.
     [(>= ?pay 100000)]])
 
 (d/q senior-engineers staff) ;; => #{[1]}
-
-(d/q '[:find ?dept (count ?e)
-       :where
-       [?e :dept ?dept]
-       [?e :salary ?pay]
-       [(>= ?pay 100000)]]
-     staff)
-;; => #{[:engineering 1] [:sales 1]}
 ```
 
 The `:dept` and `:salary` blocks both cover the consecutive IDs `101`
 to `103`, and code `0` means `:engineering` in this block. The
 [fused count](https://github.com/day8/evacol/blob/main/src/evacol/storage.cljs)
-of the first query checks both tests at each position and increments
-a counter.
+checks both tests at each position and increments a counter.
 
 | Position | Department code | Salary | Add to count? |
 | ---: | ---: | ---: | --- |
@@ -127,21 +114,16 @@ a counter.
 | 1 | 0 | 95000 | No, below the threshold |
 | 2 | 1 | 105000 | No, different department |
 
-In the second query the salary test passes at positions 0 and 2, which
-hold the department codes `0` and `1`, so each counter reaches one.
-Totals from different blocks are merged by value.
-
 **Limits.** When any pair of blocks fails to line up, the partial
-count is discarded and the query matches by ID. The fused count of two
-tests falls back to
-[ID intersection](execution-scans.md#id-intersection). The count for
-each value falls back to reading the grouping column for each ID that
-passed the test.
+count is discarded and the query matches by ID, through
+[ID intersection](execution-scans.md#id-intersection). A count for
+each value beside a test is not fused. It
+[counts the values of the IDs that pass](execution-shortcuts.md#counts-for-each-value).
 
 In the database below, Bob's salary has been retracted.
 [`d/datoms`](storage.md#datoms) lists the two salaries that remain.
 Nora's salary is now at position 1 of `:salary` and her department is
-still at position 2 of `:dept`, so the first query takes the fallback.
+still at position 2 of `:dept`, so the query takes the fallback.
 
 ```clojure
 (def unpaid (d/db-with staff [[:db/retract 102 :salary]]))

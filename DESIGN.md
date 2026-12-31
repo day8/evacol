@@ -62,7 +62,7 @@ consolidates support changes before updating aggregates.
 | A single indexed equality supplies the answer | Count or enumerate the ID set directly | Ordered intersections need sorted IDs |
 | A count tests only field presence | Use a single-valued column's row count or sum field-set populations | Scan when field sets are too numerous |
 | Only children of selected parents are counted | Sum reverse bucket sizes for a single-valued reference | Multiple parents can count a child twice |
-| Blocks cover the same consecutive IDs | Combine an integer scan with a code test or grouping | On any mismatch, discard partial counts and match by ID |
+| Blocks cover the same consecutive IDs | Combine an integer scan with a code test | On any mismatch, discard partial counts and match by ID |
 | A fresh join step reads a stored attribute, and its access path says which positions are known | Read the unknown position and add it to the binding, with no key, candidate row or unification | A view clause, a negation or one variable in both positions unifies row by row. So does every step of a maintained view |
 | A replacement preserves entity positions | Share the E buffer | Equal row counts alone do not guarantee alignment |
 
@@ -86,11 +86,9 @@ merges by value. For a headcount, deduplicate IDs first.
 
 ### Counting a selection by department
 
-For an integer salary threshold, `grouped-matches` can feed matching
-positions into department counters when blocks align. Otherwise,
-`selected-counts` matches distinct qualifying IDs to department rows.
-Keep each ID until all its departments have contributed. Merge counters
-by department name because codes are local to each block.
+`selected-counts` matches the distinct qualifying IDs to department
+rows. Keep each ID until all its departments have contributed. Merge
+counters by department name because codes are local to each block.
 
 ## Ownership of live work
 

@@ -143,9 +143,11 @@ The files of these entries are under `test/evacol/`. `npm test` and
   rules is called at the greatest depth allowed and one deeper, and a
   tower of rules of two definitions at the most calls allowed and
   past it. Further tests check that the steps kept for a query are
-  used again only with the rules they were compiled with, that a set
-  of rules is read once, and that rules built with `cons` over an
-  array are read on every call.
+  used again only with the rules they were compiled with, that a
+  query asked again does not read its rules, from its second call when
+  it is held in a `def` and from its third when it is written where it
+  is asked, and that rules built with `cons` over an array are read on
+  every call.
 * **Optional values and pulled columns.** The
   [optional-value tests](https://github.com/day8/evacol/blob/main/test/evacol/optional_test.cljs)
   run [`get-else`](query-absence.md#get-else) and

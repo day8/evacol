@@ -110,11 +110,23 @@ Counting rows is the same as counting entities here because each
 `[entity value]` pair is stored once, also for a many-valued
 attribute.
 
-**Limits.** With membership tests added, the query has to find the
-entities that pass first, in a
-[fused count](execution-counts.md#lined-up-blocks) when it can be. A
-join, a second grouping variable, a `sum` for each value or another
-`:with` variable needs the individual bindings.
+**With membership tests.** When other clauses test the same entity,
+the query has to find the entities that pass first. `d/q`
+[lists their IDs](execution-scans.md#id-intersection) in ascending
+order, then walks the grouping column once in that order and counts
+the value of each listed ID, by code within a block as above. For
+example, the query below counts, for each department, the employees
+who earn at least $100,000.
+
+```clojure
+(d/q '[:find ?dept (count ?e)
+       :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay 100000)]]
+     staff)
+;; => #{[:engineering 1] [:sales 1]}
+```
+
+**Limits.** A join, a second grouping variable, a `sum` for each value
+or another `:with` variable needs the individual bindings.
 
 ## Counts through a single-valued reference { #counts-through-a-reference }
 

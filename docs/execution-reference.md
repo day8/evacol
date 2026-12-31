@@ -113,14 +113,15 @@ each call, so a program that keeps its rules in a `def` spares that
 walk.
 
 Compiling a query with rules costs what compiling the query written
-out costs and a little more for each call that is replaced, whatever
-the size of the set. The checked definitions of a set of rules are
-kept with the rules object, so the set is read once, and each later
-compile, of this query or of another that is given the same object,
-looks up only the rules it calls. Rules that had to be copied, because
-they were given as a lazy sequence or held something that can change,
-are read in full on every call, and their query is compiled on every
-call.
+out costs, a little more for each call that is replaced, and one
+reading of the whole set: the set is checked to be immutable data and
+the head of every definition is checked, whether or not the query
+calls it. That reading grows with the size of the set. It is paid
+where a query is compiled and not where its plan is found, so a query
+that is asked again does not read its rules. Rules that had to be
+copied, because they were given as a lazy sequence or held something
+that can change, are read in full on every call, and their query is
+compiled on every call.
 
 For example, the second call below passes rules that are another
 object and equal the first in every item.
@@ -220,7 +221,7 @@ remain and on `:find`.
 | --- | --- |
 | Every clause is a membership test. `:find` is the entity variable. | [ID intersection](execution-scans.md#id-intersection). |
 | Every clause is a membership test. `:find` holds only `(count ?e)` or `(count-distinct ?e)`, alone or beside `:in` inputs. | A [count shortcut](execution-shortcuts.md#count-shortcuts) or a [fused count](execution-counts.md#fused-counts) where one applies. Otherwise the length of the intersected array of IDs. |
-| One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](execution-shortcuts.md#counts-for-each-value), [fused with the test](execution-counts.md#lined-up-blocks) where it can be. |
+| One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](execution-shortcuts.md#counts-for-each-value), of the IDs that pass the tests. |
 | The membership tests are followed by one pattern that reaches the tested entity through a single-valued reference. `:find` only counts the referring entity. | [Set sizes in the reference's reverse index](execution-shortcuts.md#counts-through-a-reference). |
 | `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued attribute of one entity, or a scannable predicate. | [Late materialisation](execution-results.md#late-materialisation). |
 | `:find` holds only aggregates of one value. The membership tests, if any, are followed by the one pattern that binds that value from a numeric column. | A [column aggregate](execution-counts.md#column-aggregates). |
