@@ -110,17 +110,12 @@
     (when (and (js/Number.isInteger e) (<= 1 e 4294967295))
       (read-page (page (get pages (page-id e))) (slot e))))
   (-lookup [this e absent] (or (-lookup this e) absent))
-  ;; General map edits can introduce arbitrary keys or values. Internal
-  ;; updates always go through patch with validated IDs and canonical sets.
+  ;; A map to read and to compare, which is what = asks of the other side.
+  ;; None of the edits of a map: updates go through patch, with validated
+  ;; IDs and canonical sets.
   IAssociative
   (-contains-key? [this k] (some? (-lookup this k)))
-  (-assoc [this e v] (assoc (into {} this) e v))
   IMap
-  (-dissoc [this e] (dissoc (into {} this) e))
-  ICollection
-  (-conj [this entry] (conj (into {} this) entry))
-  IEmptyableCollection
-  (-empty [_] {})
   ISeqable
   (-seq [_] (when (pos? n) (seq (entries pages))))
   IKVReduce
