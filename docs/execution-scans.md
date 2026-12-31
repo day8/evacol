@@ -128,7 +128,7 @@ predicate that is not scannable is evaluated one binding at a time.
 On a dictionary-encoded column the scan applies its test to the
 dictionary, not to the rows. A block of a `:keyword` or `:any` column,
 or of a `:string` column with repeats, stores each distinct value once
-and a small integer [code](blocks.md#v-encoding) for each row. The
+and a small integer [code](block-values.md#v-encoding) for each row. The
 scan evaluates the test once for each distinct value and then finds
 the rows by comparing codes. A code has meaning only inside its own
 block, so the value is looked up again in the dictionary of every
@@ -154,7 +154,7 @@ positions 0 and 1.
 ```
 
 A block of a `:string` column whose strings are all distinct
-[stores no codes](blocks.md#string-columns). The position of a string
+[stores no codes](block-values.md#string-columns). The position of a string
 is its code. An exact match finds the string in the block and reads
 the ID at that position. A text predicate has to test every string.
 The three names in `staff` are distinct, so the query below tests all

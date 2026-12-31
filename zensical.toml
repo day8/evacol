@@ -67,9 +67,12 @@ nav = [
   { "Storage" = [
     { "On indexes" = "about-indexes.md" },
     { "EV per A" = "storage.md" },
-    { "Blocks" = "blocks.md" },
     { "The entity directory" = "ea.md" },
     { "Reverse indexes" = "indexes.md" },
+    { "Blocks" = "blocks.md" },
+    { "Values in a block" = "block-values.md" },
+    { "Block updates" = "block-updates.md" },
+    { "Sharing and repacking" = "block-reuse.md" },
     { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
     { "How novel is EV per A?" = "novel.md" },
   ] },

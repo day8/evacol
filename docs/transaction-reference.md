@@ -272,12 +272,12 @@ database is then the highest ID among the facts.
 
 * **Shared storage.** The facts of an attribute are stored in blocks,
   and a new database shares with its parent every
-  [block](blocks.md#updating) that the transaction did not touch. A
+  [block](block-updates.md#updating) that the transaction did not touch. A
   database kept for undo keeps alive the blocks, index entries and
   view results that later transactions replaced, so a long history has
   a cost, which has been [measured](measurements.md#memory-for-undo).
 * **Encoding.** The `:type` of an attribute decides how a block
-  [encodes the values](blocks.md#v-encoding).
+  [encodes the values](block-values.md#v-encoding).
 * **Views.** A database value carries its
   [materialised views](views.md#database-value), and a view can
   [refuse a transaction](view-transactions.md#views-can-reject-a-transaction).

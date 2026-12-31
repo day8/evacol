@@ -140,7 +140,7 @@ A specification may also set five options.
 | `:unique?` | `false` | With `true`, a value may belong to at most one entity. [Uniqueness](transaction-report.md#uniqueness) gives the rule. |
 | `:upsert?` | `false` | With `true`, on an attribute that is also `:unique?`, an edit that carries a value and states no entity ID is about [the entity that holds the value](lookup-refs.md#upsert). |
 | `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
-| `:block-size` | `512` | A setting of the storage layout. The facts of an attribute are stored in [blocks](blocks.md#block-size), and this is the target number of facts in each. A positive integer. |
+| `:block-size` | `512` | A setting of the storage layout. The facts of an attribute are stored in [blocks](block-updates.md#block-size), and this is the target number of facts in each. A positive integer. |
 
 `d/empty-db` checks every specification and throws for one that it
 cannot accept. The reference lists

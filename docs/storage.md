@@ -91,7 +91,8 @@ follow.
   declared as `:int` fill a typed array of 32-bit integers, four bytes
   each. Departments declared as `:keyword` are stored as small codes,
   one byte each for the three employees.
-  [Blocks](blocks.md#v-encoding) lists the encoding for every type.
+  [Values in a block](block-values.md#v-encoding) lists the encoding
+  for every type.
 * **A test on one attribute reads one column.** A scan applies the
   test to each value in the V column. It consults the E column only
   for the positions that pass, to report which entities matched. No

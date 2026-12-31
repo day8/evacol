@@ -9,8 +9,8 @@ A reverse index belongs to one attribute, and for most attributes it
 is optional. It never changes the result of a query, only the work
 that produces the result. It also spares a transaction the search of
 an entity's values when it adds to an entity that has
-[many values](blocks.md#many-values) of the attribute. In return it
-takes memory and adds work to every transaction that edits the
+[many values](block-reuse.md#many-values) of the attribute. In return
+it takes memory and adds work to every transaction that edits the
 attribute.
 
 ## The same facts, keyed by value { #reverse-index }
@@ -56,6 +56,9 @@ current by every later transaction.
 
 The two databases below hold the same three employees. `plain` has no
 reverse index. `indexed` has one on `:dept` and one on `:salary`.
+[`d/table-info`](blocks.md#measuring) describes one attribute's table,
+and its `:indexed?` entry says whether that attribute has a reverse
+index.
 
 ```clojure
 (require '[evacol.core :as d])
@@ -80,9 +83,6 @@ reverse index. `indexed` has one on `:dept` and one on `:salary`.
 (:indexed? (d/table-info plain :dept))   ;; => false
 (:indexed? (d/table-info indexed :dept)) ;; => true
 ```
-
-[`d/table-info`](blocks.md#measuring) describes one attribute's table.
-Its `:indexed?` entry says whether that attribute has a reverse index.
 
 ### References and unique attributes are always indexed { #references-and-unique-attributes-are-always-indexed }
 
@@ -281,6 +281,8 @@ attribute into a set. Each later edit to the attribute updates a set
 for the old value, the new value or both, on top of the change to the
 EV table. Edits to other attributes cost nothing extra. The sets also
 take memory beside the table, which they don't replace.
+[When a reverse index is worth adding](reverse-indexes.md#when-to-add)
+sets this price against the scans that the index saves.
 
 A value that only one entity has costs the least. Its entry holds that
 entity's ID alone, and no set is built until a second entity takes the
@@ -291,45 +293,3 @@ holds no sets at all.
 A [snapshot](transaction-reference.md#snapshot-keys) doesn't contain the index.
 `d/restore` builds it again, from the schema in the snapshot, as it
 loads the facts.
-
-## When a reverse index is worth adding { #when-to-add }
-
-A reverse index is worth adding when an attribute is looked up by
-exact value often enough that the scans it saves outweigh what it
-costs: a longer load, slower edits to that attribute and more memory.
-It saves the most when the answer is a count or a few IDs. It saves
-the least when the answer is a large share of the table.
-
-| What you need | Where to start |
-| --- | --- |
-| An occasional exact match | Scan the column. Measure how often you repeat the lookup. |
-| Frequent equality lookups or counts | Estimate the payback for that attribute. |
-| Thousands of IDs for one value | Time the full result. Fetching IDs is only part of the job. |
-| Values above a threshold | Keep the scan. This index supports equality. |
-
-The scan is the place to start. A V column is compact and quick to
-scan, so an occasional exact match rarely justifies an index.
-References and unique attributes need no decision, because they are
-always indexed.
-
-The [index benchmarks](reverse-indexes.md#counting-a-team-or-listing-its-members)
-show both ends of the range. With one million employees in 16 teams,
-counting one team's members took 1.375 ms without an index and
-0.004 ms with one. Returning the same 62,500 IDs took 29 ms without
-the index and 23.5 ms with it, a difference no larger than the spread
-between runs. The count reads the size of a set. The list has to build
-62,500 rows either way, and building them is most of its time.
-
-Whether the saving repays the cost depends on how many lookups happen
-between one load and the next. In the same benchmark the index on the
-team attribute added 544 ms to the load, which about 400 counts
-repay. The
-[break-even estimate](reverse-indexes.md#does-the-index-pay-for-itself)
-gives the arithmetic, and the
-[cost tables](reverse-indexes.md#load-time-memory-and-writes) give the
-load time, memory and edit time for three kinds of attribute.
-
-A query whose result is read again after every transaction is a
-different case. A [materialised view](measurements.md#when-a-view-pays-off)
-keeps that result current, so the fresh query that an index would
-speed up runs far less often.
