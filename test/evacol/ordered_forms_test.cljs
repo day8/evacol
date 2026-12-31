@@ -375,12 +375,14 @@
               (is (vector? (read! nil)) (str k)))))
       (close!))))
 
-(deftest a-live-query-asked-for-another-page-answers-with-a-fresh-query
+(deftest a-live-query-asked-for-another-page-keeps-no-window-for-it
   ;; A live query keeps the window of the arguments that it was first read
   ;; with. Read with other arguments inside the same reaction, it answers
-  ;; with a fresh query and keeps nothing for them, so this checks values
-  ;; only. An application subscribes to each page, and each subscription is
-  ;; a reaction of its own that keeps its window, as the test above does.
+  ;; with a fresh query, or with the build option live-only with a view that
+  ;; it builds and drops. Either keeps nothing for them, so this checks
+  ;; values only. An application subscribes to each page, and each
+  ;; subscription is a reaction of its own that keeps its window, as the
+  ;; test above does.
   (let [pick (random-generator 8)
         db (d/db-with (d/empty-db schema) (people pick))
         query '[:find ?e ?s :in $ ?n ?o :keys id pay :where [?e :salary ?s]

@@ -82,7 +82,7 @@
 (deftest warn-once-for-unmanaged-queries-while-no-adapter-is-wrapped
   (if ^boolean goog.DEBUG
     (do (is (= 1 (count warned-before-any-adapter)))
-        (is (re-find #"builds its view at every call and keeps nothing\. Wrap .* with live/adapter"
+        (is (re-find #"live/query is running a fresh query outside a managed reaction\. Wrap .* with live/adapter"
                      (str (first warned-before-any-adapter)))))
     (is (empty? warned-before-any-adapter))))
 
@@ -103,8 +103,13 @@
       (finally (set! (.-warn js/console) prior) (close!)))))
 
 ;; A handler has no state of its own with no reaction, as the second query
-;; of a composite handler and in a reaction that was closed. It then builds
-;; its view at each call, reads it and lets it go.
+;; of a composite handler and in a reaction that was closed. It then answers
+;; with d/q. With the build option live-only it answers with live/once, which
+;; builds the view, reads it and lets it go. The tests are one compile, which
+;; does not set the option, so they call the handler for the first of these
+;; and the function for the second.
+(def ^:private once @#'live/once)
+
 (def ^:private unowned
   [['[:find ?e :in $ ?t :where [?e :team ?t]] ["A"]]
    ['[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t] [(not= ?e ?peer)]] []]
@@ -128,6 +133,7 @@
     (doseq [[query args] unowned]
       (let [handler (live/query [] query)
             query-v (into [:sub] args)
+            fresh (apply d/q query db args)
             [read! close!] (reaction #(handler % query-v))
             answer (read! db)
             status (live/status read!)
@@ -136,11 +142,13 @@
         (is (every? #(= 1 %) (keep :readers (:indexes status))))
         (when (some true? (pop kept)) (vswap! indexed inc))
         ;; With no reaction, beside a reaction that reads the same query.
-        (dotimes [_ 20] (is (= answer (handler db query-v))))
+        (dotimes [_ 20]
+          (is (= fresh (handler db query-v)))
+          (is (= answer (once db query args))))
         (is (= status (live/status read!)))
         ;; As the second query of a composite handler.
-        (let [[both! close-both!] (reaction (fn [x] [(holder x [:holder]) (handler x query-v)]))]
-          (dotimes [_ 20] (is (= [#{[3]} answer] (both! db))))
+        (let [[both! close-both!] (reaction (fn [x] [(holder x [:holder]) (handler x query-v) (once x query args)]))]
+          (dotimes [_ 20] (is (= [#{[3]} fresh answer] (both! db))))
           (is (= {:builds 1 :advances 0 :skips 0 :indexes []} (live/status both!)))
           (close-both!))
         (is (= status (live/status read!)))
@@ -148,7 +156,9 @@
         (close!)
         (is (= nothing (held db)))
         ;; In the reaction that was closed, and with no reaction and no reader.
-        (dotimes [_ 20] (is (= answer (read! db) (handler db query-v))))
+        (dotimes [_ 20]
+          (is (= fresh (read! db) (handler db query-v)))
+          (is (= answer (once db query args))))
         (is (nil? (live/status read!)))
         (is (= nothing (held db)))
         (let [child (d/db-with db [{:db/id 1 :other true}])]
@@ -163,31 +173,40 @@
     ;; Most of the queries read an index, so there was one to keep.
     (is (<= 4 @indexed))))
 
-(deftest a-handler-with-no-state-of-its-own-answers-as-a-first-read-does
+(deftest a-view-built-for-one-read-answers-as-a-first-read-does
   ;; Where d/q and a view part: the order of a collection that the query
   ;; gives no order, a map that a recursive pattern nests too deep for a
-  ;; row, and a row derived in more ways than a number counts exactly.
-  (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
-                      (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 20000) (assoc :leader (inc i))))
+  ;; row, a row derived in more ways than a number counts exactly, and a
+  ;; value that is no entity ID in a pulled row that a scalar does not show.
+  ;; live/once answers and refuses as the first read of a reaction does, and
+  ;; the handler with no state of its own as d/q does.
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref} :score {:type :int}})
+                      (into [{:db/id 2 :score 3} {:db/id 3 :score -1}]
+                            (map (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 20000) (assoc :leader (inc i)))))
                             (range 1 20001)))
-        cards (live/query [] '[:find [(pull ?e [:name]) ...] :in $ [?e ...] :where [?e :name _]])
-        chain (live/query [] '[:find (pull ?e [:name {:leader ...}]) . :in $ ?e :where [?e :name _]])
-        ;; Each or-join is true once for every entity with a name.
-        many (live/query [] (into '[:find ?e :where [?e :name "p1"]] (repeat 4 '(or-join [?e] [?x :name _]))))
+        cards '[:find [(pull ?e [:name]) ...] :in $ [?e ...] :where [?e :name _]]
         ids (vec (range 1 20))
-        [read-cards! close-cards!] (reaction #(cards % [:cards ids]))
-        [read-chain! close-chain!] (reaction #(chain % [:chain 1]))
-        [read-many! close-many!] (reaction #(many % [:many]))
-        shown (read-cards! db)]
+        managed (fn [query args]
+                  (let [handler (live/query [] query)
+                        [read! close!] (reaction #(handler % (into [:sub] args)))]
+                    (try (read! db) (finally (close!)))))
+        unmanaged (fn [query args] ((live/query [] query) db (into [:sub] args)))
+        shown (managed cards [ids])]
     (is (= 19 (count shown)))
-    (is (= shown (cards db [:cards ids])))
-    (doseq [[refused read! call] [[#"A pulled map nests too deep for a row" read-chain! #(chain db [:chain 1])]
-                                  [#"Weight overflow" read-many! #(many db [:many])]]]
-      (is (thrown-with-msg? js/Error refused (read! db)))
-      (is (thrown-with-msg? js/Error refused (call))))
-    (close-cards!)
-    (close-chain!)
-    (close-many!)))
+    (is (= shown (once db cards [ids])))
+    (is (= (d/q cards db ids) (unmanaged cards [ids])))
+    (is (= (set shown) (set (unmanaged cards [ids]))))
+    (doseq [[refused query args answer?]
+            [[#"A pulled map nests too deep for a row"
+              '[:find (pull ?e [:name {:leader ...}]) . :in $ ?e :where [?e :name _]] [1] map?]
+             ;; Each or-join is true once for every entity with a name.
+             [#"Weight overflow"
+              (into '[:find ?e :where [?e :name "p1"]] (repeat 4 '(or-join [?e] [?x :name _]))) [] #(= #{[1]} %)]
+             [#"A pulled variable must be bound to entity IDs"
+              '[:find (pull ?s [:name]) . :where [?e :score ?s]] [] #(= {:db/id 3 :name "p3"} %)]]]
+      (is (thrown-with-msg? js/Error refused (managed query args)))
+      (is (thrown-with-msg? js/Error refused (once db query args)))
+      (is (answer? (unmanaged query args)) (str refused)))))
 
 (deftest nested-computations-never-borrow-another-answer
   (let [names (live/query [] '[:find ?t :where [?e :team ?t]])
@@ -199,6 +218,29 @@
     (is (= [#{[1] [2] [3]} #{[1] [3]} #{["A"] ["B"]}]
            (read! (d/db-with db [{:db/id 1 :salary 60}]))))
     (close!)))
+
+(deftest queries-with-equal-rows-in-one-reaction-each-show-their-own-form
+  ;; Only the first query of a composite handler has the reaction's state.
+  ;; The rows of a later one may equal the rows that state holds, and the
+  ;; value shown for those rows is of the first query's form of :find. So a
+  ;; later query starts from no earlier state, as d/q and as live/once.
+  (let [db (example)
+        collection '[:find [?e ...] :where [?e :team "B"]]
+        scalar '[:find ?e . :where [?e :team "B"]]
+        relation '[:find ?e :where [?e :team "B"]]
+        shown {collection [3] scalar 3 relation #{[3]}}]
+    (doseq [order [[collection scalar relation] [scalar collection relation] [relation scalar collection]]]
+      (let [handlers (mapv #(live/query [] %) order)
+            expected (mapv shown order)
+            [read! close!] (reaction (fn [x] (mapv #(% x [:sub]) handlers)))
+            [once! close-once!] (reaction (fn [x] (into [((first handlers) x [:sub])]
+                                                         (map #(once x % []))
+                                                         (rest order))))
+            child (d/db-with db [{:db/id 1 :other true}])]
+        (is (= expected (read! db) (once! db)))
+        (is (= expected (read! child) (once! child)))
+        (close!)
+        (close-once!)))))
 
 (deftest failed-update-releases-the-previous-snapshot
   (let [handler (live/query [] '[:find ?ratio :where [?e :salary ?s] [(/ 1 ?s) ?ratio]])
@@ -844,8 +886,9 @@
       (is (= {:builds 1 :advances 3 :skips 0} (counts)))
       (is (identical? shown (read! aside)))
       (is (= {:builds 1 :advances 3 :skips 1} (counts)))
-      ;; Other arguments in this reaction run a fresh query and leave its
-      ;; state alone, however often their vector is given.
+      ;; Other arguments in this reaction run a fresh query, or with the build
+      ;; option live-only build a view and drop it. Either leaves the state
+      ;; of the reaction alone, however often their vector is given.
       (vreset! given [:team "B"])
       (let [later (d/db-with aside [{:db/id 20 :team "B"}])
             later-still (d/db-with later [{:db/id 21 :team "B"} {:db/id 22 :team "A"}])]

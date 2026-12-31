@@ -504,6 +504,11 @@ isolation, skipped edits, dependent subscriptions and frame
 destruction. They also check that a subsequent transaction finds no
 live reader after release.
 
+The check runs both a second time in a build that sets
+[`live-only`](live-cost.md#live-only). The pure read of
+`rf/compute-sub` in the lifecycle checks then builds a view and drops
+it, where the first run answers with a fresh query.
+
 ## The other test files under `test/evacol/` { #other-test-files }
 
 `npm test` and `npm run test:release` run these files as well. Each is
@@ -548,18 +553,26 @@ listed with what its tests cover.
   of readers, a catch-up that is bounded, the edit budget of skipped
   updates, the warning for a query that no adapter manages, and live
   queries with an `or`, rules, a pulled column, a recursive pull and
-  each form of `:find` that follow edits and let go. Two tests are of
-  [a handler with no view of its own](live-cost.md#unowned): with no
-  reaction, as the second query of a composite handler and in a
-  reaction that was closed. The first calls six queries twenty times
-  in each of those places and requires that no arrangement is held
-  afterwards, that no database has gained a reader and that
-  `live/status` of a reaction beside them reports what it did before.
-  The second requires the answer of a managed reaction's first read
-  where `d/q` would give another: a pulled collection with no order,
-  a chain of 20,000 that a recursive pull nests too deep for a row,
-  and a row that the query derives in more ways than a number counts
-  exactly.
+  each form of `:find` that follow edits and let go. Three tests are
+  of [a handler with no view of its own](live-cost.md#unowned): with
+  no reaction, as a later query of a composite handler and in a
+  reaction that was closed. The tests are one build, which does not
+  set [`live-only`](live-cost.md#live-only). So each calls the
+  handler, which answers with `d/q`, and also the private function
+  that answers when the option is set, which builds a view and drops
+  it. The first calls six queries twenty times in each of those places
+  and requires of both that no arrangement is held afterwards, that
+  no database has gained a reader and that `live/status` of a reaction
+  beside them reports what it did before. The second is of the four
+  ways in which the two part. The function gives a pulled collection
+  in the order of a managed reaction's first read, and it refuses
+  three queries that the handler answers: a chain of 20,000 that a
+  recursive pull nests too deep for a row, a row that the query
+  derives in more ways than a number counts exactly, and a scalar pull
+  where a row that is not shown holds a value that is no entity ID.
+  The third puts a collection, a scalar and a relation of the same
+  rows in one composite handler, and requires that each shows the
+  value of its own form.
 * [load_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/load_test.cljs):
   the load of a first batch beside the ordered editor: the two must
   build the same database and fail with the same errors, also where

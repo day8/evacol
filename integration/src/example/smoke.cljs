@@ -124,4 +124,12 @@
   (rf/init! (live/adapter plain/adapter))
   (lifecycle/with-team! exercise!)
   (lifecycle/run-checks!)
-  (println "PASS re-frame2 subscriptions, snapshot identity, undo, branching, failed transactions and lifecycle"))
+  (println (str "PASS re-frame2 subscriptions, snapshot identity, undo, branching, failed transactions and lifecycle"
+                (when live/live-only ", with the build option live-only"))))
+
+(defn main-live-only
+  "The same run in a build that sets the option, where a handler with no
+   view of its own builds one and drops it."
+  []
+  (check live/live-only "This build does not set evacol.live/live-only")
+  (main))

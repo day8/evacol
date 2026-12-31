@@ -1,6 +1,7 @@
 (ns evacol.live
   "Subscription-owned queries. The adapter owns lifetimes, the database owns facts."
-  (:require [evacol.flow :as flow]
+  (:require [evacol.core :as d]
+            [evacol.flow :as flow]
             [evacol.query :as q]
             [evacol.shape :as shape]
             [evacol.shared :as shared]
@@ -16,6 +17,12 @@
 ;; program that wrapped no adapter, and is told so. Under a wrapped adapter it
 ;; is a caller such as rf/compute-sub, which wants the one answer it gets.
 (def ^:private ^boolean wrapped? false)
+
+;; A build option, set with :closure-defines {evacol.live/live-only true}.
+;; A handler that finds no view of its own answers with d/q. With the option
+;; it answers with a view that it builds and drops, so that an application
+;; that never calls d/q does not carry the fresh query engine.
+(goog-define live-only false)
 
 ;; What a reaction keeps of one query. An owner holds nil before the first
 ;; read, a state while it follows a database, and ::closed afterwards.
@@ -96,6 +103,13 @@
             plan (result plan) (to-array (:deps plan))
             (if old (inc (.-builds old)) 1) (if old (.-advances old) 0) (if old (.-skips old) 0)
             nil nil 0)))
+
+(defn- once
+  "The answer of a view that is built for one read and dropped. Nothing is
+   retained for it, so nothing is released, and it starts from no earlier
+   state: the one an owner holds may be another query's."
+  [db query inputs]
+  (.-shown ^State (build db query inputs nil nil)))
 
 (defn- settled?
   "Whether the arrangements that a reaction reads are held for next-db just
@@ -215,8 +229,8 @@
 (defn query
   "Layer-one handler for rf/reg-sub. Path selects a database in app-db.
    Arguments following the subscription ID supply the query's inputs.
-   Outside a managed reaction each call builds the view, reads it and
-   keeps nothing. d/q is the call for a query that is read once."
+   Outside a managed reaction each call is a fresh query, or with the
+   build option live-only a view that is built and dropped."
   [path query-form]
   (when-not (and (vector? path) (vector? query-form))
     (throw (ex-info "Expected a database path and a query vector" {})))
@@ -248,9 +262,11 @@
                            (when ^boolean goog.DEBUG
                              (when (and (nil? owner) (not wrapped?) (not @warned?))
                                (vreset! warned? true)
-                               (js/console.warn "live/query is running outside a managed reaction, where it builds its view at every call and keeps nothing. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
-                           ;; Nothing is retained for this build, so none is released.
-                           (.-shown ^State (build db query-form inputs handler nil)))
+                               (js/console.warn (str "live/query is " (if ^boolean live-only "building a view that it drops" "running a fresh query")
+                                                     " outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result."))))
+                           (if ^boolean live-only
+                             (once db query-form inputs)
+                             (apply d/q query-form db inputs)))
               :else (try
                       (let [shown (evaluate! owner state db query-form inputs handler)]
                         ;; The state has served a vector whose arguments are

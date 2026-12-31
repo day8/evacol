@@ -6,7 +6,8 @@ import { chromium } from 'playwright'
 // One advanced browser module per build. Measure its exact bytes, including
 // the shared re-frame2 app. The test harness and source maps are excluded.
 const dir = new URL('../integration/.shadow-cljs/size/', import.meta.url)
-const variants = ['base', 'query', 'live']
+// live-only is the live build compiled with evacol.live/live-only set.
+const variants = ['base', 'query', 'live', 'live-only']
 
 async function exercise(browser, variant, bundle) {
   const page = await browser.newPage()
@@ -59,10 +60,15 @@ try {
   await browser.close()
 }
 
-console.log('Three browser checks passed. JavaScript bytes, Node ' + process.version)
+console.log('Four browser checks passed. JavaScript bytes, Node ' + process.version)
 console.log('build,raw,gzip9,brotli11')
 variants.forEach((variant, i) => console.log([variant, ...rows[i]].join(',')))
-for (const [i, j] of [[1, 0], [2, 0], [2, 1]]) {
+for (const [i, j] of [[1, 0], [2, 0], [2, 1], [3, 2]]) {
   const delta = rows[i].map((n, k) => n - rows[j][k])
   console.log([variants[i] + ' minus ' + variants[j], ...delta].join(','))
 }
+// The option takes the fresh query engine out of the live build, which is
+// more than 20,000 bytes of it. A reference that brings the engine back
+// leaves the two builds the same size.
+assert.ok(rows[2][0] - rows[3][0] > 10000,
+  'the live-only build carries the fresh query engine: it is not 10,000 bytes smaller than the live build')

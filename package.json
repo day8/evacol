@@ -18,9 +18,9 @@
     "bench:datascript": "cd bench/datascript && node ../../node_modules/shadow-cljs/cli/runner.js release compare && node run.mjs",
     "test:datascript": "npm run bench:datascript -- --check",
     "docs:datascript": "node bench/datascript/report.mjs",
-    "test:integration": "node scripts/live-pages.mjs && cd integration && node ../node_modules/shadow-cljs/cli/runner.js compile smoke pages && node .shadow-cljs/smoke.js && node .shadow-cljs/pages.js",
+    "test:integration": "node scripts/live-pages.mjs && cd integration && node ../node_modules/shadow-cljs/cli/runner.js compile smoke smoke-live-only pages && node .shadow-cljs/smoke.js && node .shadow-cljs/smoke-live-only.js && node .shadow-cljs/pages.js",
     "bench:subscriptions": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release fanout && node .shadow-cljs/fanout.js",
-    "size": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release size-base size-query size-live && node ../scripts/size.mjs",
+    "size": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release size-base size-query size-live size-live-only && node ../scripts/size.mjs",
     "bench": "shadow-cljs release bench && node out/bench.js"
   },
   "devDependencies": {

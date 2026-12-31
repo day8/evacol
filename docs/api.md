@@ -42,6 +42,7 @@ value and leaves its argument as it was.
 | [`live/adapter`](#live-adapter) | Wraps a re-frame2 adapter so that subscriptions can own views. |
 | [`live/query`](#live-query) | Makes a subscription handler from a query. |
 | [`live/status`](#live-status) | Reports the counts of one live query. |
+| [`live/live-only`](#live-only) | A build option, not a function: leaves the fresh query engine out of an application that never calls `d/q`. |
 | [`simd/enable!`](#simd-enable) | Loads the WebAssembly module. |
 | [`simd/disable!`](#simd-disable) | Returns to the JavaScript loop. |
 | [`simd/enabled?`](#simd-enabled) | Says whether the module is loaded. |
@@ -393,12 +394,12 @@ of rows, the [form that `:find` asks for](live-results.md#forms), or a
 vector for a query [with an order](live-lists.md#sorted-pages).
 
 Under an adapter wrapped by `live/adapter`, the handler keeps the
-result current from one database to the next. In three cases it has
-no view to keep, and
-[builds one at each call and keeps nothing](live-cost.md#unowned):
+result current from one database to the next. It runs `d/q` each time
+instead where [it has no view of its own](live-cost.md#unowned):
 without a wrapped adapter, in a subscription that has more than one
-input signal, and for the second and later queries called inside one
-handler. When there is no database at
+input signal, for the second and later queries called inside one
+handler, and for other arguments than those its view was built with.
+When there is no database at
 `path`, it returns what the query's form gives for no rows, which is
 `#{}` for a set of rows, `[]` for rows in an order and for a
 collection, and `nil` for a tuple or a scalar.
@@ -413,6 +414,22 @@ evaluation and after disposal. No facts, arguments or result rows are included.
 All three are explained in
 [Live queries in re-frame2](re-frame2.md), and
 [the reference of that group](live-cost.md) has their exact rules.
+
+### `evacol.live/live-only` { #live-only }
+
+A build option, and not a function: a boolean that the compiler
+reads, which is `false` unless the build sets it. A build sets it with
+`:closure-defines {evacol.live/live-only true}`, which is an entry of
+a build in `shadow-cljs.edn` and of the options map of the
+ClojureScript compiler.
+
+With the option set, a handler made by `live/query` that
+[has no view of its own](live-cost.md#unowned) builds a view, reads it
+and drops it, where it would run `d/q`. An advanced build of an
+application that never calls `d/q` then leaves the fresh query engine
+out, which is about 9 KB of gzip.
+[The reference of the live group](live-cost.md#live-only) gives what
+such a call costs and where its answer differs from that of `d/q`.
 
 ## `evacol.simd` { #simd }
 

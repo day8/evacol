@@ -6,6 +6,14 @@
           :js-options {:js-provider :shadow
                        :js-package-dirs ["../node_modules"]}
           :main example.smoke/main}
+  ;; The same run with the build option that leaves the fresh query engine
+  ;; out of evacol.live.
+  :smoke-live-only {:target :node-script
+                    :output-to ".shadow-cljs/smoke-live-only.js"
+                    :js-options {:js-provider :shadow
+                                 :js-package-dirs ["../node_modules"]}
+                    :closure-defines {evacol.live/live-only true}
+                    :main example.smoke/main-live-only}
   ;; The pages on live queries, as scripts/live-pages.mjs writes them.
   :pages {:target :node-script
           :output-to ".shadow-cljs/pages.js"
@@ -33,4 +41,12 @@
    :output-dir ".shadow-cljs/size/live"
    :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
    :compiler-options {:optimizations :advanced}
+   :modules {:main {:init-fn size.live/init}}}
+  ;; The live build with the option that leaves the fresh query engine out.
+  :size-live-only
+  {:target :browser
+   :output-dir ".shadow-cljs/size/live-only"
+   :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+   :compiler-options {:optimizations :advanced}
+   :closure-defines {evacol.live/live-only true}
    :modules {:main {:init-fn size.live/init}}}}}

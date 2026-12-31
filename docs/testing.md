@@ -137,7 +137,9 @@ The command needs a `re-frame2` checkout beside this repository. It
 reads the core sources from `../re-frame2/implementation/core/src`.
 The compiler and React come from this repository's development
 dependencies. The test prints `PASS re-frame2 subscriptions` followed
-by the behaviours it checked, and then runs
+by the behaviours it checked. It runs once more in a build that sets
+[`live-only`](live-cost.md#live-only), and that run's line ends
+`with the build option live-only`. The command then runs
 [the examples of the pages on live queries](test-docs.md#live-pages).
 Shadow may warn that the child project
 has no local compiler. The command uses the root installation and
@@ -223,11 +225,15 @@ checks that the page does not scroll sideways. It also works the
 string-column explorer and the filters of the offline benchmark
 comparison page.
 
-`npm run size` builds three advanced bundles of a small re-frame2 app.
+`npm run size` builds four advanced bundles of a small re-frame2 app.
 Before printing their [sizes](measurements.md#browser-bundle-size), it
 verifies the initial render and four edits in each build offline in
 Chromium. It needs the re-frame2 sources, as the integration check
-does.
+does. The fourth bundle is the live build compiled with
+[`live-only`](live-cost.md#live-only). The command fails unless that
+bundle is more than 10,000 bytes smaller than the live build, which
+is how it knows that the option still leaves the fresh query engine
+out.
 
 CI also runs the Chromium benchmark, with `npm run bench:browser` and
 `node scripts/bench-browser.mjs --consumers`. That run checks the

@@ -187,8 +187,7 @@ that is registered in the same way as `::earners`.
 **A single answer leaves nothing behind.** `rf/subscribe-once` reads a
 subscription once, and `rf/compute-sub` computes one against an
 app-db value that the caller supplies. Neither leaves a live query
-behind. Each builds the view for its one answer, which
-[costs more than `d/q` does](live-cost.md#unowned) for the same query.
+behind.
 
 ## A reader that misses edits catches up, or builds again { #missed-edits }
 
