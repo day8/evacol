@@ -151,9 +151,12 @@
     (is (= tuples (:result (first (advance initial (frequencies rows))))))))
 
 (deftest invalid-projections
-  (doseq [terms ['[] '[?missing] '[(median ?x)] '[(sum ?other)]
+  (doseq [terms ['[?missing] '[(median ?x)] '[(sum ?other)]
                  '[(count)] '[(sum ?x ?e)] '[:bad]]]
     (is (thrown? js/Error (plan terms []))))
+  ;; The query compiler refuses a :find with no term before it reads one.
+  (is (thrown-with-msg? js/Error #"^Expected :find, :where and one argument for each :in binding$"
+                        (d/q '[:find :where [?e :x ?x]] (d/empty-db {:x {:type :int}}))))
   (is (thrown? js/Error (plan '[?x] '[?bad])))
   (doseq [x ["hello" js/Infinity js/NaN]]
     (let [initial (plan '[(sum ?x)] [])
