@@ -241,9 +241,9 @@ position.
 The EV tables are reached by attribute. Given only an entity ID, they
 can't say which tables hold something for it without asking each one.
 The [entity directory](ea.md#entity-directory) maps every ID to the
-set of attributes that entity has, and holds no values.
-[`d/pull`](pull.md#pull) reads that entry, then fetches each value
-from its EV table.
+set of attributes that entity has, and holds no values. A
+[`d/pull`](pull.md#pull) of every attribute reads that entry, then
+fetches each value from its EV table.
 
 For example, the entry for `102` in the six facts is
 `#{:name :salary}`. A pull of everything about Bob reads those two

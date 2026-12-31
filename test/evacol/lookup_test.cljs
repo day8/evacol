@@ -594,8 +594,7 @@
     (is (= {-1 102 -2 5001} (:tempids report)))))
 
 (deftest a-batch-of-lookup-refs-is-checked-ref-by-ref
-  ;; d/pull-many keeps the table of the last attribute it resolved. Every
-  ;; ref is still checked, whatever came before it.
+  ;; Every ref of a batch is checked, whatever came before it.
   (let [db (staff)]
     (is (= [102 101 101 102 nil 101]
            (mapv :db/id (d/pull-many db [:name] [[:badge 2] [:email "maya@x.com"] [:badge 1] [:badge 2]

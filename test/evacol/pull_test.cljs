@@ -876,3 +876,32 @@
     (doseq [ids [(range 1 (inc n)) (range n 0 -1) (map #(inc (mod (* 37 %) n)) (range 200))
                  [600 1 600 4000 2] (range 100 140)]]
       (is (= (mapv #(oracle a pattern %) ids) (d/pull-many a pattern ids))))))
+
+(deftest a-pattern-of-attributes-reads-what-the-wildcard-reads
+  ;; d/pull and d/pull-many read a pattern of attributes from the columns
+  ;; of those attributes, for the whole request at once, where the
+  ;; wildcard reads one entity through the directory. The oracle is made
+  ;; of the wildcard alone, so the two ways are set against each other:
+  ;; for one ID and for many, in order, in reverse, scattered, far apart,
+  ;; given twice and with no facts, in columns of a few blocks and of
+  ;; hundreds.
+  (let [n 1500
+        top (* 3 n)
+        people (for [k (range 1 (inc n))]
+                 (cond-> {:db/id (* 3 k) :name (str "P" k)}
+                   (pos? (mod k 5)) (assoc :boss (* 3 (inc (quot k 5))))
+                   (zero? (mod k 3)) (assoc :salary k)
+                   (zero? (mod k 7)) (assoc :tags [:east :west])
+                   (zero? (mod k 4)) (assoc :follows (mapv #(* 3 (inc (mod (* k %) n))) [3 7 11]))))
+        a (d/db-with (d/empty-db schema) people)]
+    (is (< 200 (:blocks (d/table-info a :salary))))
+    (doseq [pattern [[:name] [:salary] [:name :salary :tags :boss :follows] [:follows :tags]
+                     [:db/id] [] [:salary :db/id :salary :name]]
+            ids [[3] [4] [top] [(inc top)] [4294967295]
+                 (range 3 400 3) (range 1 200) (range top 0 -7)
+                 [3 top] [top 3] [3 3 top top 4 4]
+                 (map #(inc (mod (* 7919 %) top)) (range 100))
+                 (range 3 top 600) (range 1 (+ top 50) 2)]]
+      (let [expected (mapv #(oracle a pattern %) ids)]
+        (is (= expected (d/pull-many a pattern ids)) (str pattern))
+        (is (= expected (mapv #(d/pull a pattern %) ids)) (str pattern))))))
