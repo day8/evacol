@@ -96,7 +96,7 @@
    of rows before it, or nil for none. The query that asks for an order
    has checked each of them."
   [terms width limit offset]
-  {:terms (vec terms) :compare (row-order terms width) :limit limit :offset (or offset 0)
+  {:compare (row-order terms width) :limit limit :offset (or offset 0)
    ;; The position compared first, and whether it falls.
    :lead (if (seq terms) (ffirst terms) 0)
    :falling? (= :desc (second (first terms)))})
