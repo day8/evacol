@@ -14,12 +14,11 @@
 // a word fails it: a fence of code that it does not read, a value that it
 // does not compare, and a typed form that registers.
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { checkSource, marker } from './lesson-check.mjs'
+import { checkSource, fences, livePages, marker } from './lesson-check.mjs'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/live-pages-src/lesson/', root)
-const pages = ['re-frame2', 'live-results', 'live-lists', 'live-lifetime', 'live-cost']
-  .map(name => `docs/${name}.md`)
+const pages = livePages.map(name => `docs/${name}.md`)
 // A registration is looked for in the first file and then in the second.
 // A function, a `def` and the `ns` form are those of the first.
 const team = 'integration/src/example/team.cljs'
@@ -120,17 +119,6 @@ function aliased(source) {
 
 const literal = text => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
 
-// The comment of a line of code: from the first ; that is not in a string.
-function comment(line) {
-  let quoted = false
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === '\\') i++
-    else if (line[i] === '"') quoted = !quoted
-    else if (line[i] === ';' && !quoted) return line.slice(i)
-  }
-  return ''
-}
-
 // A symbol that registers, under any namespace or alias: reg-sub, rf/reg-event.
 const registers = token => token.kind === 'atom' && /^(?![:"\\])([^/]+\/)?reg-/.test(token.text)
 
@@ -151,8 +139,7 @@ let compared = 0
 // One page as one namespace: a session of its own, with its own frame.
 function lesson(file, markdown) {
   const body = []
-  let checks = 0, fence = null
-  const lines = markdown.split(/\r?\n/)
+  let checks = 0
   const close = (first, code, results) => {
     const forms = topLevel(code.join('\n'), file)
     // A value belongs to the last form that ends on its line or above it.
@@ -201,34 +188,18 @@ function lesson(file, markdown) {
       }
     }
   }
-  let first = 0, code = [], results = []
-  for (const [index, line] of lines.entries()) {
-    const at = `${file}:${index + 1}`
-    if (/^(\s+```|\s*~~~)/.test(line)) {
-      faults.push(`${at} is a fence line that is indented or is written with ~~~.\n  Only a fence that is written with \`\`\` at the left margin is read, so the code of this one would not be run.`)
-      continue
+  // The fences are read, and what would not be run or compared is refused,
+  // by the code that the tutorial uses. The tag that is run here is `cljs`.
+  for (const fence of fences(file, markdown, 'cljs', faults)) {
+    if (!fence.run) continue
+    const code = [], results = []
+    for (const line of fence.code) {
+      const result = line.match(marker)
+      code.push(result ? result[1] : line)
+      if (result) results.push({ line: code.length, expected: result[2].trim() })
     }
-    if (line.startsWith('```')) {
-      if (fence === null) {
-        fence = line.slice(3).trim(); first = index; code = []; results = []
-        if (/clj|clojure/i.test(fence) && fence !== 'cljs') {
-          faults.push(`${at} opens a fence tagged \`${fence}\`.\n  Only a fence tagged exactly \`cljs\` is read, so the code of this one would not be run.`)
-        }
-      } else if (line.trim() === '```') {
-        if (fence === 'cljs') close(first, code, results)
-        fence = null
-      }
-      continue
-    }
-    if (fence !== 'cljs') continue
-    const result = line.match(marker)
-    if (!result && comment(line).includes('=>')) {
-      faults.push(`${at} has a comment that holds => and is not written ;; =>.\n  Only a value written after ;; => is compared, so this one would not be.`)
-    }
-    code.push(result ? result[1] : line)
-    if (result) results.push({ line: code.length, expected: result[2].trim() })
+    close(fence.first, code, results)
   }
-  if (fence !== null) throw new Error(`${file} has an unclosed fence`)
   if (!checks) throw new Error(`${file} has no ;; => examples`)
   return { checks, body }
 }

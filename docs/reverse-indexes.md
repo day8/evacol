@@ -63,7 +63,7 @@ with it.
 The three queries are a count of one team, the IDs of the same team and
 a count of the members of each of the 16 teams.
 
-```clojure
+```edn
 [:find (count ?e) :where [?e :team "team/0"]]
 [:find ?e         :where [?e :team "team/0"]]
 [:find ?t (count ?e) :where [?e :team ?t]]
