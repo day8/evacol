@@ -75,8 +75,8 @@
   nil)
 
 (defn handoff
-  "What is kept of the way from parent to child, or nil. Every reader of
-   parent is given the same object, to read with `changes` and `span`."
+  "What is kept of the way from parent to child, or nil or undefined. Every
+   reader of parent is given the same object, to read with `changes` and `span`."
   [parent child]
   (when-some [^Seat seat (.get observed parent)]
     (when-some [mailbox (.-mailbox seat)]
