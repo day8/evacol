@@ -37,10 +37,8 @@
 (def ^:private plain (js-obj))
 
 (defn- compile-level
-  "Check a pattern at every depth and turn it into levels."
+  "Check a pattern, which is a vector, at every depth and turn it into levels."
   [db attrs]
-  (when-not (vector? attrs)
-    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [tables (:tables db)
         schema (:schema db)
         level (Level. false nil nil nil nil nil 0)
@@ -125,6 +123,9 @@
 (defonce ^:private plans (js/Map.))
 
 (defn- plan [db attrs]
+  ;; Refused before it is hashed: a sequence need not end.
+  (when-not (vector? attrs)
+    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [schema (:schema db)
         code (hash attrs)
         hit (.get plans code)]
@@ -135,17 +136,12 @@
         (.set plans code #js [schema attrs level])
         level))))
 
-(defn- held?
-  "Whether the directory holds an entity, which it does while the entity
-   has a fact."
-  [dir e]
-  (contains? dir e))
-
 (defn has-facts?
-  "Whether an entity has a fact. A pull gives only such an entity a map of
-   its own, and so only such an entity shows the entities that refer to it."
+  "Whether an entity has a fact, which is while the directory holds it. A
+   pull gives only such an entity a map of its own, and so only such an
+   entity shows the entities that refer to it."
   [db e]
-  (held? (:directory db) e))
+  (contains? (:directory db) e))
 
 (defn- survey
   "How to read a batch of IDs: an order to visit them in, unless they
@@ -170,7 +166,7 @@
              (dotimes [i n] (aset order i i))
              (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))
          ;; An unknown entity in a scattered request costs no lookups.
-         (when points? (.map ids #(held? dir %)))]))
+         (when points? (.map ids #(contains? dir %)))]))
 
 (defn- members
   "The IDs of a set, or the one ID that stands for a set of one, as an
@@ -416,7 +412,7 @@
     (when (or (if (== proof nf)
                 (pos? found)
                 (loop [f 0] (and (< f proof) (or (some? (aget cols f i)) (recur (inc f))))))
-              (if known (aget known i) (held? dir e)))
+              (if known (aget known i) (contains? dir e)))
       (let [kvs (js/Array. (* 2 (inc found)))]
         (aset kvs 0 :db/id)
         (aset kvs 1 e)
@@ -633,38 +629,21 @@
       (pull-id db attrs id)
       ;; A lookup ref that names no entity is a missing entity. The pattern
       ;; is still checked, as it is for an ID that no entity has.
-      (do (when-not (vector? attrs)
-            (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-          (when-not (= (quote [*]) attrs) (plan db attrs))
-          nil))
+      (do (plan db attrs) nil))
     (pull-id db attrs e)))
-
-(defn- some-lookup?
-  "Whether a batch of IDs holds a lookup ref."
-  [ids n]
-  (loop [i 0]
-    (cond (== i n) false
-          (number? (aget ids i)) (recur (inc i))
-          (vector? (aget ids i)) true
-          :else (recur (inc i)))))
 
 ;; Stands in a batch for a lookup ref that names no entity.
 (def ^:private nobody (js-obj))
 
 (defn pull-many [db attrs ids]
-  (when-not (vector? attrs)
-    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [all? (= attrs '[*])
-        tables (:tables db)
-        flat? (or all? (every? #(or (= :db/id %) (contains? tables %)) attrs))
-        level (when-not flat? (plan db attrs))
+  (let [level (plan db attrs)
         ids (to-array ids)
         n (alength ids)]
     (cond
       (zero? n) []
       ;; A lookup ref stands for the ID of its entity. One that names no
       ;; entity gives nil, as an ID that no entity has does.
-      (some-lookup? ids n)
+      (.some ids vector?)
       (let [find (facts/resolver db)
             found (.map ids #(if (vector? %) (or (find %) nobody) %))
             pulled (pull-many db attrs (.filter found #(not (identical? nobody %))))]
@@ -673,20 +652,6 @@
             (== i n) (persistent! out)
             (identical? nobody (aget found i)) (recur (inc i) j (conj! out nil))
             :else (recur (inc i) (inc j) (conj! out (nth pulled j))))))
-      all? (mapv #(pull db attrs %) ids)
-      flat?
-      (let [fields (to-array (disj (set attrs) :db/id))
-            how (survey db ids)
-            ;; One array of values per attribute, in request order. Rows
-            ;; are built once all their values are known.
-            schema (:schema db)
-            cols (.map fields #(column (get tables %) (:many? (get schema %)) ids how false))
-            dir (:directory db)
-            known (aget how 1)
-            out (js/Array. n)]
-        (dotimes [i n]
-          (aset out i (pulled dir known (aget ids i) fields cols (alength fields) i)))
-        (vec out))
       :else (do (dotimes [i n] (facts/check-id (aget ids i)))
                 (vec (rows db level ids false true))))))
 
@@ -698,8 +663,8 @@
    map may nest as deep as d/pull allows. Without it the maps are for the
    rows of a set or of a view, which hash and compare them, so a map too
    deep for that is not made ready for it."
-  ([db attrs ids] (each db attrs ids false))
-  ([db attrs ids deep?] (rows db (plan db attrs) ids true deep?)))
+  [db attrs ids deep?]
+  (rows db (plan db attrs) ids true deep?))
 
 (defn sources
   "What a pattern can read. :forward is the attributes whose facts about
