@@ -2,6 +2,7 @@
   "Immutable columnar EAV databases and incrementally maintained views."
   (:refer-clojure :exclude [derive])
   (:require [evacol.reachability :as reach]
+            [evacol.binding :as binding]
             [evacol.facts :as facts]
             [evacol.flow :as flow]
             [evacol.ordered :as ordered]
@@ -320,9 +321,6 @@
              {:source attr :deps #{attr} :width 2 :reach state :advance advance-closure}
              (set (reach/pairs state)))))
 
-(defn- adjust [tuples delta]
-  (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
-
 (defn- advance-plan [before {:keys [db updates] :as acc} k]
   (let [{:keys [deps reach advance] :as plan} (get (:plans db) k)]
     (if-not (some #(contains? updates %) deps)
@@ -333,7 +331,7 @@
         (if (empty? delta)
           acc
           (let [derived? (contains? (:derived db) k)
-                result (if reach (adjust (view db k) delta)
+                result (if reach (binding/adjust (view db k) delta)
                            (get-in next-plan [:projection :result]))]
             (-> acc
                 (assoc-in [:db :views k] result)
@@ -414,9 +412,11 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
+  ;; Reading the view refuses a name under which the database holds none.
+  (view db k)
   (let [{:keys [deps source reach steps histogram projection pulls base shape ordered window]} (get-in db [:plans k])]
     (cond-> {:dependencies deps
-             :rows (count (or (get-in db [:views k]) (throw (ex-info "Unknown view" {:view k}))))}
+             :rows (count (get-in db [:views k]))}
       ;; The rows are counted whatever the form: a scalar shows one of them.
       shape (assoc :form (:form shape))
       (:names shape) (assoc :names (:names shape))

@@ -24,12 +24,8 @@
   (reduce-kv (fn [out v n] (conj out (tuple terms v n)))
              #{} counts))
 
-(defn- add [m v w]
-  (let [n (+ (get m v 0) w)]
-    (if (zero? n) (dissoc m v) (assoc m v n))))
-
 (defn- changes [delta]
-  (reduce-kv (fn [m [_ v] w] (add m v w)) {} delta))
+  (reduce-kv (fn [m [_ v] w] (binding/add-weight m v w)) {} delta))
 
 (defn advance [before db {:keys [histogram projection] :as plan} updates]
   (let [{:keys [terms support result]} projection
@@ -39,7 +35,7 @@
         [counts rows out]
         (reduce-kv
          (fn [[counts rows out] v w]
-           (let [after (add counts v w)
+           (let [after (binding/add-weight counts v w)
                  old (tuple terms v (get counts v 0))
                  new (tuple terms v (get after v 0))]
              (if (= old new)

@@ -10,13 +10,8 @@
    not list belongs to the rule: it takes a name that no reader produces
    and no other call shares. Since a call is replaced by clauses, a rule
    that reached itself would never end, and is refused."
-  (:require [clojure.string :as str]))
-
-(defn- fail [reason form]
-  (throw (ex-info reason {:form form})))
-
-(defn- variable? [x]
-  (and (symbol? x) (str/starts-with? (name x) "?")))
+  (:require [clojure.string :as str]
+            [evacol.binding :refer [fail variable?]]))
 
 (def ^:private words '#{and or or-join not not-join})
 
