@@ -280,8 +280,7 @@
                         [(d/q (into [:find] (concat find [:where ['?e a v]] more)) db)
                          (d/q (into [:find] (concat find [:in '$ '?v :where ['?e a '?v]] more)) db v)])]]
       (testing (str a " " (pr-str v) " held by " (count ids))
-        (is (= ids (storage/seek-value table v)))
-        (is (set? (storage/seek-value table v)))
+        (is (= ids (into #{} (map first) (storage/seek-rows table v))))
         (is (= (count ids) (storage/seek-count table v)))
         (is (= (vec ids) (vec (storage/select-ids table '= v))))
         (is (= (mapv #(vector % v) ids)

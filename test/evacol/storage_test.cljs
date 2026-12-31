@@ -15,6 +15,24 @@
 (defn- load-all [spec rows]
   (s/load-table (s/empty-table spec) (to-array rows)))
 
+(defn- seek-value
+  "The IDs carrying v, as a set: the entities of the rows that seek-rows
+   gives, through the reverse index or a scan."
+  [t v]
+  (into #{} (map first) (s/seek-rows t v)))
+
+(defn- entity-ids
+  "Entity IDs in ascending order, one for each entity however many values it has."
+  [t]
+  (s/select-ids t nil nil))
+
+(defn- shared-blocks
+  "How many blocks two tables have in common. retained-info counts a block
+   once, however many of the tables hold it."
+  [a b]
+  (- (+ (:blocks (s/table-info a)) (:blocks (s/table-info b)))
+     (:blocks (s/retained-info [a b]))))
+
 (deftest round-trip-columns
   (doseq [[kind width values]
           [[:boolean 1 [false true]]
@@ -35,12 +53,12 @@
         (is (= index? (:indexed? info)))
         (is (= (* (count rows) width) (:bytes info)))
         (is (empty? (s/lookup table 4294967295)))
-        (is (empty? (s/seek-value table ::absent)))
+        (is (empty? (seek-value table ::absent)))
         (is (empty? (s/seek-rows table ::absent)))
         (doseq [[e v] rows]
           (is (= #{v} (s/lookup table e)))
           (is (= (into #{} (comp (filter #(= v (second %))) (map first)) rows)
-                 (s/seek-value table v)))
+                 (seek-value table v)))
           (is (= (filter #(= v (second %)) rows) (sort (s/seek-rows table v))))
           (is (= (filter #(not= v (second %)) rows)
                  (seq (s/scan table 'not= v)))))))))
@@ -61,16 +79,16 @@
     (is (identical? base (s/apply-delta base {})))
     (is (= 4 (:blocks (s/table-info base))))
     (is (= (hash (:blocks base)) (hash (:blocks base))))
-    (is (= 3 (s/shared-blocks base left) (s/shared-blocks left right)
-           (s/shared-blocks base removed)))
+    (is (= 3 (shared-blocks base left) (shared-blocks left right)
+           (shared-blocks base removed)))
     (is (= [#{7} #{700} #{701} #{}] (mapv #(s/lookup % 7) [base left right removed])))
-    (is (= #{7} (s/seek-value base 7)))
-    (is (empty? (s/seek-value left 7)))
-    (is (= #{7} (s/seek-value left 700)))
-    (is (empty? (s/seek-value removed 700)))
+    (is (= #{7} (seek-value base 7)))
+    (is (empty? (seek-value left 7)))
+    (is (= #{7} (seek-value left 700)))
+    (is (empty? (seek-value removed 700)))
     (is (= 12 (:rows (s/table-info removed))))
     (is (= 48 (:bytes (s/table-info removed))))
-    (is (= [1 2 3 4 9 10 11 12 13 14 15 16] (vec (s/ids removed))))))
+    (is (= [1 2 3 4 9 10 11 12 13 14 15 16] (vec (entity-ids removed))))))
 
 (deftest block-offset-boundaries
   (doseq [[a b width] [[1 256 1] [1 257 2] [1 65536 2] [1 65537 4] [4294901760 4294967295 2]
@@ -79,7 +97,7 @@
           t (add-all {:type :int} rows)]
       (is (= (* 2 (+ width 4)) (:bytes (s/table-info t))))
       (is (= rows (vec (s/entries t))))
-      (is (= [a b] (vec (s/ids t)) (vec (s/select-ids t '> 0))))
+      (is (= [a b] (vec (entity-ids t)) (vec (s/select-ids t '> 0))))
       (is (= 2 (s/lookup-one t b)))
       (is (nil? (s/lookup-one t (dec b))))
       (is (= {2 1} (s/selected-counts t (js/Uint32Array. #js [b]))))))
@@ -104,7 +122,7 @@
         back (s/apply-delta gap {[19 19] 1})
         tail (s/apply-delta base {[512 512] -1})]
     (is (= [4096 5114 4096 4092] (mapv :bytes [base gap back tail])))
-    (is (= 1 (s/shared-blocks base gap) (s/shared-blocks gap back)))
+    (is (= 1 (shared-blocks base gap) (shared-blocks gap back)))
     (is (= 19 (s/lookup-one base 19) (s/lookup-one back 19)))
     (is (nil? (s/lookup-one gap 19)))
     (is (nil? (s/lookup-one base 100.5)))
@@ -146,14 +164,14 @@
   (let [rows (mapv #(vector % (str %)) (range 1 513))
         full (add-all {:type :string} rows)
         child (s/apply-delta full {[513 "x"] 1})]
-    (is (= 1 (s/shared-blocks full child)))
+    (is (= 1 (shared-blocks full child)))
     (is (= (conj rows [513 "x"]) (vec (s/entries child))))
     (is (= rows (vec (s/entries full)))))
   (let [t (add-all {:type :int :many? true} [[1 1] [1 2] [3 1] [4 1]])
         gap (s/apply-delta t {[4 1] -1})]
     (is (= #{1 2} (s/lookup gap 1)))
     (is (empty? (s/lookup gap 2)))
-    (is (= [1 3] (vec (s/ids gap))))))
+    (is (= [1 3] (vec (entity-ids gap))))))
 
 (deftest many-valued-boundaries
   (let [targets (range 10 50)
@@ -163,7 +181,7 @@
         empty-t (s/apply-delta t (zipmap rows (repeat -1)))]
     (is (= (set targets) (s/lookup t 9)))
     (is (= (conj (disj (set targets) 11) 99) (s/lookup changed 9)))
-    (is (= [1 8 9 4294967295] (vec (s/ids changed))))
+    (is (= [1 8 9 4294967295] (vec (entity-ids changed))))
     (is (= [1 7] (reduce (fn [_ row] (reduced row)) nil (s/entries changed))))
     (is (= #{50} (s/lookup t 4294967295)))
     (is (empty? (s/entries empty-t)))
@@ -185,7 +203,7 @@
       (is (= (count expected) (count entries) (:rows (s/table-info child))))
       (is (= (sort (map first expected)) (map first entries)))
       (is (= [#{0 1 5} #{0 1 7 8} #{1 9} #{0}] (mapv #(s/lookup child %) [2 3 20 31])))
-      (is (= #{1 3 9 10} (s/seek-value (s/apply-delta t {[1 7] 1 [3 7] 1 [9 7] 1 [10 7] 1}) 7)))
+      (is (= #{1 3 9 10} (seek-value (s/apply-delta t {[1 7] 1 [3 7] 1 [9 7] 1 [10 7] 1}) 7)))
       (is (= (set rows) (set (s/entries t)))))))
 
 (deftest a-block-keeps-the-other-rows-of-an-entity-that-loses-one
@@ -210,7 +228,7 @@
         (is (= (values-of e) (set (s/lookup child e)))))
       (doseq [i [0 1 2 7 9]]
         (is (= (into #{} (keep (fn [[e v]] (when (= v (value i)) e))) expected)
-               (s/seek-value child (value i)))))
+               (seek-value child (value i)))))
       (is (= (set rows) (set (s/entries t)))))))
 
 (deftest numeric-scans
@@ -341,7 +359,7 @@
             (is (= expected (set rows)))
             (is (= (sort (map first expected)) (map first rows)))
             (is (= (set (for [[id x] expected :when (= id e)] x)) (s/lookup t e)))
-            (is (= (set (for [[id x] expected :when (= v x)] id)) (s/seek-value t v)))
+            (is (= (set (for [[id x] expected :when (= v x)] id)) (seek-value t v)))
             (is (= (sort (for [[id x] expected :when (= v x)] [id x])) (sort (s/seek-rows t v))))
             (when index?
               ;; The entries depend on the facts alone, not on the edits
@@ -375,7 +393,7 @@
   (let [spec {:type :string :index? true :block-size 2}
         rows [[0 "zero"] [0 "both"] [3 "both"] [4 "four"] [4294967295 "last"]]
         t (add-all spec rows)
-        read (fn [t v] [(s/seek-value t v) (s/seek-count t v) (vec (s/select-ids t '= v))
+        read (fn [t v] [(seek-value t v) (s/seek-count t v) (vec (s/select-ids t '= v))
                         (s/reduce-matches t '= v #(conj %1 [%2 %3]) [])
                         (get (s/value-counts t) v)])
         alone (s/apply-delta t {[3 "both"] -1})
@@ -421,7 +439,7 @@
         (is (= (expected-index rows) (:index t)))
         (is (= (:index t) (:index (add-all spec rows)) (:index (load-all spec rows))))
         (is (every? #(or (number? %) (and (set? %) (< 1 (count %)))) (vals (:index t))))
-        (is (= (into #{} (keep (fn [[e v]] (when (= v shared) e))) rows) (s/seek-value t shared)))
+        (is (= (into #{} (keep (fn [[e v]] (when (= v shared) e))) rows) (seek-value t shared)))
         (is (= (vec (sort (keep (fn [[e v]] (when (= v shared) e)) rows)))
                (vec (s/select-ids t '= shared))))))))
 

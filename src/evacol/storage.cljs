@@ -1,7 +1,6 @@
 (ns evacol.storage
   "Immutable two-column tables. Only validated, effective deltas enter this layer."
-  (:require [evacol.comparison :as cmp]
-            [evacol.simd :as simd]))
+  (:require [evacol.comparison :as cmp]))
 
 ;; A table finds its blocks through a directory: the first E of each block
 ;; in ascending order, beside the blocks. The table holds an opaque token
@@ -56,16 +55,21 @@
 
 (def ^:private no-blocks (seal (array) (array)))
 
-(defn- floor-index
-  "The position of the last first ID at or below e, or -1."
-  [bases e]
-  (loop [lo 0 hi (alength bases)]
+(defn- lower-bound [es e]
+  (loop [lo 0 hi (alength es)]
     (if (< lo hi)
-      (let [mid (unsigned-bit-shift-right (+ lo hi) 1)]
-        (if (<= (aget bases mid) e)
+      (let [mid (+ lo (unsigned-bit-shift-right (- hi lo) 1))]
+        (if (< (aget es mid) e)
           (recur (inc mid) hi)
           (recur lo mid)))
-      (dec lo))))
+      lo)))
+
+(defn- floor-index
+  "The position of the last first ID at or below e, or -1. The first IDs are
+   whole numbers. For an e that is not one, the position may be the next,
+   and no block has a row for such an e."
+  [bases e]
+  (dec (lower-bound bases (inc e))))
 
 (defn- floor-block
   "The block whose first ID is the greatest at or below e, or nil."
@@ -280,24 +284,6 @@
     (reduce #(reduce-blocks add-block %1 (:blocks %2))
             {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
 
-(defn shared-blocks
-  "Count unchanged blocks for diagnostics, without returning mutable buffers."
-  [before after]
-  (let [blocks (:blocks after)]
-    (reduce-blocks (fn [n ^Block b]
-                     (let [i (position blocks (.-base b))]
-                       (if (and (>= i 0) (identical? b (aget (blocks-of blocks) i))) (inc n) n)))
-                   0 (:blocks before))))
-
-(defn- lower-bound [es e]
-  (loop [lo 0 hi (alength es)]
-    (if (< lo hi)
-      (let [mid (+ lo (unsigned-bit-shift-right (- hi lo) 1))]
-        (if (< (aget es mid) e)
-          (recur (inc mid) hi)
-          (recur lo mid)))
-      lo)))
-
 (defn- first-row [^Block b e]
   (let [offset (- e (.-base b))
         es (.-es b)]
@@ -423,19 +409,11 @@
                                   (eduction (map #(row-at b %)) (range from (min n (+ from 512)))))
                                 (range 0 n 512)))))))
 
-(defn ids
-  "Entity IDs in ascending order, one per entity regardless of cardinality."
-  [table]
-  (eduction (dedupe)
-            (block-seq table
-                       (fn [^Block b]
-                         (eduction (map #(entity-at b %)) (range (length b)))))))
-
 ;; A reverse-index entry is the bare ID while one entity has the value and a
 ;; set of IDs once two or more have it. A value that no entity has gets no
 ;; entry, so equal facts give equal indexes however they arrived. Every
 ;; reader goes through the next four functions and none tests the form.
-;; They are public only because the query compiler reads entries too.
+;; They are public for their tests, and entry-set because pull reads one.
 (defn entry-count [entry]
   (if (number? entry) 1 (count entry)))
 
@@ -639,8 +617,14 @@
 (defn- int-selector [table op k]
   ;; Resolve the comparison once. It then serves every block of the column.
   ;; Without SIMD a scan compares the numbers itself, into its own array.
-  (when (and op (= :int (:type table)) (number? k) (simd/enabled?))
-    (simd/selector op k)))
+  (when-some [kernel (aget cmp/kernels 0)]
+    (when (and op (= :int (:type table)) (number? k)) (kernel op k))))
+
+(defn- int-counter [table op k]
+  ;; The same for a count: a function of the numbers of a block, its aligned
+  ;; labels or nil, and the code to keep. Without SIMD the caller counts.
+  (when-some [kernel (aget cmp/kernels 1)]
+    (when (= :int (:type table)) (kernel op k))))
 
 (defn- matching-offsets [^Block b op k pred select-ints]
   (let [vs (.-vs b)]
@@ -706,31 +690,19 @@
   "Add a whole :int, :long or :double column to acc, an array that holds a
    count at 0, the least value at 2 and the greatest at 3, in one loop for
    each block and with no call for a value. Of two values that compare
-   equal the later is kept, which decides between 0 and -0. Returns the
-   first value that is not finite, where it stops, or nil. An Int32Array
-   holds none."
+   equal the later is kept, which decides between 0 and -0. Every value is
+   finite: no transaction stores a number that is not."
   [table acc]
   (reduce-blocks
    (fn [_ ^Block b]
      (let [vs (.-vs b)
            n (alength vs)]
        (aset acc 0 (+ (aget acc 0) n))
-       (if (instance? js/Int32Array vs)
-         (loop [i 0 low (aget acc 2) high (aget acc 3)]
-           (if (< i n)
-             (let [x (aget vs i)]
-               (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
-             (do (aset acc 2 low) (aset acc 3 high) nil)))
-         ;; x - x is 0 for a finite number and NaN for any other.
-         (loop [i 0 low (aget acc 2) high (aget acc 3) odd 0]
-           (if (< i n)
-             (let [x (aget vs i)]
-               (recur (inc i) (if (< low x) low x) (if (> high x) high x) (+ odd (- x x))))
-             (do (aset acc 2 low)
-                 (aset acc 3 high)
-                 (when-not (== 0 odd)
-                   (reduced (loop [i 0]
-                              (if (js/Number.isFinite (aget vs i)) (recur (inc i)) (aget vs i)))))))))))
+       (loop [i 0 low (aget acc 2) high (aget acc 3)]
+         (if (< i n)
+           (let [x (aget vs i)]
+             (recur (inc i) (if (< low x) low x) (if (> high x) high x)))
+           (do (aset acc 2 low) (aset acc 3 high) nil)))))
    nil (:blocks table)))
 
 (defn- count-code [^Block b k]
@@ -765,13 +737,11 @@
         (when (or (= op '=) (= op 'not=))
           (let [hits (total #(count-code % k))]
             (if (= op '=) hits (- (:rows table) hits))))
-        :int
+        (:int :long :double :ref)
         (when (number? k)
-          (let [count-block (simd/counter op k)]
-            (total (fn [^Block b] (count-block (.-vs b) nil -1)))))
-        (:long :double :ref)
-        (when (number? k)
-          (total (fn [^Block b] (cmp/tally (.-vs b) op k))))
+          (total (if-some [count-block (int-counter table op k)]
+                   (fn [^Block b] (count-block (.-vs b) nil -1))
+                   (fn [^Block b] (cmp/tally (.-vs b) op k)))))
         nil))))
 
 (defn count-between
@@ -815,7 +785,8 @@
              (not (and (= op '=) (:index numbers)))
              (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
     (let [pred (get cmp/predicates op)
-          count-block (simd/counter op k)]
+          count-block (or (int-counter numbers op k)
+                          (fn [vs codes code] (cmp/tally-coded vs op k codes code)))]
       (aligned-fold
        numbers labels 0
        (fn [n ^Block a ^Block b]
@@ -834,7 +805,7 @@
   [filter-table op k groups]
   (when (and (= :int (:type filter-table)) op (number? k)
              (not (and (= op '=) (:index filter-table))))
-    (let [select (simd/selector op k)]
+    (let [select (or (int-selector filter-table op k) (fn [vs] (cmp/select vs op k)))]
       (some->
        (aligned-fold
         filter-table groups (transient {})
@@ -926,12 +897,6 @@
       (throw (ex-info "Unknown comparison" {:op op})))
     (let [select-ints (int-selector table op k)]
       (block-seq table #(select-block % op k pred select-ints)))))
-
-(defn seek-value
-  "IDs carrying v, via the optional persistent reverse index or a scan.
-   Always a set. A caller that counts, reduces or joins has cheaper readers."
-  [{:keys [index] :as table} v]
-  (if index (entry-set (get index v)) (into #{} (map first) (scan table '= v))))
 
 (defn seek-rows
   "A row [e v] for each entity carrying v, via the reverse index or a scan."

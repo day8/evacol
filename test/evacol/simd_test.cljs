@@ -1,5 +1,7 @@
 (ns evacol.simd-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [evacol.comparison :as cmp]
+            [evacol.core :as d]
             [evacol.simd :as simd]
             [evacol.simd-bytes :as bytes]))
 
@@ -126,6 +128,36 @@
       (is (false? (simd/enabled?)))
       (is (correct? (sample 16) '> > 0))
       (finally (when initial (simd/enable!))))))
+
+(deftest a-query-scans-in-the-module-only-while-it-is-loaded
+  ;; Storage never asks this namespace. It finds the module's loops where
+  ;; enable! leaves them. Once the module is dropped each query below
+  ;; enters a JavaScript loop over the numbers of the column, and while it
+  ;; is loaded none does.
+  (let [initial (simd/enabled?)
+        db (d/db-with (d/empty-db {:n {:type :int :block-size 16} :s {:type :string :block-size 16}})
+                      (mapv (fn [i] {:db/id i :n (- i 15) :s (str (mod i 3))}) (range 1 57)))
+        scans [['[:find (count ?e) :where [?e :n ?n] [(>= ?n 0)]] #{[42]}]
+               ['[:find (count ?e) :where [?e :s "1"] [?e :n ?n] [(>= ?n 0)]] #{[14]}]
+               ['[:find ?s (count ?e) :where [?e :n ?n] [(>= ?n 0)] [?e :s ?s]] #{["0" 14] ["1" 14] ["2" 14]}]
+               ['[:find ?e :where [?e :n ?n] [(>= ?n 40)]] #{[55] [56]}]
+               ['[:find ?e ?n :where [?e :n ?n] [(>= ?n 40)]] #{[55 40] [56 41]}]]
+        in-javascript (fn [& _] (throw (js/Error. "A JavaScript loop")))]
+    (try
+      (simd/disable!)
+      (doseq [[q expected] scans]
+        (is (= expected (d/q q db)) (pr-str q)))
+      (with-redefs [cmp/select in-javascript cmp/select-into in-javascript
+                    cmp/tally in-javascript cmp/tally-coded in-javascript]
+        (doseq [[q] scans]
+          (is (thrown-with-msg? js/Error #"A JavaScript loop" (d/q q db)) (pr-str q)))
+        (when (simd/enable!)
+          (doseq [[q expected] scans]
+            (is (= expected (d/q q db)) (pr-str q)))
+          (simd/disable!)
+          (is (thrown-with-msg? js/Error #"A JavaScript loop" (d/q (ffirst scans) db)))))
+      (finally
+        (if initial (simd/enable!) (simd/disable!))))))
 
 (defn- failure [f]
   (try (f) nil (catch :default e [(ex-message e) (ex-data e)])))

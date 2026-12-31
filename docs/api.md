@@ -448,9 +448,10 @@ elements that pass the same comparison. Throws when `values` is not an
 `Int32Array`, `op` is not one of the six symbols or `k` is not a
 number.
 
-Both functions work whether or not the module is loaded. A query's
-scans run the same loops through two internal functions,
-`simd/counter` and `simd/selector`, which resolve the comparison once
-for a whole column. An application has no need to call any of them.
+Both functions work whether or not the module is loaded. While it is
+loaded, a query's scans of an `:int` column run the same loops through
+two internal functions, `simd/counter` and `simd/selector`, which
+resolve the comparison once for a whole column. An application has no
+need to call any of them.
 
 Explained in [WebAssembly SIMD](simd.md#enabling).
