@@ -469,6 +469,22 @@
         (is (= (compiled-for (windowed) db [nil]) (outcome #(d/q (windowed) db nil)))))
       (is (= 0 (compiles #(is (= [[1] [3] [5]] (d/q (windowed) db 3)))))))))
 
+(deftest a-kept-plan-refuses-an-input-without-compiling
+  ;; A kept plan reads and checks the inputs of a call itself. What it
+  ;; refuses is refused as a first call refuses it, in the same words and
+  ;; with the same data, and the compiler is not entered.
+  (let [db (first dbs)
+        q '[:find ?e :in $ ?kept-r ?k ?o :where [?e :role ?kept-r] :order-by ?e :limit ?k :offset ?o]]
+    (is (= 1 (compiles #(is (= [[1] [3]] (d/q q db :dev 2 0))))))
+    (doseq [[what args] [["a scalar that is not immutable" [(js-obj) 2 0]]
+                         ["a limit that is no whole number" [:dev 1.5 0]]
+                         ["an offset that is no whole number" [:dev 2 0.5]]]]
+      (testing what
+        (let [first-call (compiled-for q db args)]
+          (is (= :refused (first first-call)))
+          (is (= 0 (compiles #(is (= first-call (outcome (fn [] (apply d/q q db args)))))))))))
+    (is (= 0 (compiles #(is (= [[3] [5]] (d/q q db :dev 2 1))))))))
+
 (deftest queries-that-differ-in-a-number-have-plans-of-their-own
   (let [db (first dbs)]
     (testing "two numbers in each, where 31 times the first and the second give one sum"

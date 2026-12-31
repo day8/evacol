@@ -32,7 +32,7 @@
       (fail (str kind " takes one name for each :find element: " (count elements)
                  " here, and " (count given) " given")
             given))
-    (when-not (apply distinct? given)
+    (when-not (= (count given) (count (set given)))
       (fail (str kind " names each position once, since two positions cannot share a key") given))
     (mapv (cond named keyword strs str :else identity) given)))
 
