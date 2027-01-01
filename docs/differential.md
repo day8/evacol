@@ -15,6 +15,12 @@ along it. The work a transaction causes follows from the facts it
 changed and the rows those facts join with, not from the size of the
 database.
 
+For a visual walkthrough of signed changes, cancellation, joins,
+negation, aggregates and live queries, see the
+[animated explainer](explainer/differential-dataflow.html). The pages
+that follow cover each mechanism in turn, ending with the
+[explain and work-count reference](explain.md).
+
 The examples use three employees and one query, which lists the
 engineers who earn at least $100,000.
 
@@ -141,7 +147,9 @@ these two keys.
 * **`:stage-deltas`** is a vector with one number for each step, in
   the order of the steps. Each number counts the changes that left the
   step: the distinct bindings in its output. In the name of the key, a
-  stage is a step and a delta is a change.
+  stage is a pipeline step and a delta is a change (post-projection
+  stages such as [pulled columns](maintain-pull.md) and
+  [windows](maintain-windows.md) are not counted here).
 * **`:output-count`** is the number of result rows that entered or
   left the view. A row that is replaced counts twice, once as the row
   that left and once as the row that entered.
@@ -211,5 +219,8 @@ The four maps are the four rows of the table of steps, and after the
 first raise the view holds two rows, Maya's and Bob's.
 
 A step's map has more keys than these two, and a view that does more
-than run its steps has more keys beside `:steps`.
-[Explain and work counts](explain.md#explain-keys) lists them all.
+than run its steps has more keys beside `:steps`. The next page,
+[Cancellation](maintain-cancellation.md), shows how opposing changes
+cancel and how support counts keep distinct rows;
+[Explain and work counts](explain.md#explain-keys) at the end of this
+group lists every key.

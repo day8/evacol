@@ -449,15 +449,20 @@ with no facts, an explicit ID that meets an allocated one, a reference
 above every entity ID and a string as a temporary ID.
 
 [Lookup refs](lookup-refs.md#lookup-refs) and
-[upserts](lookup-refs.md#upsert) are compared on 6,000 random transactions.
+[upserts](lookup-refs.md#upsert) are compared on 12,000 random
+transactions (6,000 from each of two seeds).
 Each is a handful of edits over three people that mixes entity maps,
 temporary IDs, lookup refs, upsert values and retractions. The two
 libraries must leave the same facts and report the same temporary IDs,
-or both refuse the transaction. New entities may be numbered in a
+or both refuse the transaction (allowing for a documented DataScript
+1.8.1 tempid-merging defect). New entities may be numbered in a
 different order. A transaction that only one library refuses must be
 one of the [documented differences](datascript.md#lookup-refs), and a
 further check pins each of those differences with a transaction of
-its own. The additions of the same random transactions are also
+its own. A separate property check runs 20,000 random transactions
+(10,000 from each of two seeds) to verify that substituting each
+temporary ID with the ID it resolved to gives the same facts and
+allocation mark. Finally, 4,000 random addition-only batches are
 loaded into an empty database twice, by the
 [loader](saving.md#load-an-initial-batch) and by the ordered path, and
 the two results must agree.

@@ -146,16 +146,15 @@ returns one ID at the first three sizes and ten at one million.
 The range is `salary >= 140000`. At one million employees, 200,000
 qualify.
 
-Only equality uses the [reverse index](https://github.com/day8/evacol/blob/main/src/evacol/storage.cljs).
+Only equality uses the [reverse index](indexes.md#exact-values-only).
 The map has no ordering by salary, and both settings run the same
 scan. The range columns still differ a little between fresh pages. At
 one million employees the list of IDs took 45.7 ms off and 41 ms on,
-and the count took 0.588 ms with either setting. In a
-separate check at that size, I reused one Chromium page for six loads
-(on, off, off, on, on, off) and ran it three times. The range count
-took between 0.8 and 1.3 ms with the index off and between 0.825 and
-1.2 ms with it on. I wouldn't use the fresh-page difference as a
-reason to index a range query.
+and the count took 0.588 ms with either setting. A separate check at
+that size reused one Chromium page for six loads (on, off, off, on,
+on, off) and ran it three times. The range count took between 0.8 and
+1.3 ms with the index off and between 0.825 and 1.2 ms with it on.
+The fresh-page difference is no reason to index a range query.
 
 ## Load time, memory and writes { #load-time-memory-and-writes }
 

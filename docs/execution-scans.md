@@ -8,18 +8,15 @@ applies one test to every value of the column, a
 [block](blocks.md#blocks) at a time. The scans of several tests each
 give a sorted array of entity IDs, and the arrays are intersected.
 
-The examples use three employees. The schema also declares `:manager`,
-a [reference](eav.md#references) to another employee, which holds no
-facts.
+The examples use three employees.
 
 ```clojure
 (require '[evacol.core :as d])
 
 (def staff
-  (-> (d/empty-db {:name    {:type :string}
-                   :dept    {:type :keyword}
-                   :salary  {:type :int}
-                   :manager {:type :ref}})
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -61,6 +58,10 @@ the IDs that pass it, each ID that passes all of them starts one
 binding, and the clauses that remain run step by step from those
 bindings. Some shapes of query run no step at all, such as one whose
 `:find` asks for the tested entity alone, or for a count of it. The
+next three pages cover those strategies in turn:
+[fused counts and column aggregates](execution-counts.md),
+[count shortcuts](execution-shortcuts.md) and
+[late materialisation and result building](execution-results.md). The
 execution reference has
 [the strategy for each shape of query](execution-reference.md#strategy-by-shape)
 and the patterns that are no membership test. A query that begins with
@@ -126,9 +127,10 @@ predicate that is not scannable is evaluated one binding at a time.
 ## A dictionary scan tests each distinct value once { #dictionary-scans }
 
 On a dictionary-encoded column the scan applies its test to the
-dictionary, not to the rows. A block of a `:keyword` or `:any` column,
-or of a `:string` column with repeats, stores each distinct value once
-and a small integer [code](block-values.md#v-encoding) for each row. The
+dictionary, not to the rows. A block of a `:keyword`, `:any` or
+`:boolean` column, or of a `:string` column with repeats, stores each
+distinct value once and a small integer [code](block-values.md#v-encoding)
+for each row. The
 scan evaluates the test once for each distinct value and then finds
 the rows by comparing codes. A code has meaning only inside its own
 block, so the value is looked up again in the dictionary of every

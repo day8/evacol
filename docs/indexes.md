@@ -7,11 +7,8 @@ answered by a scan of the attribute's values.
 
 A reverse index belongs to one attribute, and for most attributes it
 is optional. It never changes the result of a query, only the work
-that produces the result. It also spares a transaction the search of
-an entity's values when it adds to an entity that has
-[many values](block-reuse.md#many-values) of the attribute. In return
-it takes memory and adds work to every transaction that edits the
-attribute.
+that produces the result. In return it takes memory and adds work to
+every transaction that edits the attribute.
 
 ## The same facts, keyed by value { #reverse-index }
 
@@ -279,8 +276,11 @@ engineer.
 This upkeep is the price of the index. Loading puts every fact of the
 attribute into a set. Each later edit to the attribute updates a set
 for the old value, the new value or both, on top of the change to the
-EV table. Edits to other attributes cost nothing extra. The sets also
-take memory beside the table, which they don't replace.
+EV table (on a many-valued attribute, the index also spares an
+addition the search of an entity's existing
+[many values](block-reuse.md#many-values)). Edits to other attributes
+cost nothing extra. The sets also take memory beside the table, which
+they don't replace.
 [When a reverse index is worth adding](reverse-indexes.md#when-to-add)
 sets this price against the scans that the index saves.
 

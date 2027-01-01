@@ -1,11 +1,11 @@
 # Differences from DataScript: what carries over and what changes
 
 EvaCol and [DataScript](https://github.com/tonsky/datascript) share
-eight function names, and seven of the eight behave differently in
-EvaCol. What carries over is the model. A database is an immutable
-value, a transaction returns a new one, and a Datalog query returns a
-set of rows. The schema, the transaction forms and the shapes of
-several results do not carry over.
+eight function names, and all eight differ in EvaCol (most deeply for
+the first seven, and at the edges for `entid`). What carries over is
+the model. A database is an immutable value, a transaction returns a
+new one, and a Datalog query returns a set of rows. The schema, the
+transaction forms and the shapes of several results do not carry over.
 
 EvaCol has no connection, no recursive rules and no transaction IDs
 or history. A program that builds database values and runs queries
@@ -16,8 +16,10 @@ that passes a connection around needs new application code as well.
 
 The shared names are `empty-db`, `db-with`, `with`, `q`, `pull`,
 `pull-many`, `datoms` and `entid`. Each takes arguments of a familiar
-shape. For every one but `entid`, what it accepts and what it returns
-are different, and `datoms` is a different operation altogether.
+shape. What they accept and return differs in EvaCol (`entid` matches
+on valid IDs and typed vector lookup refs, while validating types and
+rejecting non-vectors and invalid IDs; `datoms` is a different
+operation altogether).
 
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
@@ -314,8 +316,11 @@ query, since a local variable ends inside its `or-join`.
 [`missing?`](query-absence.md#missing) give the same rows in both libraries
 for a declared, single-valued attribute: the value where the entity
 has one and the default where it has none. In both, `nil` is refused
-as the default, the entity must be bound before the clause, and an
-output variable that is already bound turns the clause into a test.
+as the default, a default of another type than the attribute is
+accepted, the entity must be bound before the clause, an output
+variable that is already bound turns the clause into a test, a
+non-ID number such as `1.5` gets the default, and a string under
+`missing?` is kept.
 
 The tests pin the differences below.
 
@@ -324,12 +329,9 @@ The tests pin the differences below.
 | A many-valued attribute | Binds one of the entity's values, the first in sort order | Refused. A pattern binds each value. |
 | An attribute that no schema declares | Binds the default for every entity | Refused, as an undeclared attribute is in a pattern |
 | An entity bound to a string or a keyword | Refused when the query runs | Has no facts, so it gets the default |
-| An entity bound to a number that is no ID, such as 1.5 | Gets the default | Gets the default |
 | An entity bound to a [lookup ref](lookup-refs.md#lookup-refs) | Resolved, and the value of the entity it names is bound | Read as a vector, which has no facts, so it gets the default. `d/entid` resolves the lookup ref before the query runs. |
-| A string under `missing?` | Kept, since it has no fact | Kept |
 | `get-else` or `missing?` inside `not` | Accepted | Refused with a message that says what `not` takes. The negation of `[(missing? $ ?e :a)]` is the pattern `[?e :a _]`, and the value of a `get-else` is tested by a predicate after it. |
 | `get-some` | Binds a pair of the first attribute found and its value | Refused by name. No clause binds a pair. |
-| A default of another type than the attribute | Accepted | Accepted |
 
 For example, a many-valued attribute is an error here.
 

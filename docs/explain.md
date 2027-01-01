@@ -113,7 +113,7 @@ the step is absent.
 | `:left-keys` | Every step but an `or`. | The number of keys in the step's index of its left input. It is `0` for a predicate, an expression and an input step, which keep no index. | [The index of a step](maintain-joins.md#what-a-step-retains) |
 | `:retain` | A step at which a variable bound so far is no longer needed. | The variables that the step's output keeps. | [A variable in `:find`](maintain-cancellation.md#find-keeps-variables) |
 | `:expr` | A predicate and an expression. | The form of the predicate or expression. | |
-| `:scan-filter` | The first step, when its scan applied a predicate as the view was built. | The operator and the constant of that predicate. | |
+| `:scan-filter` | The first step, when its initial scan applied a predicate while building the view (later transactions still run the predicate step). | The operator and the constant or resolved scalar/tuple `:in` value of that predicate. | |
 | `:branches` | An `or`. | A vector with one entry for each branch: the vector of that branch's steps, each described by the keys of this table. | [An `or`](maintain-clauses.md#or) |
 | `:get-else` | The step of a `get-else`, which is described as an `or` of two branches. | A map of its `:attribute` and its `:default`. | [`get-else`](maintain-clauses.md#get-else) |
 | `:variables` | An input step. | The variables that its collection or relation binds. | [A collection input](maintain-sources.md#inputs) |

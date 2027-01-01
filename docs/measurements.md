@@ -16,7 +16,8 @@ sizes use
 [c77445a](https://github.com/day8/evacol/tree/c77445a).
 All runs used Windows, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15
 and Node 26.13.0, on 1 January 2027. Each timing is the median of five
-runs of its benchmark, or of three for the storage benchmark. The
+runs of its benchmark, or the median across nine pages from three
+runs for the storage benchmark. The
 machine was doing other work during the runs: between 3% and 40% of
 its processor time was in use when a run began or ended. Timings are
 in milliseconds. Each benchmark
@@ -352,7 +353,7 @@ rendering.
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated 11 edits and reads: 6 ms, divided by the
-0.592 ms that each read of the view saved.
+0.592 ms (from the unrounded timings) that each read of the view saved.
 [The comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
 works the same figure out beside its tables.
 
@@ -437,10 +438,11 @@ A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
 for each. A short window shows none of this: a window of 20 of the
 same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
 
-These two tables are earlier than the timings under Measurement
-conditions. The first was recorded on 29 December 2026 at
+These two tables are local earlier runs than the timings under
+Measurement conditions. The first was recorded on 29 December 2026 at
 [f145e86](https://github.com/day8/evacol/tree/f145e86) and the second
-on 30 December 2026.
+on 30 December 2026. For the reproducible browser window suite, run
+`npm run bench:datascript -- --suite ordered`.
 
 ## Arrangements shared between live queries { #sharing-live-indexes }
 
@@ -536,6 +538,3 @@ narrows it to a specific change. `npm run bench:indexes` compares the
 same queries with and without a reverse index, with a separate page for
 each setting. The subscription and size benchmarks also need the
 re-frame2 sources.
-
-<span id="check-the-answers"></span>
-<span id="repeat-a-longer-branching-history"></span>

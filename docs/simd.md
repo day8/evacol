@@ -15,7 +15,10 @@ returns the same result either way. Only the time differs.
 ## Three functions switch SIMD on and off { #enabling }
 
 The switch is three functions in the namespace
-`evacol.simd`.
+`evacol.simd`. (The namespace also exposes the low-level array
+functions `simd/count-i32` and `simd/select-i32` documented in the
+[API reference](api.md#simd); applications normally do not call them
+directly.)
 
 | Function | What it does | Returns |
 | --- | --- | --- |

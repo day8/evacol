@@ -20,11 +20,10 @@ office block has a [dictionary](block-values.md#string-columns).
 (require '[evacol.core :as d])
 
 (def staff
-  (-> (d/empty-db {:name    {:type :string}
-                   :dept    {:type :keyword}
-                   :salary  {:type :int}
-                   :office  {:type :string}
-                   :mentors {:type :ref :many? true}})
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}
+                   :office {:type :string}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -39,8 +38,8 @@ office block has a [dictionary](block-values.md#string-columns).
 
 The table lists the changes that the engine recognises, with the
 arrays that the new block gets of its own and those it shares with the
-block it replaces. In each case but the last, the entity concerned has
-a single row in the block.
+block it replaces. In the first four cases, the entity concerned has a
+single row in the block.
 
 | Change within one block | Arrays written | Arrays shared |
 | --- | --- | --- |
@@ -48,16 +47,22 @@ a single row in the block.
 | One of several rows with the same value changed to another value already in the dictionary | Codes | E and the dictionary |
 | The only row with a value changed to a value new to the block | Dictionary | E and the codes |
 | A direct string changed to a string new to the block | Direct strings | E |
-| One fact appended after the last ID of a block that is not full | V, and E when offsets are needed | The dictionary |
+| One fact appended after the last ID of a block that is not full | V, and E when offsets are needed | The dictionary (for coded types) |
 | One fact appended after the last ID of a full block | A new block of one row | The full block |
 | Rows removed, and none added | V, and E when offsets are needed | The dictionary |
 
-The two rows for an appended fact apply when that fact is the
-transaction's only change to the table, and the appended value must
-already be in the dictionary. A dictionary is shared only while every
-entry is in use and no new entry is needed. Strings stay in a direct
-array only while they remain distinct, and behind a dictionary only
-while one of them repeats.
+Both append rows apply only when that fact is the transaction's sole
+change to the table (and the entity has no row in the block yet). For
+a **full** block, any value starts a new one-row block and shares the
+full block. For a **non-full** block, a dictionary-encoded value must
+already be in the dictionary, a direct-string value must be new to the
+block, and numbers, references and booleans always take this path.
+Otherwise, a dictionary is shared only while every entry is in use and
+no new entry is needed (a `:boolean` block keeps its fixed
+`[false true]` dictionary on appends and removals even with one value
+left, though replacing the sole `false` or `true` packs the block
+again). Strings stay in a direct array only while they remain
+distinct, and behind a dictionary only while one of them repeats.
 
 The same sharing applies to several replacements in one block. Each
 addition must replace the single row of a different entity, every old
@@ -153,32 +158,52 @@ of an attribute that is not unique, it asks about each value it is
 given.
 
 * A [reverse index](indexes.md#reverse-index) says in one probe that
-  the entity lacks a value. The probe is not a search, so a transaction
-  can add any number of new values without reading those the entity has.
-* Otherwise the rows of the entity are searched. Where the entity has
-  a block to itself, of numbers or of distinct strings, a search is
-  one scan of its values, and a transaction makes up to eight. A
-  transaction makes one search where the block has
-  [codes](block-values.md#v-encoding), since the search compares the
-  values of the entity one by one, and where other entities share the
-  block, since a scan runs on through their rows.
+  the entity lacks a value. That probe is not a search, so a
+  transaction can add any number of new values without reading those
+  the entity has (if the entity already holds a value, staging falls
+  back to a search).
+* Otherwise the rows of the entity are searched, up to a budget that
+  depends on the block layout:
 
-A transaction that would need one search more reads all the values
-into a set, as it does for an entity with few. So does a transaction
-that takes a second value away, or that both gives the entity values
-and takes one away.
+| Block layout and index | Search budget before reading into a set |
+| --- | --- |
+| Reverse index present, value absent from entity | Unlimited (one index probe per value) |
+| Solo block of numbers or distinct strings | Up to 8 scans of the block |
+| Dictionary-coded block, or shared block | 1 search |
+| Unique attribute, >1 removal, or mixed add + retract | 0 (reads all values into a set) |
+
+A transaction that exceeds its budget reads all the values into a set,
+as it does for an entity with few.
 
 Storage then writes the block.
 
 * **Values added.** An entity with more values than the
   [target](block-updates.md#block-size) has a block to itself. Its
   rows all have the same ID, so sorting would move none of them. The
-  engine copies the old rows into new arrays behind the new values,
-  and nothing is done row by row.
+  engine copies the old rows into new arrays behind the new values
+  (matching repacking's row order), and nothing is done row by row.
 * **One value taken away**, as the transaction's only change to the
   attribute. The engine finds the row by a search that starts at the
   entity's first row and copies the arrays without that row, also when
   other entities share the block.
+
+For example, with `:block-size 4`, giving entity `101` five mentors
+puts it in a solo block of five rows; adding one more copies the
+block with the new value in front rather than splitting or repacking.
+
+```clojure
+(def dense-mentors
+  (-> (d/empty-db {:mentors {:type :ref :many? true :block-size 4}})
+      (d/db-with [{:db/id 101 :mentors [201 202 203 204 205]}])))
+
+(def with-sixth
+  (d/db-with dense-mentors [[:db/add 101 :mentors 206]]))
+
+(select-keys (d/table-info with-sixth :mentors) [:rows :blocks])
+;; => {:rows 6 :blocks 1}
+(first (d/datoms with-sixth :mentors))
+;; => [101 206]
+```
 
 Three limits apply.
 
