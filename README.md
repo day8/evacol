@@ -34,11 +34,9 @@ maintained Datalog views.
   are listed, and the test suite
   [cross-checks](https://day8.github.io/evacol/testing/#datascript-cross-checks)
   query results against DataScript.
-* **Small browser bundle.** In a small re-frame2 app, EvaCol adds
-  about
-  [43 KiB gzipped](https://day8.github.io/evacol/measurements/#browser-bundle-size)
-  for the database and fresh queries, or about 53 KiB with live
-  queries.
+* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
+  gzipped JavaScript than DataScript, or about 13% less with
+  materialised views included.
 
 ## Columnar indexes?
 

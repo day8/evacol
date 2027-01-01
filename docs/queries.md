@@ -454,10 +454,7 @@ The rule is about the rows that the query finds, so
 [`:limit` and `:offset`](query-order.md#limit-and-offset) do not relax
 it. They cut a window, and only the entities of the window are pulled,
 yet a row outside the window whose value is not an entity ID throws
-all the same. (The one exception is an unordered fresh query in the
-tuple or scalar form, which checks and pulls only the single row it
-returns; ordered queries, relation and collection queries, and all
-views check every row.) The window below holds no row at all.
+all the same. The window below holds no row at all.
 
 ```clojure
 (try

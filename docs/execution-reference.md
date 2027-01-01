@@ -394,9 +394,8 @@ aggregate: `Expected numeric operands`, `Expected two strings` and
 bindings that reach the clause, and so on the facts and on the clauses
 before it. Three come after the last step, from a
 [pulled column](queries.md#messages-pull):
-`A pulled variable must be bound to entity IDs`, when a row that the
-query found holds another value there (an unordered scalar or tuple
-query checks only the single row it returns),
+`A pulled variable must be bound to entity IDs`, when any row that the
+query found holds another value there,
 `A pulled map nests too deep for a row`, and
 `A set of pulled maps nests too deep to compare`. The one error that is not a
 message of EvaCol is the `RangeError` of [the deepest query](#limits).
