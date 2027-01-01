@@ -15,12 +15,6 @@ along it. The work a transaction causes follows from the facts it
 changed and the rows those facts join with, not from the size of the
 database.
 
-For a visual walkthrough of signed changes, cancellation, joins,
-negation, aggregates and live queries, see the
-[animated explainer](explainer/differential-dataflow.html). The pages
-that follow cover each mechanism in turn, ending with the
-[explain and work-count reference](explain.md).
-
 The examples use three employees and one query, which lists the
 engineers who earn at least $100,000.
 
@@ -219,8 +213,5 @@ The four maps are the four rows of the table of steps, and after the
 first raise the view holds two rows, Maya's and Bob's.
 
 A step's map has more keys than these two, and a view that does more
-than run its steps has more keys beside `:steps`. The next page,
-[Cancellation](maintain-cancellation.md), shows how opposing changes
-cancel and how support counts keep distinct rows;
-[Explain and work counts](explain.md#explain-keys) at the end of this
-group lists every key.
+than run its steps has more keys beside `:steps`.
+[Explain and work counts](explain.md#explain-keys) lists them all.

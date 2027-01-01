@@ -16,19 +16,6 @@ conditions under which it throws, and links to the page that explains
 the idea. A function that “returns a database” returns a new immutable
 value and leaves its argument as it was.
 
-For complete error-message tables, grammar limits, execution budgets
-and `d/explain` keys, see the seven topic references:
-
-| Topic | Reference page |
-| --- | --- |
-| Schema, edits, snapshots and messages | [Schema and edit reference](transaction-reference.md) |
-| Pull syntax, recursion and messages | [Pull reference](pull-reference.md) |
-| Query grammar, order, limits and messages | [Query reference](queries.md) |
-| Views, forms, windows and messages | [View reference](view-reference.md) |
-| Plans, access paths, strategies and limits | [Execution reference](execution-reference.md) |
-| `d/explain` keys and `:work` counts | [Explain and work counts](explain.md) |
-| re-frame2 live queries, costs and messages | [Live query reference](live-cost.md) |
-
 ## The functions at a glance { #summary }
 
 | Function | What it does |

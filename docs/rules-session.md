@@ -33,9 +33,7 @@ call such a set the **agenda**. Five functions divide the work.
   row that a view already holds in `:waiting`, as a match.
 * **`ask`** calls functions of the rules. It takes a vector of entry
   keys, such as `[:then]`, and some matches, and returns a map for each
-  match holding `:match` and what each function returned (designed so
-  later steps can request `:then`, `:infer` and `:effect` together and
-  feed the maps straight into a log).
+  match holding `:match` and what each function returned.
 * **`transact`** applies one transaction and takes in its report. A
   match whose row entered a view waits. A match whose row left stops
   waiting, if it had not acted. If it had acted, its rule's

@@ -58,10 +58,6 @@ the IDs that pass it, each ID that passes all of them starts one
 binding, and the clauses that remain run step by step from those
 bindings. Some shapes of query run no step at all, such as one whose
 `:find` asks for the tested entity alone, or for a count of it. The
-next three pages cover those strategies in turn:
-[fused counts and column aggregates](execution-counts.md),
-[count shortcuts](execution-shortcuts.md) and
-[late materialisation and result building](execution-results.md). The
 execution reference has
 [the strategy for each shape of query](execution-reference.md#strategy-by-shape)
 and the patterns that are no membership test. A query that begins with

@@ -108,24 +108,6 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
-## Where to start
-
-* **New to EAV or Datalog?** Start with
-  [EAV and Datalog](https://day8.github.io/evacol/eav/), which
-  introduces facts, patterns and joins with interactive examples in
-  the browser.
-* **Already know DataScript or Datomic?** Read
-  [Database values](https://day8.github.io/evacol/values/) for the
-  schema and transaction model, and
-  [Differences from DataScript](https://day8.github.io/evacol/datascript/)
-  for what carries over and what changes.
-* **Want to run examples locally?** Follow
-  [Install and run](https://day8.github.io/evacol/start/) to check
-  the examples or start a ClojureScript REPL.
-* **Want to watch incremental views update?** Open the
-  [browser playground](https://day8.github.io/evacol/playground/)
-  (no installation needed).
-
 ## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent

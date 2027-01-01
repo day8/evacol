@@ -173,8 +173,7 @@ bindings between two steps. Its time therefore grows in proportion to
 the bindings that pass through its steps, while its memory stays with
 the rows that reach the end. Two kinds of step do collect the bindings
 that reach them before going on: an `or` step (because every branch
-reads them) and an `:arranged` step (covered on
-[the next page](execution-paths.md#arrangements)).
+reads them) and an [`:arranged`](execution-paths.md#arrangements) step.
 
 `d/q` does not run every step of every query in this way. Where the
 clauses at the start of `:where` only test one entity, it

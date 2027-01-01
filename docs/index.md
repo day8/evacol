@@ -102,21 +102,6 @@ query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
 
-## Where to start { #where-to-start }
-
-* **New to EAV or Datalog?** Start with
-  [EAV and Datalog](eav.md), which introduces facts, patterns and
-  joins with interactive examples in the browser.
-* **Already know DataScript or Datomic?** Read
-  [Database values](values.md) for the schema and transaction model,
-  and [Differences from DataScript](datascript.md) for what carries
-  over and what changes.
-* **Want to run examples locally?** Follow
-  [Install and run](start.md) to check the examples or start a
-  ClojureScript REPL.
-* **Want to watch incremental views update?** Open the
-  [browser playground](playground.md) (no installation needed).
-
 ## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
