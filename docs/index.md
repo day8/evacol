@@ -10,22 +10,35 @@ hide:
 # EvaCol
 
 **EvaCol** is a ClojureScript library that provides an immutable,
-in-memory entity–attribute–value (EAV) database with incrementally maintained
-Datalog views.
+in-memory EAV (entity–attribute–value) database with incrementally
+maintained Datalog views.
 
 !!! warning
-    This is currently just a prototype (with promise)
+    Currently an alpha prototype, but showing considerable promise.
 
 ## What's interesting?
 
-* **Fast queries and bulk loads** via a [<s>novel</s>](novel.md)
-  columnar index. See the
-  [timings against DataScript](datascript-benchmarks.md).
+* Implements a [<s>novel</s>](novel.md) columnar index structure which
+  provides [sizzling speed](datascript-benchmarks.md) and a compact
+  memory representation.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](views.md) update as the underlying facts change.
   While EvaCol is independent of re-frame2, it is no coincidence that
   these views can act as the substrate for re-frame2 subscriptions.
+* **A capable substrate** for interesting layers, such as a
+  [rules engine in 30 lines](rules.md) or
+  [re-frame2 subscriptions](re-frame2.md).
+* **Database as a value.** Every transaction returns a new database
+  value that [shares its unchanged blocks](block-updates.md) with the
+  old one.
+* **Familiar DataScript-style API.** Substantially similar, but not
+  identical. The [differences](datascript.md) are listed, and the test
+  suite [cross-checks](testing.md#datascript-cross-checks) query
+  results against DataScript.
+* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
+  gzipped JavaScript than DataScript, or about 13% less with
+  materialised views included.
 
 ## Columnar indexes?
 
@@ -90,12 +103,6 @@ treats the database as an immutable value. The test suite
 query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
-
-## re-frame2
-
-With the optional [adapter](re-frame2.md#adapter), a Datalog query
-becomes a re-frame2 subscription that stays current as the facts
-change.
 
 ## Acknowledgments
 

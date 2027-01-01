@@ -11,7 +11,8 @@ with the value the library returns. The interactive examples on
 [EAV and Datalog](eav.md) and the [browser playground](playground.md)
 run in a browser and need no installation.
 
-**This library is a prototype.** The API is experimental.
+**EvaCol is an alpha prototype.** Its API is experimental and can
+change.
 
 ## Repository setup and the example check { #run-the-examples }
 
