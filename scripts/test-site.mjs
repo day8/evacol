@@ -228,9 +228,13 @@ try {
   // nothing, so the lesson has to start again each time its page is swapped
   // in. An explainer is a page of its own outside the theme, and loads in full.
   let loads = 0
-  const click = async (label, path) => {
+  const click = async (label, path, options) => {
     await page.locator('.md-sidebar--primary a.md-nav__link', {hasText: new RegExp('^\\s*' + label + '\\s*$')}).first().click()
-    await page.waitForURL(new URL(path, base).href)
+    try {
+      await page.waitForURL(new URL(path, base).href, options)
+    } catch (cause) {
+      throw new Error('A click on "' + label + '" did not reach ' + path + ' and left the page at ' + page.url(), {cause})
+    }
   }
   await page.goto(base.href, {waitUntil: 'networkidle'})
   page.on('load', () => loads++)
@@ -243,8 +247,11 @@ try {
   }
   assert.equal(loads, 0, 'a click in the sidebar loaded a page in full')
   await page.goto(new URL('block-values/', base).href, {waitUntil: 'networkidle'})
-  const full = page.waitForEvent('load')
-  await click('Animated explainer', 'explainer/columnar-eav.html')
+  // A page that loads in full has once taken more than five seconds in CI.
+  const slow = {timeout: 30000}
+  const full = page.waitForEvent('load', slow)
+  full.catch(() => {})
+  await click('Animated explainer', 'explainer/columnar-eav.html', slow)
   await full
 
   await page.goto(base.href)
