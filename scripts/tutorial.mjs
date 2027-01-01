@@ -19,7 +19,8 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
   'differential', 'maintain-cancellation', 'maintain-joins',
   'maintain-clauses', 'maintain-sources', 'maintain-aggregates',
   'maintain-closure', 'maintain-pull', 'maintain-windows', 'explain',
-  'derive', 'recursion', 'rules', 'rules-acting',
+  'derive', 'recursion', 'rules', 'rules-acting', 'rules-fuller',
+  'rules-inferred',
   'datascript',
 ].map(name => `docs/${name}.md`)
 // A page that holds fences of Clojure and is in neither list of pages that

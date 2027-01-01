@@ -56,6 +56,8 @@ nav = [
     { "Transitive closure" = "recursion.md" },
     { "A rules engine" = "rules.md" },
     { "When a rule acts" = "rules-acting.md" },
+    { "A fuller rules engine" = "rules-fuller.md" },
+    { "Facts a rule infers" = "rules-inferred.md" },
   ] },
   { "re-frame2 (optional)" = [
     { "Live queries" = "re-frame2.md" },
