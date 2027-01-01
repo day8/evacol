@@ -202,8 +202,11 @@ each database value, or a snapshot of each, that the history needs.
 
 ## Two snapshots are compared with each vector of facts as a set { #compare }
 
-Two databases hold the same facts when the `:schema` of their
-snapshots are equal and each attribute has the same pairs in both.
+`=` does not compare the facts of two databases: two that were each
+built by transactions of their own are not equal, though they hold
+the same facts. Their snapshots are compared instead. Two databases
+hold the same facts when the `:schema` of their snapshots are equal
+and each attribute has the same pairs in both.
 The order of the values of one entity is not part of the facts, so the
 vectors of a many-valued attribute are compared as sets. Where no
 many-valued attribute has facts, the snapshots can be compared as they

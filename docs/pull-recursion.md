@@ -119,4 +119,4 @@ A chain can be long. `d/pull` and `d/pull-many` return a chain of
 along a single-valued reference such as `:manager`, along a
 many-valued one, and along a reference read backwards. The pull
 reference gives
-[the rules for several recursive keys and for an entity reached along two paths](pull-reference.md#recursion-rules).
+[the rules for nested recursive patterns, several recursive keys and an entity reached along two paths](pull-reference.md#recursion-rules).

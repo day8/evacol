@@ -103,8 +103,9 @@ Four rules govern the mark.
 * **A failed transaction allocates nothing.** It returns no database,
   and the parent's mark is as it was.
 
-Within one transaction, new entities take their IDs in the order in
-which their maps appear. Every one of those IDs is above every
+Within one transaction, new entities created by maps without `:db/id`
+take their IDs in the order in which their maps appear. Every one of
+those IDs is above every
 explicit ID that the transaction names, in an addition or in a
 retraction, wherever in the transaction that ID appears. An explicit
 ID therefore never refers to an entity that the same transaction

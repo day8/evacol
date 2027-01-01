@@ -150,10 +150,12 @@ drops Bob and the name step runs for Maya alone.
 The bindings move through the steps one at a time. A step hands each
 binding on as it makes it, and the step after it takes that binding
 before the next one is made, so a query keeps no collection of
-bindings between two steps. Its time and its memory therefore grow in
-proportion to the bindings that pass through its steps. An `or` step
-does collect the bindings that reach it before it goes on, because
-every branch reads them.
+bindings between two steps. Its time therefore grows in proportion to
+the bindings that pass through its steps, and its memory in proportion
+to the rows that reach the end. Two kinds of step do collect the
+bindings that reach them before they go on: an `or` step, because
+every branch reads them, and a step that reads an
+[arrangement](execution-paths.md#arrangements).
 
 `d/q` does not run every step of every query in this way. Where the
 clauses at the start of `:where` only test one entity, it
@@ -161,6 +163,8 @@ clauses at the start of `:where` only test one entity, it
 before it makes a binding, and it may read those columns in another
 order than the written one. That changes the work and never the
 result, which is always the result of running the steps.
+`d/explain` describes the steps, and not what `d/q` does in their
+place.
 
 ## The written order decides the work { #order-costs }
 

@@ -151,6 +151,14 @@ the result of the rule's query.
 | [`:infer`](rules-inferred.md#infer) | Returns facts `[e a v]` that hold while the match does. The engine adds and withdraws them. |
 | [`:effect`](rules-effects.md#effects) | Returns a description of work for the caller. |
 
+A rule's name is the name of a view, so it cannot be `:db/id`, the
+name of an attribute or that of another rule. Its query takes no
+input and is in the [relation form](query-forms.md#find-forms),
+without `:keys`, `:strs` or `:syms`, since the engine takes each row
+of `:view-changes` as a match. The engine
+[sorts the rows](rules-session.md#order), so no column holds a map or
+a set, or a number in one row and a string in another.
+
 A session is a map as well, and `fire` returns a new one.
 
 | Key | What it holds |
@@ -256,7 +264,7 @@ and the order gave `approve` and `on-order` a match each.
 ;; => ([1 :retire] [2 :reorder] [3 :approve] [3 :on-order])
 
 (frequencies (map :did (:log settled))) ;; => {:acted 4 :cancelled 1 :gone 2}
-(why settled [102 :status :on-order])   ;; => [[:on-order [102 104]]]
+(why settled [102 :status :on-order])   ;; => ([:on-order [102 104]])
 ```
 
 The nuts arrive. The delivery removes the order and raises the stock
@@ -295,8 +303,13 @@ each costs lines for a promise that it would half keep.
   it is about six lines and a query for each inferred fact, and it
   would spare only a fact that was asserted before a rule inferred it.
   Asserting a fact that the database already holds changes nothing,
-  so the engine could not see a later one. An attribute that rules
-  infer is best left to the rules.
+  so the engine could not see a later one. Nor does it see a
+  transaction, or a second rule, that replaces the value of an
+  inferred single-valued attribute: `:support` goes on counting the
+  earlier fact until its match goes. An attribute that rules infer is
+  best left to the rules. The sale above asserts `:status` for the
+  washers all the same, and does no harm only because `retire` keeps
+  `on-order` from matching them.
 * **Time and events.** EvaCol has no clock. A rule cannot wait, or
   match on the absence of a fact for an interval, unless the caller
   adds the time as facts.

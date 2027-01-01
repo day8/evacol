@@ -252,4 +252,6 @@ replaces one row of `:reorder` with another.
 rows that left before the rows that entered. A rule's `:undo`
 operations therefore come before its `:then` operations in the round's
 transaction, and those of `:then`
-[have the last word](transaction-report.md#order-and-atomicity).
+[have the last word](transaction-report.md#order-and-atomicity): a
+retraction by the rule's `:undo` cannot remove what its `:then` writes
+to the same entity and attribute.

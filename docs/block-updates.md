@@ -20,7 +20,6 @@ salary and records that Maya mentors Bob and Nora, so its salary block
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
-                   :office  {:type :string}
                    :mentors {:type :ref :many? true}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
@@ -51,7 +50,8 @@ memory in use and leaves out what that count leaves out.
 `:dictionary-entries` counts slots and not text. The same string can
 occupy a slot in several dictionaries, and the JavaScript engine
 decides how much memory the text takes. A `:boolean` block counts two
-entries, for `false` and `true`.
+entries, `false` and `true`, which
+[its dictionary always holds](block-values.md#v-encoding).
 
 For example, the department table has three typed bytes in `staff` and
 three in `revised`. Adding the two counts one array twice, because the
@@ -85,9 +85,11 @@ parent keeps all of its arrays and stays
 
 The copy of the block list is the one part of an edit that grows with
 the table. An edit copies one pointer for each block of the table it
-edits, and an edit that [packs a block again](block-reuse.md#repacking),
-which builds its arrays afresh from its rows, copies the first entity
-ID of each block as well. At 512 rows a block, that is about 400
+edits. An edit that changes the first ID of a block, or that adds,
+splits or drops a block, copies the first entity ID of each block as
+well. So does one that
+[packs a block again](block-reuse.md#repacking), which builds its
+arrays afresh from its rows. At 512 rows a block, that is about 400
 pointers for a table of 200,000 rows and about 3,900 for a table of
 two million. A tree of blocks would copy a short path at any size, and
 would pay for it with a search down the tree at every lookup. Up to a

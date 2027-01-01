@@ -27,7 +27,7 @@ forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
 The `ns` form, the functions and the registrations shown here belong
 to the project's files and are not typed. Every other form is typed,
-with a keyword written `::earners` here typed `::team/earners`.
+with a keyword written `::earner-count` here typed `::team/earner-count`.
 
 ```cljs
 (ns example.team
@@ -85,14 +85,17 @@ The value keeps its identity as
 no row of the result, the subscription's value is the object it was,
 and no component that reads it has anything to do.
 
+* **Rows as maps**, under `:keys`, `:strs` or `:syms`, are a new set
+  when a row changes, and the map of each row that stayed is the same
+  object.
 * **A collection** is a new vector when a row changes, and each value
   in it that stayed is the same object.
 * **A tuple or a scalar** goes on showing its row while that row is
   in the result. A row of plain values that changes is another row,
   so when a value in the row shown changes, any row that qualifies may
-  be shown next.
-* **A row with a [pulled map](#pulled-columns)** keeps showing the
-  same entity while it qualifies.
+  be shown next. A row with a [pulled map](#pulled-columns) is
+  another row only when its entity or a plain value beside the map
+  changes, so it goes on showing the same entity as the map changes.
 
 ## Rules reach a live query as an argument { #rules }
 
@@ -179,9 +182,10 @@ threshold before the raise and passes it after, and his map is new.
 
 A raise for Eli replaces Eli's row. Every other row is the same
 object as before, so a component that is given one row and compares
-it by identity does not render again. A change to a fact that no pull
-read, such as an attribute the pattern does not name, leaves the
-whole value identical and the reaction does no work.
+it by identity does not render again. A change to a fact that neither
+`:where` nor a pull read, such as an attribute that neither names and
+no `*` covers, leaves the whole value identical and the reaction does
+no work.
 
 The pattern can follow references, as in
 `(pull ?e [:name {:manager [:name]}])`. The subscription then also

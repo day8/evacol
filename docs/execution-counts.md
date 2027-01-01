@@ -7,18 +7,15 @@ When it aggregates one numeric value, it folds the aggregate from the
 column of that value. Neither writes an array of entity IDs or builds
 a binding on the way.
 
-The examples use three employees. The schema also declares `:manager`,
-a [reference](eav.md#references) to another employee, which holds no
-facts.
+The examples use three employees.
 
 ```clojure
 (require '[evacol.core :as d])
 
 (def staff
-  (-> (d/empty-db {:name    {:type :string}
-                   :dept    {:type :keyword}
-                   :salary  {:type :int}
-                   :manager {:type :ref}})
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -33,14 +30,15 @@ pass is called **operator fusion**.
 
 `d/q` fuses a count in four cases. The second and third are built on
 an **integer test**, a membership test that compares an `:int`
-attribute with a number.
+attribute with a number once. An exact value of an indexed attribute
+is not an integer test.
 
 | `:where` holds | `:find` holds | What the pass does |
 | --- | --- | --- |
-| One membership test on a single-valued attribute: a number column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
+| One membership test on a single-valued attribute: an `:int`, `:long`, `:double` or `:ref` column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
 | An integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
-| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the code at that position. |
-| One membership test with two predicates on a single-valued number column: a lower bound, `>` or `>=`, and an upper bound, `<` or `<=`, each against a number | `(count ?e)` | Counts the values that pass the lower bound, counts the values that the upper bound turns away, and subtracts. Each count is a pass of the first case. |
+| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the value or the code at that position. |
+| One membership test with two predicates on a single-valued `:int`, `:long`, `:double` or `:ref` column: a lower bound, `>` or `>=`, and an upper bound, `<` or `<=`, each against a number | `(count ?e)` | Counts the values that pass the lower bound, counts the values that the upper bound turns away, and subtracts. Each count is a pass of the first case. |
 
 For example, the first query below is the first case on a number
 column and the second is the first case on a column with a
@@ -117,7 +115,7 @@ who pass the salary test.
 
 The `:dept` and `:salary` blocks both cover the consecutive IDs `101`
 to `103`, and code `0` means `:engineering` in this block. The
-[fused count](https://github.com/day8/evacol/blob/main/src/evacol/storage.cljs)
+[fused count](#fused-counts)
 of the first query checks both tests at each position and increments
 a counter.
 
@@ -198,8 +196,9 @@ asks for the two extremes, which need no `:with`.
 ;; => #{[95000 120000]}
 ```
 
-**Limits.** A query with a grouping variable runs step by step, and so
-does `count-distinct`. A `sum`, an `avg` or a `count` whose basis
-lacks the entity is over the distinct values and runs step by step. So
-does an aggregate of a `:ref` or a non-numeric attribute, and one of a
-many-valued attribute that follows a membership test.
+**Limits.** Among these aggregates, a query with a grouping variable
+runs step by step, and so does a `count-distinct` of the value. A `sum`,
+an `avg` or a `count` whose basis lacks the entity is over the
+distinct values and runs step by step. So does an aggregate of a
+`:ref` or a non-numeric attribute, and one of a many-valued attribute
+that follows a membership test.

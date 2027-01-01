@@ -264,7 +264,8 @@ Here the washers are discontinued in the sale that empties them, and
 its rule's functions returned. `note` keeps that map as the entry. The
 entry of a match that acted therefore has `:then`, `:infer` and
 `:effect`, for each of those that its rule has, and the entry of a
-match that is gone has `:undo`.
+match that is gone has `:undo`, if its rule has one. The retraction
+of a fact that `withdraw` leaves with no support has no entry.
 
 ```clojure
 (def entry (first (:log placed)))

@@ -83,7 +83,8 @@ return the largest groups.
 An order term must name a term of `:find` so that every row carries
 the values that place it. An order term that names anything else is
 rejected. The messages call a term of `:find` an element, as in “An
-:order-by term must be an element of :find”.
+:order-by term must be an element of :find. Add it to :find to order
+by it”.
 
 A [pulled column](query-pull.md#pull-in-find) has no order of its
 own, and an order term that names one is rejected as well. To order
@@ -212,11 +213,12 @@ a limit of zero gives `nil`.
 
 **A collection is ordered by its one term.** The collection form has
 one term of `:find`, and an order term names a term of `:find`, so a
-vector of names can be in the order of the names and in no other. A collection
-of [pulled maps](query-pull.md#pull-forms) is in the order of the
-entities' IDs, since a pulled column is placed by its ID. To put maps
-in the order of a value, name the value in `:find` beside the pull and
-take rows, or maps of rows.
+vector of names can be in the order of the names and in no other. A
+pulled column cannot stand in `:order-by`, so a collection of
+[pulled maps](query-pull.md#pull-forms) takes `:limit` or `:offset`
+alone, and is then in ascending order of the entities' IDs. To put
+maps in the order of a value, name the value in `:find` beside the
+pull and take rows, or maps of rows.
 
 ```clojure
 (d/q '[:find ?pay (pull ?e [:name]) :keys pay person

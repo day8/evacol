@@ -227,7 +227,7 @@ comparison page.
 Before printing their [sizes](measurements.md#browser-bundle-size), it
 verifies the initial render and four edits in each build offline in
 Chromium. It needs the re-frame2 sources, as the integration check
-does.
+does. CI runs it for every pull request, and no size fails the check.
 
 CI also runs the Chromium benchmark, with `npm run bench:browser` and
 `node scripts/bench-browser.mjs --consumers`. That run checks the

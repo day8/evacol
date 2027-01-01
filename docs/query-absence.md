@@ -61,8 +61,10 @@ place the query is the first one above.
 ;; => "Negation requires bound variables or wildcards. Nil is not a fact."
 ```
 
-A negation holds one pattern. A predicate is negated
+A negation holds one pattern. A comparison is negated
 by its opposite, such as `[(<= ?pay 100000)]` for `[(> ?pay 100000)]`.
+A [text predicate](query-predicates.md#text-predicates) has no
+opposite, so `:where` cannot negate one.
 A query can list several negations, and a match must pass every one.
 There is no form that negates several clauses as a group.
 
@@ -106,7 +108,7 @@ The call has four operands, in this order.
 | --- | --- |
 | `$` | The database. It is always written. |
 | Entity | A variable that an earlier clause or `:in` bound, or an entity ID. |
-| Attribute | A declared attribute with one value for each entity. |
+| Attribute | A declared single-valued attribute. |
 | Default | Any value but `nil`, or a variable that an earlier clause or `:in` bound. |
 
 After the call comes the variable that receives the value.

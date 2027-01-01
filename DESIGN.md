@@ -34,8 +34,9 @@ and names of engineers with pay ≥ 100. Ada (ID 1) gets a raise from 120 to 121
    Copy the pay block's V buffer. Ada still has the same set of attributes,
    so the [directory](src/evacol/directory.cljs) stays shared.
 3. `finish` updates join indexes and calls `step-plan` for each view.
-   In `flow/advance`, both pay values pass. Once `prune` drops pay, the
-   two changes cancel. The name lookup has no work.
+   In `flow/advance`, both pay values pass. `flow/settle` then drops
+   pay, which `query/prune-bindings` left out of the step's `:retain`,
+   and the two changes cancel. The name lookup has no work.
 
 The report's `[:work :staff :stage-deltas]` counts changed bindings per stage.
 
@@ -44,7 +45,7 @@ The report's `[:work :staff :stage-deltas]` counts changed bindings per stage.
 | Raise only | 0 | 2 | 0 | 0 |
 | Same raise and rename Ada to Amy | 0 | 2 | 0 | 2 |
 
-**Skip idle stages individually.** A later input can change independently.
+**Skip idle steps individually.** A later input can change independently.
 Keep new left bindings even when the join has no matches yet.
 
 For positive joins, `advance-step` computes `(ΔL ⋈ R_new) + (L_old ⋈ ΔR)`
@@ -63,7 +64,7 @@ consolidates support changes before updating aggregates.
 | A count tests only field presence | Use a single-valued column's row count or sum field-set populations | Scan when field sets are too numerous |
 | Only children of selected parents are counted | Sum reverse bucket sizes for a single-valued reference | Multiple parents can count a child twice |
 | Blocks cover the same consecutive IDs | Combine an integer scan with a code test or grouping | On any mismatch, discard partial counts and match by ID |
-| A fresh join step reads a stored attribute, and its access path says which positions are known | Read the unknown position and add it to the binding, with no key, candidate row or unification | A view clause, a negation or one variable in both positions unifies row by row. So does every step of a maintained view |
+| A fresh join step reads a stored attribute, and its access path says which positions are known | Read the unknown position and add it to the binding, with no key, candidate row or unification | A view clause, a negation, a `:literal` step or one variable in both positions unifies row by row. So does every step of a maintained view |
 | A replacement preserves entity positions | Share the E buffer | Equal row counts alone do not guarantee alignment |
 
 ### Returning several fields
