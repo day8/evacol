@@ -85,7 +85,7 @@ straight into blocks.
 | `{:db/id e, attribute value, …}` | Adds each value to entity `e`. A many-valued attribute takes a vector, set or list of values. Without `:db/id`, the entity is new and the database [allocates its ID](new-entities.md#new-entities). |
 | `[:db/add e a v]` | Adds one value. On a single-valued attribute it replaces the current value. |
 | A negative integer as `e` in either form above | A [temporary ID](new-entities.md#temporary-ids). Each use of it in the transaction names the same new entity. It may also be the value of a `:ref` attribute. |
-| A vector `[attribute value]` as `e` in any form | A [lookup ref](lookup-refs.md#lookup-refs): the entity that holds that value of a `:unique?` attribute. It may also be the value of a `:ref` attribute. When no entity holds the value, it throws in an addition or as the value of a `:ref` attribute (in an addition or a retraction), and changes nothing only in the `e` position of a retraction. |
+| A vector `[attribute value]` as `e` in any form | A [lookup ref](lookup-refs.md#lookup-refs): the entity that holds that value of a `:unique?` attribute. It may also be the value of a `:ref` attribute. When no entity holds the value, an addition throws, and so does a retraction that gives the lookup ref as the value of a `:ref` attribute. A retraction that gives it as `e` changes nothing. |
 | A value of an `:upsert?` attribute, in a map with no `:db/id` or under a temporary ID | The map or the temporary ID [names the entity that holds the value](lookup-refs.md#upsert), if there is one, in place of a new entity. |
 | `[:db/retract e a v]` | Removes that value if the entity holds it. |
 | `[:db/retract e a]` | Removes every value of attribute `a` from entity `e`. |
@@ -214,9 +214,10 @@ that order, or the first row.
 
 No result is kept between calls. Only the compiled steps of a query
 are remembered, as
-[How a query runs](execution.md#plan-reuse) describes. Throws on an
-invalid or unsupported query or input, or on a runtime value error
-(see [every query message](queries.md#messages)).
+[How a query runs](execution.md#plan-reuse) describes. Throws for a
+query or an input that is refused, and for a value that a clause
+cannot take, with one of
+[the messages of the query reference](queries.md#messages).
 
 Explained in [Patterns and results](query-patterns.md#running-a-query)
 and the lessons after it. The language is defined in the
@@ -239,10 +240,9 @@ read a view registered earlier with a clause of the form
 
 A [pull expression](view-pull.md#pulled-columns) in `:find` makes a view
 whose rows hold maps. The maps are kept current with every fact that
-their pulls read, and such a view cannot be read by a view clause. A
-view with `:order-by`, `:limit` or `:offset` likewise cannot be read
-by a view clause. See the
-[view reference](view-reference.md#messages) for every message.
+their pulls read. Neither such a view nor one with `:order-by`,
+`:limit` or `:offset` can be read by a view clause. The view
+reference lists [every message](view-reference.md#messages).
 
 Explained in [Materialised views](views.md#materialise).
 
@@ -409,13 +409,13 @@ collection, and `nil` for a tuple or a scalar.
 
 ### `(live/status reaction)` { #live-status }
 
-Returns the counts (`:builds`, `:advances`, `:skips`) and shared
-arrangements (`:indexes`) of one live query. `:last-batches` is
-present after an advance or a skip, and `:last-work` after an advance
-only. Returns `nil` for an unmanaged reaction, before the first
-evaluation against a database, when no database is at `path`, after
-an error, or after disposal. No facts, arguments or result rows are
-included.
+Returns the counts of one live query, `:builds`, `:advances` and
+`:skips`, with the arrangements it shares under `:indexes`.
+`:last-batches` is present after an advance or a skip, and
+`:last-work` after an advance only. Returns `nil` for a reaction that
+is not a live query, before the first evaluation against a database,
+while no database is at `path`, after an error and after disposal. No
+facts, arguments or result rows are included.
 
 All three are explained in
 [Live queries in re-frame2](re-frame2.md), and
@@ -446,9 +446,9 @@ holds. `values` is an `Int32Array`, `op` is one of the symbols `=`,
 `not=`, `<`, `<=`, `>` and `>=`, and `k` is a number.
 
 A second form, `(simd/count-i32 values op k codes code)`, counts only
-the positions at which `codes` (a `Uint8Array`, `Uint16Array` or
-`Uint32Array`) holds `code` (an integer from 0 to 4,294,967,295).
-`codes` must be as long as `values`.
+the positions at which `codes` holds `code`. `codes` is a
+`Uint8Array`, a `Uint16Array` or a `Uint32Array` as long as `values`,
+and `code` is an integer from 0 to 4,294,967,295.
 
 Throws when an argument is not of these kinds.
 

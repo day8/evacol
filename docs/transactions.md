@@ -74,9 +74,9 @@ existing one by a unique value.
 attribute `a`. An **entity map** asserts several facts about one
 entity. Its `:db/id` entry gives the entity, and every other entry is
 an attribute with its value. For a many-valued attribute the value in
-the map must be a vector, a set or a list (a lazy sequence such as
-the result of `map` or `for` is refused; wrap it in `vec` or `set`),
-and each element becomes a fact of its own.
+the map must be a vector, a set or a list, and each element becomes a
+fact of its own. A lazy sequence, such as the result of `map` or
+`for`, is refused until `vec` or `set` makes a collection of it.
 
 An entity map merges. It asserts the facts it lists and leaves the
 entity's other attributes as they were. The entity need not have any

@@ -61,10 +61,10 @@ place the query is the first one above.
 ;; => "Negation requires bound variables or wildcards. Nil is not a fact."
 ```
 
-A negation holds one pattern. A comparison predicate is negated
+A negation holds one pattern. A comparison is negated
 by its opposite, such as `[(<= ?pay 100000)]` for `[(> ?pay 100000)]`.
-The text predicates have no opposite and cannot be negated directly
-in `:where`.
+A [text predicate](query-predicates.md#text-predicates) has no
+opposite, so `:where` cannot negate one.
 A query can list several negations, and a match must pass every one.
 There is no form that negates several clauses as a group.
 
@@ -108,7 +108,7 @@ The call has four operands, in this order.
 | --- | --- |
 | `$` | The database. It is always written. |
 | Entity | A variable that an earlier clause or `:in` bound, or an entity ID. |
-| Attribute | A declared single-valued attribute (at most one value for each entity). |
+| Attribute | A declared single-valued attribute. |
 | Default | Any value but `nil`, or a variable that an earlier clause or `:in` bound. |
 
 After the call comes the variable that receives the value.
@@ -152,7 +152,7 @@ such as a string. Both get the default.
 The attribute must be single-valued. For a many-valued attribute, a
 pattern binds each of its values and `missing?` finds the entities
 with none. A `get-else` cannot stand inside `not`: the value
-it binds is tested by a predicate after it. When the variable after
-the call is already bound, `get-else` binds nothing and keeps only
-matches whose value or default equals it. The query reference lists
-[every form that `get-else` rejects](queries.md#get-else-refusals).
+it binds is tested by a predicate after it. The query reference lists
+[every form that `get-else` rejects](queries.md#get-else-refusals),
+and says what the clause does when the variable after it is already
+bound.

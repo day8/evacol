@@ -154,10 +154,10 @@ about that entity instead.
 Its facts are asserted about the entity by the
 [usual rules](transactions.md#replace-or-accumulate), and no ID is
 allocated. When no entity holds the value, the map creates one as
-before, and the new entity holds the value from then on. Upserts also
-see earlier edits of the same transaction, so two maps in one
-transaction that carry the same new upsert value merge into one new
-entity.
+before, and the new entity holds the value from then on. The value is
+also looked for among the earlier edits of the same transaction, so
+two maps of one transaction that carry the same new value are about
+one new entity.
 
 The same holds for `[:db/add e a v]` whose `e` is a temporary ID.
 Every use of one temporary ID in a transaction names one entity, so a

@@ -93,9 +93,9 @@ the account of how a view keeps that part current.
   database.
 * **A tuple and a scalar choose a row once.** `d/q` and `d/view` can
   show different rows where several qualify. A row with a pulled map
-  is anchored on its underlying row of IDs (and any plain values
-  beside the pull in a tuple), so it stays on that entity as its map
-  updates for as long as that underlying row remains in the result.
+  stays the row shown for as long as its entity qualifies, with the
+  map as it is now. A change to a plain value beside the map in a
+  tuple makes another row, as it does in a row of plain values.
 * **An order settles the choice.** With `:order-by`, `:limit` or
   `:offset` the relation and the collection form return a vector in
   order, the tuple and the scalar form return the first row and the
@@ -248,7 +248,7 @@ registered first and listed last.
 
 | Key of the report | Holds for a view | The view has an entry |
 | --- | --- | --- |
-| `:view-changes` | A map from each row that entered the result to `1` and from each row that left it to `-1`. A row whose value changed is two rows. | When its underlying rows changed (for an unordered tuple or scalar view, even if the single shown row stayed identical). |
+| `:view-changes` | A map from each row that entered the result to `1` and from each row that left it to `-1`. A row whose value changed is two rows. | When a row entered or left, which for a tuple or a scalar may be a row that the view does not show. |
 | `:work` | Counts of the work done to bring the view up to date. | When the transaction changed an attribute or a view that it reads, whether or not its result changed. |
 
 The rows under `:view-changes` are rows
@@ -359,7 +359,7 @@ removes its attribute from the database.
 
 | Function | What it adds | What it refuses | Explained in |
 | --- | --- | --- | --- |
-| `d/derive` | It writes the rows of the view back into the database as a read-only attribute. | A specification that is not a map, that sets `:upsert?` or that holds an invalid option. A query that is not in the relation form with two terms, an entity and a value: a collection, a tuple or a scalar form, `:keys`, `:strs` or `:syms`, a pull expression, and `:order-by`, `:limit` or `:offset`. [The query reference](queries.md#messages-derive) gives each message of the query, and [the table below](#messages) gives those of the specification. A name that a pull pattern reads as a [reverse reference](pull-references.md#reverse), such as `:_manager` in a database that has `:manager`. | [Derived attributes](derive.md#derive) |
+| `d/derive` | It writes the rows of the view back into the database as a read-only attribute. | A specification that is not a map, that sets `:upsert?` or that [a schema would refuse](transaction-reference.md#messages-schema). A query that is not in the relation form with two terms, an entity and a value: a collection, a tuple or a scalar form, `:keys`, `:strs` or `:syms`, a pull expression, and `:order-by`, `:limit` or `:offset`. [The query reference](queries.md#messages-derive) gives each message. A name that a pull pattern reads as a [reverse reference](pull-references.md#reverse), such as `:_manager` in a database that has `:manager`. | [Derived attributes](derive.md#derive) |
 | `d/closure` | It maintains every pair of entities that one reference attribute joins in one or more steps. | An attribute that is not a reference, and a name that a pull pattern reads as a reverse reference. It takes no query. | [Transitive closure](recursion.md#closure) |
 
 A derived attribute adds a check to every transaction. The rows of
@@ -414,7 +414,7 @@ that brings the row.
 | `Invalid or duplicate view name` | The name given to `d/materialise`, `d/derive` or `d/closure` is not a keyword, is `:db/id`, or is already the name of an attribute or of a view. | [`d/materialise`](views.md#materialise) |
 | `A derived attribute cannot have the name of a reverse reference` | The name given to `d/derive` or `d/closure` begins with an underscore and the rest of it names an attribute of the database, as `:_manager` does beside `:manager` and `:org/_parent` beside `:org/parent`. A pull pattern reads such a name as a reverse reference, and an attribute of that name would change what a pattern already in a view means. The data of the error holds the name under `:attribute` and the attribute it would be read from under `:reference`. | [What `d/derive` and `d/closure` refuse](#derive-and-closure) |
 | `Unknown view` | `d/view`, `d/drop-view` or `d/explain` is given a name under which the database holds no view. | [`d/view`](views.md#reading-a-view) |
-| `View still has dependents` | `d/drop-view` names a view, derived attribute or closure that another view reads (via a view clause, a pattern, `d/closure`, or an explicit pull-pattern attribute; wildcard `*` does not block dropping a derived attribute). The data of the error holds the name under `:view` and the views that read it under `:dependents`. | [`d/drop-view`](view-composition.md#drop-view) |
+| `View still has dependents` | `d/drop-view` names a view, a derived attribute or a closure that another view reads: in a clause, as the attribute of a closure, or by name in a pull pattern, where `*` does not count. The data of the error holds the name under `:view` and the views that read it under `:dependents`. | [`d/drop-view`](view-composition.md#drop-view) |
 | `Derived attributes require a specification` | The `spec` given to `d/derive` is not a map. | [`d/derive`](derive.md#derive) |
 | `A derived attribute cannot upsert` | The `spec` given to `d/derive` sets `:upsert?` to a truthy value. | [`d/derive`](derive.md#derive) |
 | `Closure needs a reference attribute` | The attribute given to `d/closure` is not declared with `:type :ref`. | [`d/closure`](recursion.md#closure) |

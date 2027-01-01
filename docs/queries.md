@@ -139,8 +139,8 @@ The entry `%` is no binding: its argument is a set of
 * **A tuple** is a vector, a list or any other sequence, with an item
   for each position of its binding. Items past the last position are
   ignored, and an argument with too few items is an error. A `_` in a
-  tuple or relation binding skips its position; at least one position
-  must name a variable.
+  tuple or a relation binding passes over its position, and at least
+  one position names a variable.
 * **A relation** is a collection by the rule above, and each of its
   tuples is a vector, a list or a sequence.
 * **A collection, a tuple and a relation are copied** into a vector on
@@ -275,9 +275,9 @@ since nobody is in Legal and nobody earns 1.
 [input](#argument-values) is, so they are plain immutable data.
 
 **What a call becomes.** A call to a rule of one definition becomes
-the clauses of that definition. Inside `or`, a single-definition rule
-whose body has variables of its own is wrapped in `or-join` so those
-variables stay local to its branch. A call to a rule of
+the clauses of that definition. Inside an `or`, where the definition
+has variables of its own, those clauses stand in an `or-join` that
+keeps the variables to their branch. A call to a rule of
 [several definitions](query-rules.md#rule-definitions) becomes an
 [`or-join`](query-or.md#or-join) that lists the variables of the call
 and has a branch for each definition. When every argument of such a
@@ -285,11 +285,10 @@ call is a constant, the `or-join` lists nothing, and the call is
 [a test of the database](#or-join-test): with the two definitions of
 `senior` that the lesson gives, `(senior 101)` lets every match
 through when Maya, who is entity 101, is senior. A call may begin
-with `$` for the database, as in `($ well-paid ?e)`, which means the
-same as `(well-paid ?e)`. Outside `not`, passing `_` as an argument
-leaves its head variable as one local variable across the body, so
-repeated occurrences in the body still join with each other rather
-than becoming independent wildcards.
+with `$` for the database: `($ well-paid ?e)` means what
+`(well-paid ?e)` means. Outside `not`, a `_` given as an argument
+leaves the variable of the head one variable of the rule's own, so
+its occurrences in the body still join with each other.
 
 **What is kept between calls.** `d/q` keeps the steps it compiled for
 a query and a set of rules, and
@@ -766,9 +765,9 @@ the limits and where each is taught.
 | Pull expression | Yes | Yes | [No](derive.md#derive) |
 | `:order-by`, `:limit` and `:offset` | Yes | Yes | [No](view-reference.md#derive-and-closure) |
 
-Each row of a derived attribute becomes an `[entity value]` fact of
-that attribute, which is why its query returns two-column rows of
-plain values, with no form, pulled map or order.
+Each row of a derived attribute's query becomes a fact of that
+attribute, which is why the query returns rows of an entity and a
+plain value, with no form, no pulled map and no order.
 
 ## What the language omits { #limits }
 
@@ -810,9 +809,9 @@ In `:where`:
   view clause. There is no `not-join` and no `not` around a group of
   clauses. A predicate, an arithmetic expression, a `get-else` or a
   `missing?` inside `not` is rejected with a message that says what
-  `not` takes. Comparison predicates have opposites; the text
-  predicates (`starts-with?`, `ends-with?`, `includes?`) have no
-  opposite and cannot be negated directly in `:where`.
+  `not` takes. A comparison is negated by its opposite. A
+  [text predicate](query-predicates.md#text-predicates) has no
+  opposite, so `:where` cannot negate one.
 * **Recursive rules.** A [rule](query-rules.md#recursive-rules)
   cannot call itself, directly or through another rule, so a query
   cannot recurse. The one recursive computation is the

@@ -95,20 +95,15 @@ both.
 The view pulls again only the entities whose maps read a changed
 fact, so the work of a transaction
 [follows the change and not the size of the view](maintain-pull.md#pull-cost).
-(Patterns that use `*` or a reverse reference such as `:_manager` can
-still wake the view on attributes or entities beyond a fixed list,
-as [how a pulled column is maintained](maintain-pull.md#pull-cost)
-explains.)
+A `*` and a reverse reference
+[read more than their attributes](maintain-pull.md#wildcard-and-reverse).
 
 ## A row that is not replaced is the same object { #row-identity }
 
 Identity holds for a single row too. When one row of a view is
 replaced, every other row is the same vector as before and holds the
 same map, so a reader that compares rows with `identical?` redraws
-only what changed. In an unordered
-[tuple or scalar view](view-reference.md#form-table), a row with a
-pulled map stays on the same entity (and any plain columns beside it)
-as its map updates. Below, Bob gets a new manager and Maya's row is
+only what changed. Below, Bob gets a new manager and Maya's row is
 untouched.
 
 ```clojure

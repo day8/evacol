@@ -72,7 +72,7 @@ query too. The table says what is particular to a live query.
 | --- | --- | --- |
 | Inputs | The arguments of the subscription vector, matched in order to the bindings that follow `$` in `:in`. Each subscription vector with other arguments is a live query of its own. | [`live/query`](re-frame2.md#live-query) |
 | Rules | An argument, as every input is. The registered handler appends them, so that a subscriber need not. Each call is replaced by the clauses of its rule when the view is built. | [Rules](live-results.md#rules) |
-| Patterns, predicates and arithmetic, negation, `or`, `get-else`, aggregates and view clauses | As in `d/q`. A view clause `[(:view :name) …]` reads a materialised view stored in the database at the path, not another live query (compose live queries with re-frame2 `:inputs`). | [The lessons on queries](query-patterns.md) |
+| Patterns, predicates and arithmetic, negation, `or`, `get-else`, aggregates and view clauses | As in `d/q`. A view clause reads a view of the database at the path, and never another live query. | [The lessons on queries](query-patterns.md) |
 | The forms of `:find`, and `:keys`, `:strs` and `:syms` | Every form. The value is made from the rows that `d/q` finds, [as a view's is](view-reference.md#form-table). | [Forms](live-results.md#forms) |
 | Pull expression | Yes. Every row holds an entity ID in the pulled position, [as for a view](view-reference.md#pulled-column-limits). | [Maps](live-results.md#pulled-columns) |
 | `:order-by`, `:limit` and `:offset` | Yes. A limit and an offset that are `:in` variables make the page an argument of the subscription. | [A sorted page](live-lists.md#sorted-pages) |
@@ -103,10 +103,11 @@ query too. The table says what is particular to a live query.
 
 * **The path and the query are vectors.** `live/query` throws
   “Expected a database path and a query vector” for anything else. It
-  checks nothing more: when read with no database at the path, only
-  the query's sections and `:find` form are checked (to compute the
-  empty result), and `:where`, `:in`, attribute names and argument
-  arity are checked on the first read against a database.
+  checks nothing more. The sections of the query and its `:find` form
+  are checked when the subscription is first read, since the empty
+  result is made from them. `:where`, `:in`, the names of the
+  attributes and the number of arguments are checked at the first
+  read that finds a database at the path.
 * **An empty path means app-db is the database.**
   `(live/query [] query)` reads app-db itself.
 * **There is one argument for each binding of `:in`.** A subscription

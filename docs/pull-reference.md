@@ -150,7 +150,7 @@ pattern of its map.
   so a pattern fails every time or never. `d/pull` and `d/pull-many`
   then throw `A set of pulled maps nests too deep to compare. Give the
   recursion a depth, as in {:manager 100}.`, with the engine's error
-  as the cause, and a depth keeps the maps shallow.
+  as the cause. A depth keeps the maps shallow.
 
 The pull below is the pattern of the first rule, applied to Nora.
 
@@ -179,10 +179,9 @@ are far apart are never visited.
 A value of the entity's own that is found shows that the entity has
 facts. Only an ID with no such value under the level is looked up in the
 [entity directory](ea.md#entity-directory), which says whether the
-entity exists (returning its map) or not (returning `nil`). `*` is
-read through the directory: the entry of an ID names the attributes
-that the entity has, and only those attributes' EV tables are read for
-it.
+result is a map of the ID alone or `nil`. `*` is read through the
+directory: the entry of an ID names the attributes that the entity
+has, and only the EV tables of those attributes are read for it.
 [Every reference has a reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
 so reading one backwards is a lookup in that index and no table is
 scanned.

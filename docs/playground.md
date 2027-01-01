@@ -89,11 +89,11 @@ The four numbers are the view's
 [`:stage-deltas`](differential.md#stage-deltas), one for the step of
 each clause, and
 [a zero among them](explain.md#reading-the-counts) does not mean that
-the step did no work. Replacing Bob's salary emits two changes out of
-Salary (the old salary with −1 and the new salary with +1). On the
-second raise both $105,000 and $115,000 pass `>= 100000`, so once the
-Threshold step drops `?s`, the −1 and +1 for Bob cancel to 0 and Name
-receives nothing.
+the step did no work. Each raise sends two changes out of the Salary
+step, the old salary with −1 and the new one with +1. On the second
+raise both $105,000 and $115,000 pass the threshold, and once the
+Threshold step has dropped the salary the two changes for Bob cancel,
+so that step counts 0 and the Name step receives nothing.
 
 Because every database value is kept, an edit made from an earlier
 node does not disturb the databases that came after it. A transfer

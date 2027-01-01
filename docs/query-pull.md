@@ -100,9 +100,9 @@ entity. In the query below the IDs are inputs, and 999 names nothing.
 
 A pulled variable must be bound to entity IDs. A row whose value is a
 string, a keyword or any other value that cannot be an ID throws when
-the query runs. A positive 32-bit integer (up to 4,294,967,295) is
-read as an ID whatever attribute it came from, as `d/pull` reads any
-valid entity ID it is given.
+the query runs. A whole number from 1 to 4,294,967,295 is read as an
+ID whatever attribute it came from, as `d/pull` reads any entity ID
+it is given.
 
 ```clojure
 (try

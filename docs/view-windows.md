@@ -50,13 +50,14 @@ moves in when one of the two leaves.
 
 ## A window changes only when a row enters or leaves it { #window-changes }
 
-A row's relative order depends on its own values and nothing else.
-An employee whose sorted column changes has
-[another row](view-transactions.md#view-changes), which enters at its
-new position as the old one leaves; an unchanged row shifts index
-only when other rows enter or leave above it. So a window changes
-only when a row enters or leaves it, and `:view-changes` reports all
-that happened to it as rows with `1` and `-1`, as for any view.
+A row's place among the others depends on its own values and nothing
+else. A row can therefore not pass another while staying the same
+row: an employee whose salary changes has
+[another row](view-transactions.md#view-changes), which enters as the
+old one leaves. A row that stays moves only as other rows enter or
+leave before it. So a window changes only when a row enters or leaves
+it, and `:view-changes` reports all that happened to it as rows with
+`1` and `-1`, as for any view.
 
 ```clojure
 (def bob-up (d/with ranked [{:db/id 102 :salary 110000}]))
@@ -89,7 +90,7 @@ cut first and
 [only its entities are pulled](maintain-windows.md#window-pull). The view
 follows the facts that the maps of the window read. An edit to an
 entity outside the window changes nothing in the result, unless a map
-inside the window follows a nested reference to that entity. When a
+in the window reads that entity through a reference. When a
 map in the window changes, the row that shows it is replaced at its
 place in a new vector, and the other rows are the objects they were.
 
