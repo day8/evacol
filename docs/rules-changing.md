@@ -253,7 +253,9 @@ the rule did.
 ```
 
 To change a rule, remove it and add the new one. Every match of the
-new rule waits, those that the old one acted on included.
+new rule waits — including those the old rule acted on, so its `:then`
+and `:effect` will run again on them — and facts supported solely by
+the old rule are withdrawn until the next `fire`.
 
 ## A removed rule's inferred facts go, unless another match supports them { #withdrawn }
 
@@ -288,10 +290,13 @@ still holds it up.
 (def one (remove-rule both :on-order))
 
 (d/q status (:db one)) ;; => #{[102 :on-order]}
-(why one fact)         ;; => [[:also [102 104]]]
+(why one fact)         ;; => ([:also [102 104]])
 ```
 
 The retractions go through `transact`, as every change to the facts
 does. A match of another rule that rested on a withdrawn fact
 therefore goes in its turn, and a match that the retraction creates
-waits for the next `fire`.
+waits for the next `fire`. Because `remove-rule` does not reset
+`:round` or `:log`, any `:cancelled` or `:gone` entries triggered by
+those retractions are appended to the existing `:log` with the `:round`
+of the previous `fire`.

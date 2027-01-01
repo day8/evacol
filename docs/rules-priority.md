@@ -176,7 +176,8 @@ now 52 lines.
 The batch is chosen afresh in every round, from the matches that wait
 at that moment. A match of high priority that a round creates
 therefore acts in the next round, ahead of matches of lower priority
-that have waited for longer.
+that have waited for longer. (`:undo` still runs immediately inside
+`transact` when a match leaves, without consulting `:priority`.)
 
 ## A match whose row leaves while it waits is cancelled { #cancelled }
 

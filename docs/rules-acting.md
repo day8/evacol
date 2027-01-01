@@ -251,5 +251,6 @@ replaces one row of `:reorder` with another.
 `actions` sorts a rule's changed rows by their weight, so it takes the
 rows that left before the rows that entered. A rule's `:undo`
 operations therefore come before its `:then` operations in the round's
-transaction, and those of `:then`
-[have the last word](transaction-report.md#order-and-atomicity).
+transaction — preventing a retraction from erasing what `:then` just
+wrote on the same entity and attribute — so `:then`
+[has the last word](transaction-report.md#order-and-atomicity).

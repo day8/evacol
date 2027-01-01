@@ -31,15 +31,19 @@ call such a set the **agenda**. Five functions divide the work.
 
 * **`session`** registers each rule's query as a view and puts every
   row that a view already holds in `:waiting`, as a match.
-* **`ask`** calls functions of the rules. It takes the entries to
-  call, such as `[:then]`, and some matches. It returns a map for each
-  match, with the match and what each function returned.
+* **`ask`** calls functions of the rules. It takes a vector of entry
+  keys, such as `[:then]`, and some matches, and returns a map for each
+  match holding `:match` and what each function returned (designed so
+  later steps can request `:then`, `:infer` and `:effect` together and
+  feed the maps straight into a log).
 * **`transact`** applies one transaction and takes in its report. A
   match whose row entered a view waits. A match whose row left stops
   waiting, if it had not acted. If it had acted, its rule's
   [`:undo`](rules-acting.md#undo)
-  is asked, and what the `:undo` functions return is applied by a
-  further transaction, taken in the same way.
+  is asked immediately, and what the `:undo` functions return is
+  applied by a further transaction before the next round (unlike the
+  30-line engine, `:undo` runs inside `transact` before any `:then`
+  and outside `:round` and the round limit).
 * **`act`** lets a batch of matches act. They stop waiting, each
   `:then` reads the same database, and what they return is applied as
   one transaction.
@@ -228,6 +232,7 @@ time.
 ;; => #{[104 "nut"] [105 "washer"]}
 ```
 
-The sort compares rows, so the rows of one rule have to be comparable
-with each other. A column that holds a number in one row and a string
-in another makes `fire` throw.
+The sort in both `fire` and `transact` compares rows with `compare`,
+so the rows of one rule must be comparable with each other: avoid
+maps, sets, pulled columns, or a column that holds a number in one
+row and a string in another, any of which makes `sort` throw.
