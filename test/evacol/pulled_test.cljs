@@ -129,6 +129,62 @@
                (message #(d/q '[:find ?e :where [(:view :cards) ?e ?card]] viewed))
                (message #(d/materialise viewed :again '[:find ?e :where [(:view :cards) ?e _]]))))))))
 
+(deftest a-scalar-or-tuple-form-holds-every-row-to-entity-ids
+  ;; The form shows one row. The rule is one of the query, so a fresh query
+  ;; checks the rows it does not show, as a view and a window do.
+  (let [db (d/db-with (d/empty-db {:name {:type :string} :target {:type :int :many? true}})
+                      [{:db/id 1 :target [2 0]} {:db/id 2 :name "Bob"}])
+        scalar '[:find (pull ?x [:name]) . :where [?e :target ?x]]
+        tuple '[:find [(pull ?x [:name]) ?e] :where [?e :target ?x]]]
+    (doseq [query [scalar tuple]]
+      (is (= "A pulled variable must be bound to entity IDs"
+             (message #(d/q query db))
+             (message #(d/materialise db :v query))
+             (message #(d/q (conj query :limit 1) db)))
+          (pr-str query)))
+    (testing "rows that all hold entity IDs give what they gave"
+      (let [db (d/db-with db [[:db/retract 1 :target 0] [:db/add 1 :target 3] {:db/id 3 :name "Nora"}])
+            maps #{{:db/id 2 :name "Bob"} {:db/id 3 :name "Nora"}}]
+        (is (contains? maps (d/q scalar db)))
+        (is (contains? (into #{} (map (fn [m] [m 1])) maps) (d/q tuple db)))))))
+
+(deftest a-derived-attribute-cannot-have-the-name-of-a-reverse-reference
+  ;; :_manager in a pattern reads :manager backwards. An attribute of that
+  ;; name would change what a pattern that a view already holds means.
+  (let [db (db)
+        up '[:find ?e ?m :where [?e :manager ?m]]
+        named '[:find ?e ?n :where [?e :name ?n]]
+        flat '[:find ?e (pull ?e [:name :_manager]) :where [?e :name _]]
+        nested '[:find ?e (pull ?e [:name {:_manager [:name]}]) :where [?e :name _]]
+        else (fn [f db] (try (f db) (catch :default _ db)))]
+    (testing "with a view that pulls the reverse reference and with none, and for a closure"
+      (is (= "A derived attribute cannot have the name of a reverse reference"
+             (message #(d/derive db :_manager {:type :ref} up))
+             (message #(d/derive (d/materialise db :led flat) :_manager {:type :ref} up))
+             (message #(d/derive (d/empty-db {:org/parent {:type :ref}}) :org/_parent {:type :ref}
+                                 '[:find ?e ?p :where [?e :org/parent ?p]]))
+             (message #(d/closure db :_manager :manager)))))
+    (testing "so a view, a fresh query and a restored snapshot read one thing"
+      (doseq [start [db (d/empty-db schema)]
+              add [#(d/derive % :_manager {:type :ref} up) #(d/closure % :_manager :manager)]]
+        (let [after (-> (else add (d/materialise start :led flat))
+                        (d/db-with [{:db/id 2 :name "Bob" :manager 1} {:db/id 5 :name "Ana"}])
+                        (d/db-with [[:db/add 2 :manager 5]]))]
+          (is (contains? (d/view after :led) [5 {:db/id 5 :name "Ana" :_manager #{2}}]))
+          (is (= (d/q flat after) (d/view after :led) (d/view (d/restore (d/snapshot after)) :led))))))
+    (testing "and a snapshot of a database that began empty can be restored"
+      (let [began (else #(d/derive % :_manager {:type :string} named)
+                        (d/materialise (d/empty-db schema) :led nested))]
+        (is (= #{} (try (d/view (d/restore (d/snapshot began)) :led) (catch :default e (ex-message e)))))))
+    (testing "a name that reads nothing backwards is an attribute, before and after its rest is one too"
+      (let [led '[:find ?e (pull ?e [:name :_boss]) :where [?e :name _]]
+            own (-> db (d/derive :_boss {:type :ref} up) (d/materialise :led led))
+            both (d/derive own :boss {:type :ref} up)]
+        (doseq [db [own both (d/restore (d/snapshot both))]]
+          (is (= {:db/id 2 :name "Bob" :_boss 1} (d/pull db [:name :_boss] 2)))
+          (is (contains? (d/view db :led) [2 {:db/id 2 :name "Bob" :_boss 1}]))
+          (is (= (d/q led db) (d/view db :led))))))))
+
 (def ^:private views
   [[:flat '[:find ?e (pull ?e [:name :age]) :where [?e :name _]]]
    [:alone '[:find (pull ?e [:name :tag :friend]) :where [?e :dept :engineering]]]

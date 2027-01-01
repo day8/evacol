@@ -126,6 +126,20 @@
     (is (= 1103 (next-id later)))
     (is (= 1103 (next-id sooner)))))
 
+(deftest the-mark-covers-the-target-of-a-derived-reference
+  ;; The value of a derived reference names an entity too, and that entity
+  ;; may have no fact. No new entity is given its ID.
+  (let [target '[:find ?e ?n :where [?e :score ?n]]
+        scored (d/db-with (d/empty-db schema) [{:db/id 1 :score 2}])
+        later (-> (d/empty-db schema) (d/derive :target {:type :ref} target) (d/db-with [{:db/id 1 :score 2}]))
+        sooner (d/derive scored :target {:type :ref} target)]
+    (doseq [db [later sooner (d/restore (d/snapshot later)) (d/restore (d/snapshot sooner))]]
+      (is (= {:db/id 1 :score 2 :target 2} (d/pull db '[*] 1)))
+      (is (= 3 (next-id db)))
+      (is (nil? (d/pull (d/db-with db [{:name "New"}]) '[:name] 2))))
+    ;; A derived value that is no reference names no entity.
+    (is (= 2 (next-id (d/derive scored :level {:type :int} target))))))
+
 (deftest a-failed-transaction-allocates-nothing
   (let [db (staff)]
     (is (= "Unknown attribute" (message #(d/with db [{:name "Nora"} {:nickname "x"}]))))

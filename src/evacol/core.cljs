@@ -266,6 +266,10 @@
                  (throw (ex-info "A derived attribute cannot hold a pulled map" {:view k})))
                (when (:ordered plan)
                  (throw (ex-info "A derived attribute cannot have an order, a limit or an offset" {:view k})))
+               ;; A pattern that a view holds would change what it reads.
+               (when-some [a (pull/backwards (:tables db) k)]
+                 (throw (ex-info "A derived attribute cannot have the name of a reverse reference"
+                                 {:attribute k :reference a})))
                (-> db (facts/add-attribute k spec)
                    (update :derived conj k)
                    (facts/publish k (zipmap tuples (repeat 1)))

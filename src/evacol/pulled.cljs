@@ -184,9 +184,9 @@
 (defn shaped
   "The value of a fresh query whose form is not plain rows, from its rows
    of IDs. A collection of maps is read off the distinct IDs, and a single
-   row is filled alone. Neither builds a set of maps, so no map is hashed
-   or compared, and a map may nest as deep as d/pull allows. Rows as maps
-   are a set, as plain rows are."
+   row is filled alone, once every row is checked. Neither builds a set of
+   maps, so no map is hashed or compared, and a map may nest as deep as
+   d/pull allows. Rows as maps are a set, as plain rows are."
   [db pulls {:keys [form names] :as kind} rows]
   (case form
     :collection (let [spec (nth pulls 0)
@@ -195,6 +195,7 @@
                   (vec (pull/each db (:attrs spec) (pull/ascending (js/Array.from ids)) true)))
     :relation (fill db pulls rows #(shape/as-map names %) #{})
     (when-some [row (first rows)]
+      (check pulls rows)
       (shape/of-row kind (one db pulls row)))))
 
 ;; What a view keeps for one element. maps holds the map of each entity
