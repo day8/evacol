@@ -54,11 +54,13 @@ block list. The target is 512 rows a block unless the schema sets
 another [block size](block-updates.md#block-size).
 
 A block is never modified after it is written, and neither is a block
-list. The table holds one opaque token for its block list, and the
-list, the blocks and their arrays are reachable only through a table
-that is private to the library. Two block lists are equal when they
-hold the same blocks in the same order. No public function returns an
-array that a caller could write to. `d/datoms` and
+list. A typed array can be written to, so the table holds one opaque
+token for its block list, and the list, the blocks and their arrays
+are reachable only through a `WeakMap` that is private to the
+library. They are reclaimed once no database holds the token. Two
+block lists are equal when they hold the same
+blocks in the same order. No public function returns an array that a
+caller could write to. `d/datoms` and
 [`d/string-block`](block-values.md#string-columns) return
 ClojureScript values, never the arrays themselves.
 

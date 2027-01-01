@@ -1,10 +1,11 @@
 # Count shortcuts: counts read from numbers the database already keeps { #count-shortcuts }
 
-A **count shortcut** answers a count without testing a value or
-listing an ID. Most of them read a number that the database already
-keeps for another purpose: the length of a table, the number of
-entities in a [field set](ea.md#field-sets), the size of a set in a
-reverse index. There are five, and each fits one shape of query.
+A **count shortcut** answers a count without building bindings or
+visiting every entity it counts. Most of them read a number that the
+database already keeps for another purpose: the length of a table, the
+number of entities in a [field set](ea.md#field-sets), the size of a
+set in a reverse index. There are five, and each fits one shape of
+query.
 
 A count is never zero. When nothing matches, a query that a shortcut
 answers returns [the empty set](aggregate-functions.md#empty-input).

@@ -8,18 +8,16 @@ an entity once, however many rows the entity stands in. It sorts no
 more rows than the window asks for, and it makes the form that `:find`
 asks for from the rows that are left.
 
-The examples use three employees. The schema also declares `:manager`,
-a [reference](eav.md#references) to another employee, which holds no
-facts. In `unpaid`, Bob's salary has been retracted.
+The examples use three employees. In `unpaid`, Bob's salary has been
+retracted.
 
 ```clojure
 (require '[evacol.core :as d])
 
 (def staff
-  (-> (d/empty-db {:name    {:type :string}
-                   :dept    {:type :keyword}
-                   :salary  {:type :int}
-                   :manager {:type :ref}})
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))

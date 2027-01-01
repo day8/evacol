@@ -61,7 +61,9 @@ npx shadow-cljs node-repl
 The REPL is ready when it prints `ready!`, which can appear after the
 first prompt. A form entered before then can fail with
 `No available JS runtime`. The same form succeeds once `ready!` has
-appeared. `:repl/quit` ends the session.
+appeared. Evaluating `(require '[evacol.core :as d])` followed by
+`(d/empty-db {:name {:type :string}})` confirms that the library is
+on the classpath. `:repl/quit` ends the session.
 
 ## The conventions of the code examples { #reading-the-examples }
 
@@ -89,7 +91,8 @@ The conventions below hold on every page.
   session.
 
 For example, the three forms below assume that earlier blocks of
-their page defined `db` as the three employees of the staff table.
+their page defined `db` as the three employees of
+[the staff table](eav.md#eav).
 This page is not a checked page, so the block is not run.
 
 ```cljs

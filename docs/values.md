@@ -116,55 +116,15 @@ rejects a value that does not fit. `nil` fits none of them.
 | `:ref` | An [entity ID](#entity-ids). The value is a [reference](eav.md#references) to another entity. |
 | `:any` | An immutable value: a keyword, string, boolean, symbol, UUID or finite number, or a map, vector, list or set built from such values. A mutable JavaScript object, a ClojureScript record and a sorted map are rejected. |
 
-A sorted map is rejected wherever it stands in a value: as the value
-itself, as a key or a value of a map, or as an element of a vector, a
-list or a set. A database compares the values it holds with `=`, and
-ClojureScript's `=` throws when it looks a key of a plain map up in a
-sorted map that cannot order the key against its own, as
-`(= {:y 1} (sorted-map 5 1))` does. A sorted set is accepted as it
-is: `=` of a plain set and a sorted set gives `false` where that of
-the two maps throws.
+A whole number within the range of `:int` is best declared `:int`:
+each value then takes four bytes where a `:long` or a `:double` takes
+eight, and only an `:int` column is [scanned with SIMD](simd.md).
 
-The remedy is for the sorted map itself, wherever it stands.
-`(into {} m)` gives a plain map with the same entries, and the value
-that holds this map in its place is accepted. On a value that only
-holds a sorted map, `into` changes nothing. So the data of the error
-holds the sorted map that was met, under `:sorted`, beside the whole
-value under `:value`.
-
-A value is read from its start, a map by its keys and then by its
-values, and it is rejected for the first thing in it that no value
-may hold. So a value that holds several sorted maps is rejected for
-one of them at a time, and where one sorted map holds another, the
-outer one is met first. A value that holds something else that is
-rejected, such as `NaN`, in a place that is read before its sorted
-map gets `Value does not match the attribute type`, and the sorted
-map is named once that is put right.
-
-The first transaction below is rejected, and its message names the
-remedy. The second stores the same entries in a plain map. The third
-gives the sorted map inside a vector, and the data of its error holds
-the map to make plain.
-
-```clojure
-(def notes (d/empty-db {:note {:type :any}}))
-(def by-key (sorted-map :b 2 :a 1))
-
-(try (d/db-with notes [[:db/add 1 :note by-key]])
-     (catch :default error (ex-message error)))
-;; => "A sorted map cannot be stored, so make it a plain map with (into {} m)"
-
-(vec (d/datoms (d/db-with notes [[:db/add 1 :note (into {} by-key)]]) :note))
-;; => [[1 {:a 1 :b 2}]]
-
-(def found
-  (try (d/db-with notes [[:db/add 1 :note [:x by-key]]])
-       (catch :default error (:sorted (ex-data error)))))
-
-(identical? found by-key) ;; => true
-(vec (d/datoms (d/db-with notes [[:db/add 1 :note [:x (into {} found)]]]) :note))
-;; => [[1 [:x {:a 1 :b 2}]]]
-```
+Under `:any`, a sorted map is rejected wherever it stands in a value,
+because ClojureScript's `=` can throw when it compares a plain map
+with a sorted one. `(into {} m)` gives a plain map with the same
+entries, and the reference says
+[which sorted map an error names and what its data holds](transaction-reference.md#sorted-maps).
 
 A specification may also set five options.
 
@@ -173,7 +133,7 @@ A specification may also set five options.
 | `:many?` | `false` | With `true`, the attribute is [many-valued](eav.md#many-values): an entity may hold several values of it. [Replace or accumulate](transactions.md#replace-or-accumulate) gives the rule. |
 | `:unique?` | `false` | With `true`, a value may belong to at most one entity. [Uniqueness](transaction-report.md#uniqueness) gives the rule. |
 | `:upsert?` | `false` | With `true`, on an attribute that is also `:unique?`, an edit that carries a value and states no entity ID is about [the entity that holds the value](lookup-refs.md#upsert). |
-| `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. A `:ref` attribute and a `:unique?` attribute always have one. |
+| `:index?` | `false` | With `true`, the database keeps a [reverse index](indexes.md#declaring) from each value to the entities that have it. [When a reverse index is worth adding](reverse-indexes.md#when-to-add) sets its price against the scans it saves. A `:ref` attribute and a `:unique?` attribute always have one. |
 | `:block-size` | `512` | A setting of the storage layout. The facts of an attribute are stored in [blocks](block-updates.md#block-size), and this is the target number of facts in each. A positive integer. |
 
 `d/empty-db` checks every specification and throws for one that it

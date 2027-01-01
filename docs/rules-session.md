@@ -33,13 +33,17 @@ call such a set the **agenda**. Five functions divide the work.
   row that a view already holds in `:waiting`, as a match.
 * **`ask`** calls functions of the rules. It takes the entries to
   call, such as `[:then]`, and some matches. It returns a map for each
-  match, with the match and what each function returned.
+  match, with the match under `:match` and what each function
+  returned.
 * **`transact`** applies one transaction and takes in its report. A
   match whose row entered a view waits. A match whose row left stops
   waiting, if it had not acted. If it had acted, its rule's
   [`:undo`](rules-acting.md#undo)
   is asked, and what the `:undo` functions return is applied by a
-  further transaction, taken in the same way.
+  further transaction, taken in the same way. All of that happens
+  inside `transact`, before the next round and outside the count of
+  rounds, where the 30-line engine put a rule's `:undo` operations in
+  the round's transaction.
 * **`act`** lets a batch of matches act. They stop waiting, each
   `:then` reads the same database, and what they return is applied as
   one transaction.
@@ -228,6 +232,7 @@ time.
 ;; => #{[104 "nut"] [105 "washer"]}
 ```
 
-The sort compares rows, so the rows of one rule have to be comparable
-with each other. A column that holds a number in one row and a string
-in another makes `fire` throw.
+The sort compares rows, in `fire` and in `transact`, so the rows of
+one rule have to be comparable with each other. A column that holds a
+map or a set, or a number in one row and a string in another, makes
+the sort throw.

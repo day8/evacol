@@ -148,9 +148,9 @@ pattern of its map.
   meets a value that differs. Whether it does depends on the names of
   the keys, which decide the order a map of that size is compared in,
   so a pattern fails every time or never. `d/pull` and `d/pull-many`
-  then throw `A set of pulled maps nests too deep to compare`, with
-  the engine's error as the cause, and a depth, as in
-  `{:manager 100}`, keeps the maps shallow.
+  then throw `A set of pulled maps nests too deep to compare. Give the
+  recursion a depth, as in {:manager 100}.`, with the engine's error
+  as the cause. A depth keeps the maps shallow.
 
 The pull below is the pattern of the first rule, applied to Nora.
 
@@ -181,7 +181,7 @@ facts. Only an ID with no such value under the level is looked up in the
 [entity directory](ea.md#entity-directory), which says whether the
 result is a map of the ID alone or `nil`. `*` is read through the
 directory: the entry of an ID names the attributes that the entity
-has, and no other table is read for it.
+has, and only the EV tables of those attributes are read for it.
 [Every reference has a reverse index](indexes.md#references-and-unique-attributes-are-always-indexed),
 so reading one backwards is a lookup in that index and no table is
 scanned.
@@ -194,7 +194,7 @@ them in ascending order before it reads them.
 | --- | --- |
 | IDs in ascending order | Each requested EV table is walked once, in step with the IDs. This is the cheapest order to pull in. |
 | IDs in any other order | The IDs are sorted internally first. Each result is still written at the caller's position. |
-| A level that holds `*` | One read of the entity directory for each ID. |
+| A level that holds `*` | One read of the entity directory for each ID, then one lookup in the EV table of each attribute the entity has. |
 
 In the [pull measurements](measurements.md#counts-and-page-reads),
 pulling two attributes for 4,096 of 65,536 employees took 0.45 ms when

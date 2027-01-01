@@ -26,7 +26,7 @@ forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
 The `ns` form, the functions and the registrations shown here belong
 to the project's files and are not typed. Every other form is typed,
-with a keyword written `::earners` here typed `::team/earners`.
+with a keyword written `::ranked` here typed `::team/ranked`.
 
 ```cljs
 (ns example.team
@@ -133,9 +133,10 @@ that renders one line does no more work than it does for a page that
 the query cut. The window pulls every person in it, 400 here, where a
 live query for one page pulls that page alone. Its length is
 therefore a choice: long enough for the pages a user is likely to
-reach. The same subscription serves a screen that shows many pages of
-one list at once, where a live query for each page would keep all the
-rows in order once for each.
+reach. A page that starts past the end of the window is empty. The
+same subscription serves a screen that shows many pages of one list
+at once, where a live query for each page would keep all the rows in
+order once for each.
 
 **For a list that is paged through quickly, run a fresh query for
 each page.** A page that is on screen for a moment gains little from
@@ -159,9 +160,10 @@ the rows and takes the part to show.
 
 The rows carry the sort key. In the integration project, `::by-pay`
 is a row of salary and ID for each person. `::highest-paid` sorts
-those rows and takes a page of them. Its comparator is a simple one,
-which `::ranked` leaves to the query. The pattern is the same for any
-comparator.
+those rows and takes a page of them. Its arguments are the offset and
+then the size, where those of `::ranked` are the size and then the
+offset. Its comparator is a simple one, which `::ranked` leaves to
+the query. The pattern is the same for any comparator.
 
 ```cljs
 (rf/reg-sub ::by-pay

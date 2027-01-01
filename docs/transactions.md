@@ -64,9 +64,9 @@ an attribute in the schema and `v` must fit the attribute's type. An
 edit in any other form throws, and the reference gives
 [what may stand in each position](transaction-reference.md#edit-positions).
 Two other ways of writing `e` name an entity without its ID: a
-[temporary ID](new-entities.md#temporary-ids) names a new entity, and
-a [lookup ref](lookup-refs.md#lookup-refs) names an existing one by a
-unique value.
+[temporary ID](new-entities.md#temporary-ids) names a new entity in an
+addition, and a [lookup ref](lookup-refs.md#lookup-refs) names an
+existing one by a unique value.
 
 ## Entity maps and `:db/add` assert facts { #assertion }
 
@@ -75,7 +75,8 @@ attribute `a`. An **entity map** asserts several facts about one
 entity. Its `:db/id` entry gives the entity, and every other entry is
 an attribute with its value. For a many-valued attribute the value in
 the map must be a vector, a set or a list, and each element becomes a
-fact of its own.
+fact of its own. A lazy sequence, such as the result of `map` or
+`for`, is refused until `vec` or `set` makes a collection of it.
 
 An entity map merges. It asserts the facts it lists and leaves the
 entity's other attributes as they were. The entity need not have any

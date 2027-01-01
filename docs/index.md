@@ -103,7 +103,7 @@ query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
 
-## Acknowledgments
+## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol

@@ -107,7 +107,7 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
-## Acknowledgments
+## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol
@@ -119,15 +119,19 @@ DataScript.
 
 Use Node.js 24 and JDK 21. From the repository root, run `npm ci` once
 to install the dependencies.
-Start with `npm run tutorial` to check the examples.
+Start with `npm run tutorial` to check the examples. See
+[How EvaCol is tested](https://day8.github.io/evacol/testing/) for
+what each command verifies.
 
 ```sh
 npm run tutorial
+npm run docs:datascript -- --check
 npm test
 npm run test:release
 npm run build
 npx playwright install chromium
 npm run test:browser
+npm run test:datascript
 npm run bench
 npm run bench:browser
 ```
@@ -151,8 +155,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory out/site
 ```
 
 [Open the local site](http://127.0.0.1:8000/) to try the inline Datalog
-query, the standalone playground and the interactive benchmark comparison.
-After editing Markdown or the inline example, run `npm run site:docs`
+examples, the standalone playground and the interactive benchmark comparison.
+After editing Markdown or the inline examples, run `npm run site:docs`
 to reuse the existing playground.
 Add new pages to the navigation in `zensical.toml`.
 

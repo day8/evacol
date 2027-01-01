@@ -3,7 +3,7 @@
   <title id="title">How a wildcard pull reconstructs Bob’s record</title>
   <desc id="description">Pull employee 102. The entity directory maps IDs 101, 102 and 103 to a
     shared set of attribute names. It contains no employee values. Each name selects an EV table
-    among the EV tables. Looking up 102 in each table finds to find Bob, engineering and 95000.
+    among the EV tables. Looking up 102 in each table finds Bob, engineering and 95000.
     The returned map is {:db/id 102 :name "Bob" :dept :engineering :salary 95000}.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }

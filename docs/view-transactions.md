@@ -82,8 +82,8 @@ redrawn.
 The [report](transaction-report.md#transaction-report) that `d/with`
 returns has two keys for views. `:view-changes` maps each view that
 changed to its changed rows, with `1` for a row that entered the
-result and `-1` for a row that left. A view whose result kept its
-identity is absent.
+result and `-1` for a row that left. A view that no row entered or
+left is absent.
 
 ```clojure
 (:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))

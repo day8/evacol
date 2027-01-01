@@ -274,13 +274,13 @@ and none after the second.
 
 ```clojure
 (set (why doubled fact)) ;; => #{[:on-order [103 104]] [:on-order [103 105]]}
-(why one-in fact)        ;; => [[:on-order [103 105]]]
-(why all-in fact)        ;; => []
+(why one-in fact)        ;; => ([:on-order [103 105]])
+(why all-in fact)        ;; => ()
 ```
 
 `why` gives no match for a fact that no rule inferred, such as one
 that a transaction asserted.
 
 ```clojure
-(why all-in [103 :stock 55]) ;; => []
+(why all-in [103 :stock 55]) ;; => ()
 ```

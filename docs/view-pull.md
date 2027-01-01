@@ -95,6 +95,8 @@ both.
 The view pulls again only the entities whose maps read a changed
 fact, so the work of a transaction
 [follows the change and not the size of the view](maintain-pull.md#pull-cost).
+A `*` and a reverse reference
+[read more than their attributes](maintain-pull.md#wildcard-and-reverse).
 
 ## A row that is not replaced is the same object { #row-identity }
 
