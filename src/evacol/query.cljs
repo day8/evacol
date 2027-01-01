@@ -1213,7 +1213,10 @@
 
    A run that finds its element in a reverse index reads only the matches
    and is always worth it. A run that scans a column reads every row of
-   it. On 20,000 rows where an element matches 10, with both ways timed in
+   it, and a reverse index answers an equality alone, so any other test
+   of an indexed attribute is a scan too.
+
+   On 20,000 rows where an element matches 10, with both ways timed in
    turn, the runs cost as much as the one pass at about 128 elements when
    a run only counts the matches in a numeric column and 46 in a string
    column, at about 20 when it builds rows from a numeric column, at about
@@ -1227,7 +1230,8 @@
    same however many rows match, while the one pass builds a binding for
    each match, so the limit for a count is set high."
   [db {:keys [entity scans tail]} projection]
-  (let [indexed? #(get-in db [:schema (first %) :index?])
+  (let [indexed? (fn [[a op _ again]]
+                   (and (= '= op) (nil? again) (get-in db [:schema a :index?])))
         scanned (remove indexed? scans)
         counts? (and (:basis projection) (empty? tail))
         ids? (and (nil? (:basis projection)) (empty? tail) (= [entity] (:terms projection)))

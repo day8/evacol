@@ -470,11 +470,13 @@
   ;; limit must give the rows that the elements give one at a time.
   (let [n 300
         wide (d/db-with (d/empty-db {:code {:type :int} :label {:type :string} :kind {:type :keyword}
-                                     :team {:type :string :index? true} :age {:type :int}})
+                                     :team {:type :string :index? true} :age {:type :int}
+                                     :rank {:type :int :index? true}})
                         (vec (for [e (range 1 (inc n))]
-                               {:db/id e :code (mod (* e 7) 90) :label (str "l" (mod (* e 11) 80))
-                                :kind (keyword (str "k" (mod e 70))) :team (str "t" (mod e 75))
-                                :age (+ 20 (mod e 9))})))
+                               (cond-> {:db/id e :code (mod (* e 7) 90) :label (str "l" (mod (* e 11) 80))
+                                        :kind (keyword (str "k" (mod e 70))) :team (str "t" (mod e 75))
+                                        :age (+ 20 (mod e 9))}
+                                 (odd? e) (assoc :rank (mod e 5))))))
         element {:code #(* 2 %) :label #(str "l" (* 2 %)) :kind #(keyword (str "k" (* 2 %))) :team #(str "t" (* 2 %))}]
     (doseq [a [:code :label :kind :team]
             [find tail] [['[?e ?x] []]
@@ -482,7 +484,13 @@
                          ['[?e ?x ?age] '[[?e :age ?age]]]
                          ['[?e] '[[?e :age 24]]]
                          ['[?x (sum ?age)] '[[?e :age ?age]]]
-                         ['[?x (count ?e)] '[[?e :age 24]]]]
+                         ['[?x (count ?e)] '[[?e :age 24]]]
+                         ;; A reverse index answers an equality alone, so a run
+                         ;; scans an indexed column for any other test of it.
+                         ['[?e] '[[?e :rank _]]]
+                         ['[?e] '[[?e :rank ?r] [(> ?r 1)]]]
+                         ['[?x (count ?e)] '[[?e :rank ?r] [(> ?r 1)]]]
+                         ['[?e ?x ?r] '[[?e :rank ?r] [(> ?r 1)]]]]
             k [1 2 3 4 5 8 9 15 16 17 31 32 33 63 64 65 130]]
       (let [many (-> [:find] (into find) (into '[:in $ [?x ...] :where]) (conj ['?e a '?x]) (into tail))
             one (-> [:find] (into find) (into '[:in $ ?x :where]) (conj ['?e a '?x]) (into tail))
