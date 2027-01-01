@@ -263,7 +263,7 @@ number of distinct elements or tuples.
 
 | What each run does | Distinct elements that get a run each |
 | --- | --- |
-| Tests an attribute declared with `:index? true`. An equality then reads only the matching rows, from the [reverse index](indexes.md#reverse-index). | Any number. |
+| Finds its rows by an equality on an attribute declared with `:index? true`, and so reads only the matching rows, from the [reverse index](indexes.md#reverse-index). | Any number. |
 | Scans a numeric or a string column and only counts the matches. | Up to 64. |
 | Scans a string column and builds rows, other aggregates or IDs. | Up to 32. |
 | Scans a numeric column and builds rows or other aggregates. | Up to 16. |
@@ -277,6 +277,10 @@ others only for the rows that match. A run that counts or returns IDs
 alone scans every column it tests, so its limit is divided by the
 number of those columns, rounded down, and is never less than 1. A
 larger collection is answered by the single pass.
+
+A reverse index answers an equality alone. A wildcard, or a comparison
+such as `>`, scans the column of an indexed attribute as it would any
+other, and that column is one of those that the run scans.
 
 The limits come from timing both ways in turn on 20,000 rows, with
 elements that match 10 rows each. The runs cost as much as the single
