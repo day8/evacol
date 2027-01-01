@@ -227,11 +227,16 @@ try {
   // A click on a link inside the site swaps the content of the page and loads
   // nothing, so the lesson has to start again each time its page is swapped
   // in. An explainer is a page of its own outside the theme, and loads in full.
+  //
+  // An explainer puts its step after a # in the address as soon as it starts,
+  // which can be before the click returns. So the address that a click has
+  // to reach is compared without what follows a #.
   let loads = 0
-  const click = async (label, path, options) => {
+  const click = async (label, path) => {
+    const target = new URL(path, base).href
     await page.locator('.md-sidebar--primary a.md-nav__link', {hasText: new RegExp('^\\s*' + label + '\\s*$')}).first().click()
     try {
-      await page.waitForURL(new URL(path, base).href, options)
+      await page.waitForURL(url => url.href.split('#')[0] === target)
     } catch (cause) {
       throw new Error('A click on "' + label + '" did not reach ' + path + ' and left the page at ' + page.url(), {cause})
     }
@@ -247,11 +252,9 @@ try {
   }
   assert.equal(loads, 0, 'a click in the sidebar loaded a page in full')
   await page.goto(new URL('block-values/', base).href, {waitUntil: 'networkidle'})
-  // A page that loads in full has once taken more than five seconds in CI.
-  const slow = {timeout: 30000}
-  const full = page.waitForEvent('load', slow)
+  const full = page.waitForEvent('load')
   full.catch(() => {})
-  await click('Animated explainer', 'explainer/columnar-eav.html', slow)
+  await click('Animated explainer', 'explainer/columnar-eav.html')
   await full
 
   await page.goto(base.href)
