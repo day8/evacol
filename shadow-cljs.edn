@@ -7,7 +7,9 @@
          :compiler-options {:warnings-as-errors true}}
   :tutorial {:target :node-script
              :output-to "out/tutorial.js"
-             :main lesson.runner/main}
+             :main lesson.runner/main
+             ;; A page may define a function again, as a reader does at a REPL.
+             :compiler-options {:warnings {:redef-in-file false}}}
   :demo {:target :browser
          :output-dir "demo/public/js"
          :asset-path "./js"
