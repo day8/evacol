@@ -49,10 +49,11 @@
         names (js/Map.)
         join (fn [_ k sub]
                (let [a (or (backwards tables k) k)
-                     spec (get schema a)
+                     ;; Only a keyword is looked up. A sequence need not end.
+                     spec (when (keyword? a) (get schema a))
                      back? (not (identical? a k))
                      many? (or back? (true? (:many? spec)))]
-                 (when-not (contains? tables a)
+                 (when-not (and (keyword? a) (contains? tables a))
                    (throw (ex-info "Unknown attribute" {:attribute a})))
                  (when-not (= :ref (:type spec))
                    (throw (ex-info (if back?
@@ -76,7 +77,7 @@
         (cond
           ;; A sorted map is no element, as a query takes none in its text.
           (and (map? x) (not (sorted? x))) (reduce-kv join nil x)
-          (contains? tables x) (when-not (.has names (spelling x))
+          (and (keyword? x) (contains? tables x)) (when-not (.has names (spelling x))
                                  (.set names (spelling x) true)
                                  (.push fields x))
           (= '* x) (set! (.-all? level) true)
@@ -123,19 +124,35 @@
 ;; its levels here.
 (defonce ^:private plans (js/Map.))
 
+(defn- ends?
+  "Whether x, a pattern or what one holds, can be hashed: a keyword, a
+   symbol, a number, or a vector or a map from keywords of such. Anything
+   else may be a sequence, which need not end."
+  [x]
+  (cond
+    (or (keyword? x) (symbol? x) (number? x)) true
+    ;; Most entries are keywords, which are told here without a call.
+    (vector? x) (loop [i 0]
+                  (or (== i (count x)) (let [y (nth x i)] (and (or (keyword? y) (ends? y)) (recur (inc i))))))
+    (map? x) (reduce-kv (fn [_ k sub] (or (and (keyword? k) (ends? sub)) (reduced false))) true x)
+    :else false))
+
 (defn- plan [db attrs]
   ;; Refused before it is hashed: a sequence need not end.
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [schema (:schema db)
-        code (hash attrs)
-        hit (.get plans code)]
-    (if (and hit (identical? schema (aget hit 0)) (same? (aget hit 1) attrs))
-      (aget hit 2)
-      (let [level (compile-level db attrs)]
-        (when (< 255 (.-size plans)) (.clear plans))
-        (.set plans code #js [schema attrs level])
-        level))))
+  ;; So may one inside a vector that has no hash yet. Compiled unhashed, it is refused.
+  (if-not (or (some? (.-__hash ^PersistentVector attrs)) (ends? attrs))
+    (compile-level db attrs)
+    (let [schema (:schema db)
+          code (hash attrs)
+          hit (.get plans code)]
+      (if (and hit (identical? schema (aget hit 0)) (same? (aget hit 1) attrs))
+        (aget hit 2)
+        (let [level (compile-level db attrs)]
+          (when (< 255 (.-size plans)) (.clear plans))
+          (.set plans code #js [schema attrs level])
+          level)))))
 
 (defn has-facts?
   "Whether an entity has a fact, which is while the directory holds it. A
