@@ -17,8 +17,9 @@
       (recur (-rest x))
       (or (instance? List x) (instance? EmptyList x)))))
 
-;; The sorted map that immutable? refused last, for mismatch to name.
-(def ^:private sorted-met nil)
+;; The sorted map that immutable? refuses while mismatch asks: nil while it
+;; asks and none is met, false otherwise, so that no caller's value is held.
+(def ^:private sorted-met false)
 
 (defn immutable? [x]
   (cond
@@ -26,7 +27,7 @@
         (js/Number.isFinite x)) true
     ;; A sorted map is refused and noted: = of a plain map and it may throw.
     (map? x) (if (sorted? x)
-               (do (set! sorted-met x) false)
+               (do (when (nil? sorted-met) (set! sorted-met x)) false)
                (and (not (record? x)) (every? immutable? (keys x)) (every? immutable? (vals x))))
     (or (vector? x) (set? x) (persistent-list? x)) (every? immutable? x)
     :else false))
@@ -47,10 +48,12 @@
   (set! sorted-met nil)
   (let [data {:attribute a :type (:type spec) :value v}]
     ;; Asked again, the check notes a sorted map if that is what it refuses first.
-    (if (and (not (fits? spec v)) (some? sorted-met))
-      (ex-info "A sorted map cannot be stored, so make it a plain map with (into {} m)"
-               (assoc data :sorted sorted-met))
-      (ex-info "Value does not match the attribute type" data))))
+    (try
+      (if (and (not (fits? spec v)) (some? sorted-met))
+        (ex-info "A sorted map cannot be stored, so make it a plain map with (into {} m)"
+                 (assoc data :sorted sorted-met))
+        (ex-info "Value does not match the attribute type" data))
+      (finally (set! sorted-met false)))))
 
 (defn check-value [spec a v]
   (when-not (fits? spec v)
