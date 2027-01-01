@@ -1,4 +1,4 @@
-# A rules engine in 30 lines
+# A rules engine is a view for each rule and a loop
 
 Using EvaCol's [materialised views](views.md), you can write a rules
 engine in 30 lines of ClojureScript. It is a small engine of the same
@@ -9,6 +9,14 @@ rule.
 
 So few lines are enough because the hard part of a rules engine is
 the matching, and a view already does it.
+
+This page and the nine after it build the engine one step at a time,
+on one small warehouse. This page has the smallest engine that does
+the job, in 24 lines. The next two bring it to
+[the 30 lines](rules-settling.md#engine), which can take back what a
+rule did and stop rules that never settle. The last has
+[an engine of 102 lines](rules-whole.md) with sessions, priorities,
+inferred facts, effects and a log.
 
 The rules here pair a condition with an action. A Datalog
 [rule](query-rules.md#rules), which names a group of clauses for a query
@@ -93,7 +101,7 @@ view's memory is immutable and belongs to the
 [database value](values.md#database-values), so a database made from
 another one carries its own matches and leaves the other's alone.
 
-## The whole engine { #engine }
+## The smallest engine { #engine }
 
 With the matching done, a rules engine on EvaCol is the loop and
 nothing more. [`d/with`](transaction-report.md#transaction-report)
@@ -101,14 +109,12 @@ applies a transaction and returns a report. The report's
 [`:view-changes`](view-transactions.md#view-changes) maps each view
 that changed to its changed rows, with `1` for a row that entered the
 result and `-1` for a row that left.
-The engine keeps a view for each rule, passes the changed rows to the
-rules' actions and applies what the actions return, until they return
-nothing.
+The engine keeps a view for each rule, passes the rows that entered to
+the rules' actions and applies what the actions return, until they
+return nothing.
 
-The code below is that engine, complete. It is an example of what
+The code below is that engine, in 24 lines. It is an example of what
 views make possible and is not part of the library.
-[What the engine leaves out](rules-acting.md#limits) lists what a
-complete engine does that this one does not.
 
 ```clojure
 (require '[evacol.core :as d])
@@ -120,32 +126,38 @@ complete engine does that this one does not.
           db rules))
 
 (defn- actions
-  "What the rules ask for, given the rows each view gained and lost."
+  "What the rules ask for, given the rows each view gained."
   [db rules changed]
-  (vec (for [{:keys [name then undo]} rules
-             [row weight] (sort-by val (get changed name))
-             :let [act (if (pos? weight) then undo)]
-             :when act
-             op (act db row)]
+  (vec (for [{:keys [name then]} rules
+             [row weight] (get changed name)
+             :when (pos? weight)
+             op (then db row)]
          op)))
 
 (defn fire
   "Apply a transaction, then let the rules act until a round adds nothing."
-  ([db rules tx] (fire db rules tx 16))
-  ([db rules tx limit]
-   (loop [db db, tx tx, round 0]
-     (let [report (d/with db tx)
-           db     (:db-after report)
-           ops    (actions db rules (:view-changes report))]
-       (cond
-         (empty? ops)    db
-         (= round limit) (throw (ex-info "The rules did not settle" {:rounds limit}))
-         :else           (recur db ops (inc round)))))))
+  [db rules tx]
+  (let [report (d/with db tx)
+        db     (:db-after report)
+        ops    (actions db rules (:view-changes report))]
+    (if (empty? ops) db (recur db rules ops))))
 ```
+
+* **`install`** registers the query of each rule as a view, with
+  [`d/materialise`](views.md#materialise).
+* **`actions`** goes through the rules in order. For each rule it
+  takes the rows that the rule's view gained, calls the rule's action
+  with the new database and each row, and gathers the operations
+  returned.
+* **`fire`** is the loop. One pass through it is a **round**. A round
+  applies a transaction with `d/with`, keeps the new database and
+  collects the actions for the changes in the report. With no
+  operations, the database has **settled** and `fire` returns it.
+  Otherwise the operations are the transaction of the next round.
 
 ## A rule is a query and a function { #rules }
 
-A rule is a map with up to four entries.
+A rule is a map with three entries.
 
 * **`:name`** is a keyword. It becomes the name of the rule's view.
 * **`:query`** is the condition, written as a
@@ -154,21 +166,21 @@ A rule is a map with up to four entries.
 * **`:then`** is the action. It is a function of the database and one
   match, and it returns [transaction operations](transactions.md#transactions).
   It changes nothing itself.
-* **`:undo`** is the action for a match that has gone. It is optional,
-  and [`:undo` acts when a row leaves](rules-acting.md#undo) describes
-  it.
 
 The two rules below manage the stock of a small warehouse. `reorder`
 says that an item whose stock is below its minimum, and which no order
 refers to, gets an order for twice its minimum. `approve` says that an
 order for 100 units or more is marked as awaiting approval. An order
-is an entity of its own, with the item it is for and a quantity.
+is an entity of its own, with the item it is for and a quantity. The
+schema also gives an item a `:status`, which the rules of later pages
+read and write.
 
 ```clojure
 (def stocked
   (-> (d/empty-db {:sku      {:type :string}
                    :stock    {:type :int}
                    :minimum  {:type :int}
+                   :status   {:type :keyword}
                    :item     {:type :ref}
                    :qty      {:type :int}
                    :approval {:type :keyword}})
@@ -203,16 +215,14 @@ is an entity of its own, with the item it is for and a quantity.
 (d/view shop :reorder) ;; => #{}
 ```
 
-`install` registers each query with
-[`d/materialise`](views.md#materialise). Every item is above its
-minimum, so `:reorder` starts with no rows.
+Every item is above its minimum, so `:reorder` starts with no rows.
 
 The action of `reorder` returns a map with no `:db/id`, which
 [creates a new entity](new-entities.md#new-entities). The action of
 `approve` returns a map that names the order it was given, which adds
 a fact to that order.
 
-## The view reports each new match { #matching }
+## The view reports each new match, and `fire` repeats the round { #matching }
 
 A row that entered a rule's view is a match that the transaction
 created, and the report's `:view-changes` lists it. A sale takes the
@@ -251,28 +261,9 @@ entered `:approve`. The action of `approve` asks for one more fact.
 (:view-changes round-3) ;; => {}
 ```
 
-No view gained a row, so no rule has anything to do. The database has
-**settled**.
-
-## `fire` repeats the round until no rule adds anything { #settle }
-
-`fire` does as a loop what the three calls of `d/with` did by hand.
-One pass through the loop is a **round**, and a round does three
-things.
-
-1. **Apply the transaction** with `d/with`, and keep the new database
-   and the report.
-2. **Collect the actions.** `actions` goes through the rules in order.
-   For each rule it takes the rows that the rule's view gained or
-   lost. It calls `:then` with the new database and each row that
-   entered, and `:undo` with each row that left, and gathers the
-   operations returned. A rule that lacks the function is passed over.
-3. **Decide.** With no operations, the database has settled and `fire`
-   returns it. Otherwise the operations become the transaction of the
-   next round, up to a limit of rounds, after which
-   [`fire` throws](rules-acting.md#not-settling).
-
-`fire` reaches the same warehouse in one call.
+No view gained a row, so no rule has anything to do, and the database
+has settled. `fire` does as a loop what the three calls of `d/with`
+did by hand, and reaches the same warehouse in one call.
 
 ```clojure
 (def settled (fire shop rules [{:db/id 102 :stock 40} {:db/id 103 :stock 5}]))

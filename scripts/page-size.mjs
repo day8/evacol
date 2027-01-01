@@ -38,7 +38,6 @@ export const exceptions = [
   ['measurements.md', none, none, 'a record of measured costs: a section for each measurement'],
   ['reverse-indexes.md', none, none, 'the record of one benchmark run and the advice drawn from it: when an index is worth adding, then a table for each query, the load and the memory'],
   ['eav.md', 362, 8, over + '; the first lesson, with an interactive example in each section, and nobody is dividing it yet'],
-  ['rules.md', std, 7, over + ', by one section; nobody is dividing it yet'],
 ]
 
 const table = 'the table in scripts/page-size.mjs'
@@ -46,15 +45,23 @@ const entryFor = name => exceptions.find(([page]) =>
   page.startsWith('*') ? name.endsWith(page.slice(1)) : name === page)
 
 // The lines of a page and its headings of the second level. A line inside a
-// code fence is a line and is never a heading.
+// code fence is a line and is never a heading. A block that folds, from the
+// line that begins <details to the line that begins </details>, is not
+// counted: it holds what a reader opens to run the page, such as the code of
+// the page before, and not what the page explains.
 export function size(markdown) {
-  const lines = markdown.split(/\r?\n/)
-  if (lines.at(-1) === '') lines.pop()
-  let sections = 0
-  for (const { line, place } of fenceLines(markdown)) {
-    if (place === 'outside' && line.startsWith('## ')) sections++
+  let lines = 0, sections = 0, folded = false
+  for (const { line, place } of fenceLines(markdown.replace(/\r?\n$/, ''))) {
+    if (place === 'unclosed') break
+    const text = place === 'outside' ? line : ''
+    if (text.startsWith('<details')) folded = true
+    if (!folded) {
+      lines++
+      if (text.startsWith('## ')) sections++
+    }
+    if (text.startsWith('</details>')) folded = false
   }
-  return { lines: lines.length, sections }
+  return { lines, sections }
 }
 
 // Every page in docs/ or in a folder below it, by its path from docs/.

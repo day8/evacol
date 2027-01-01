@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { checkSource, fences, livePages, marker } from './lesson-check.mjs'
+import { checkSteps, steps } from './rules-steps.mjs'
 
 const root = new URL('../', import.meta.url)
 const dir = new URL('out/tutorial-src/lesson/', root)
@@ -19,8 +20,7 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
   'differential', 'maintain-cancellation', 'maintain-joins',
   'maintain-clauses', 'maintain-sources', 'maintain-aggregates',
   'maintain-closure', 'maintain-pull', 'maintain-windows', 'explain',
-  'derive', 'recursion', 'rules', 'rules-acting', 'rules-fuller',
-  'rules-inferred',
+  'derive', 'recursion', ...steps,
   'datascript',
 ].map(name => `docs/${name}.md`)
 // A page that holds fences of Clojure and is in neither list of pages that
@@ -143,6 +143,9 @@ for (const name of Object.keys(notRun)) {
   }
 }
 
+// The pages of the rules engine build one engine, each from the one before.
+const engine = await checkSteps(name => readFile(new URL(`docs/${name}.md`, root), 'utf8'), faults)
+
 if (faults.length) {
   console.error(faults.join('\n\n'))
   console.error(`\nFAIL the pages are not as the tutorial requires in ${faults.length} place${faults.length === 1 ? '' : 's'}`)
@@ -157,3 +160,4 @@ await emit('runner', `(ns lesson.runner
 `)
 const excused = Object.values(notRun).reduce((sum, [fences]) => sum + fences, 0)
 console.log(`${pages.length} pages are run, ${skipped} fences on them are marked as not run, and ${count(excused)} on ${Object.keys(notRun).length} other pages are not run, each page for a stated reason`)
+console.log(`The rules engine grows over ${engine.length} pages, each from the engine of the page before: ${engine.map(([, lines]) => lines).join(', ')} lines`)
