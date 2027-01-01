@@ -68,8 +68,15 @@
         (when (and (= 102 (:db/id person)) (= attr :salary))
           (select! b person attr))))))
 
-(defn- clauses [q]
-  (vec (rest (drop-while #(not= :where %) q))))
+(defn- clauses
+  "The clauses of :where, which end at the keyword of the next section."
+  [q]
+  (vec (take-while (complement keyword?) (rest (drop-while #(not= :where %) q)))))
+
+(defn- size
+  "How many rows a result holds. The scalar form gives one value, or nil."
+  [result]
+  (cond (coll? result) (count result) (nil? result) 0 :else 1))
 
 (defn- read-query [text]
   (let [input (readers/string-push-back-reader text)
@@ -161,9 +168,9 @@
                          rows (d/q q database)
                          patterns (clauses q)]
                      (.removeAttribute editor "aria-invalid")
-                     (set! (.-textContent counts) (case (count rows)
-                                                   0 "No matches" 1 "1 row" (str (count rows) " rows")))
-                     (set! (.-textContent result) (if (> (count rows) 12)
+                     (set! (.-textContent counts) (case (size rows)
+                                                   0 "No matches" 1 "1 row" (str (size rows) " rows")))
+                     (set! (.-textContent result) (if (> (size rows) 12)
                                                    (str "Showing 12 rows — " (pr-str (vec (take 12 rows))))
                                                    (pr-str rows)))
                      (when (= "managers" (.-id lab))

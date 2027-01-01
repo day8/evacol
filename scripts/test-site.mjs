@@ -74,6 +74,13 @@ async function checkLesson(page) {
   assert.equal(await result('live-query'), '#{[103 "Nora"]}')
   await editor.fill(original.replace('100000', '125000'))
   assert.equal(await result('live-query'), '#{}')
+  // A section after :where holds no clause, and the scalar form gives a value and no rows.
+  await editor.fill(original.slice(0, -1) + ' :order-by ?name :limit 1]')
+  assert.equal(await result('live-query'), '[[101 "Maya"]]')
+  assert.deepEqual(await counts(), [2, 2, 1, 1])
+  await editor.fill('[:find ?e . :where [?e :name "Maya"]]')
+  assert.equal(await result('live-query'), '101')
+  assert.equal(await lab('live-query').locator('strong').innerText(), '1 row')
   const tooMany = '[:find ?e :where ' + '[?e :name ?name] '.repeat(7) + ']'
   for (const bad of [original.slice(0, -1), original + ' []', original.replace(':dept', ':unknown'),
                      original.replace('?e ?name', '?e ?oops'), tooMany]) {
