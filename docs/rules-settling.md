@@ -89,9 +89,10 @@ Evaluate them to run this page by itself.
 
 ## A rule can give itself a new match for ever { #not-settling }
 
-The rule below reads an item's stock and writes back one more. Its
-`:find` includes the stock, so each new value is a new row, and each
-new row asks for another value.
+The rule below reads an item's stock and writes back one more. A
+[match](rules.md#rules) is a row of the result of a rule's query, and
+this rule's `:find` includes the stock. Each new value is therefore a
+new match, and each new match asks for another value.
 
 ```clojure
 (def runaway
@@ -102,9 +103,10 @@ new row asks for another value.
 (def looping (install stocked [runaway]))
 ```
 
-One more bolt sets it going. The round's report has a new row, the
-action asks for a stock of 502, and the transaction that applies it
-has a new row in its turn.
+One more bolt sets it going. The round's report has a row that
+entered, which is a new match. The action asks for a stock of 502, and
+the report of the transaction that applies it has a new match in its
+turn.
 
 ```clojure
 (def round-1 (d/with looping [{:db/id 101 :stock 501}]))

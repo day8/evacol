@@ -1,11 +1,11 @@
-# When a rule acts: once for a row that enters, and `:undo` for a row that leaves
+# When a rule acts: once for each new match, and `:undo` for a match that goes
 
 The [smallest engine](rules.md#engine) acts on the changes to a view,
-not on its contents. A rule's action runs once for a row that enters
-the rule's view. Nothing runs for a row that leaves, so a fact that an
-action added stays when its match has gone. This page gives a rule a
-second function, `:undo`, which the engine calls for a row that
-leaves.
+not on its contents. A rule's action runs once for each new
+[match](rules.md#rules), when the match's row enters the rule's view.
+Nothing runs when the row leaves, so a fact that an action added stays
+when its match has gone. This page gives a rule a second function,
+`:undo`, which the engine calls for a match that goes.
 
 The examples continue with the [warehouse](rules.md#rules) of that
 page: three items, each with a stock and a minimum, and two rules.
@@ -99,13 +99,15 @@ by itself.
 ;; => #{["nut" 100] ["washer" 40]}
 ```
 
-## A rule acts when a row enters its view { #fires-once }
+## A rule acts when a match appears { #fires-once }
 
-An action runs for a row that entered a view. It does not run again
-while the row stays. `approve` relies on this. The order for nuts
-stays in `:approve` for as long as its quantity is 100, yet the rule
-marked it once. When a manager grants the approval, no row enters any
-view, so nothing puts `:pending` back.
+An action runs once for each new match: a row of the result of the
+rule's query, such as `[102 50]` for `reorder`, the nuts and their
+minimum. It does not run again while the match holds. `approve` relies
+on this. The order for nuts stays a match of `approve` for as long as
+its quantity is 100, yet the rule marked it once. When a manager
+grants the approval, no new match appears, so nothing puts `:pending`
+back.
 
 ```clojure
 (def nut-order (ffirst (d/q '[:find ?order :where [?order :item 102]] settled)))
@@ -117,12 +119,13 @@ view, so nothing puts `:pending` back.
 ;; => #{[:granted]}
 ```
 
-A rule acts again when its row leaves and later comes back. The
+A rule acts again when a match goes and later comes back. The
 condition of `reorder` includes "no order refers to the item", so
-placing the order takes the row out of the view. Suppose the washers
-arrive, which removes their order, and a sale on the same day leaves
-15 in stock. That is still below the minimum of 20. The row enters
-`:reorder` again and the rule places a second order.
+placing the order takes the match's row out of the view. Suppose the
+washers arrive, which removes their order, and a sale on the same day
+leaves 15 in stock. That is still below the minimum of 20. The row
+enters `:reorder` again, which is a new match, and the rule places a
+second order.
 
 ```clojure
 (def first-order (ffirst (d/q '[:find ?order :where [?order :item 103]] granted)))
@@ -136,22 +139,24 @@ arrive, which removes their order, and a sale on the same day leaves
 (= first-order second-order) ;; => false
 ```
 
-Two consequences follow from acting on rows that enter.
+Two consequences follow from acting on new matches.
 
-* **`:find` decides what counts as a new match.** A row is its values.
-  `approve` returns the order and leaves the quantity out, so raising
-  the order for nuts from 100 units to 150 produces the same row and
-  the rule stays quiet. Had `:find` included `?qty`, the change would
-  be a new row, and the rule would put `:pending` back over an
-  approval that was granted.
-* **Rows present at installation are not new.** `install` computes
+* **`:find` decides what counts as a new match.** A match is the
+  values of its row. `approve` returns the order and leaves the
+  quantity out, so raising the order for nuts from 100 units to 150
+  produces the same row, and the rule stays quiet. Had `:find`
+  included `?qty`, the change would be a new row and so a new match,
+  and the rule would put `:pending` back over an approval that was
+  granted.
+* **Matches present at installation are not new.** `install` computes
   each view and reports nothing, so a rule does not act on the matches
   that already exist.
   [A session](rules-session.md#present) has such a match wait for the
   first `fire`.
 
 The report for that rise in quantity lists no view. The row of
-`:approve` is the one it was, so no action runs.
+`:approve` is the one it was, so there is no new match and no action
+runs.
 
 ```clojure
 (:view-changes (d/with granted [{:db/id nut-order :qty 150}])) ;; => {}
@@ -181,16 +186,17 @@ An approval of 100 units should not carry over to a different order.
 The action added the fact, and only the rule can say what should
 become of it.
 
-## `:undo` acts when a row leaves { #undo }
+## `:undo` acts when a match goes { #undo }
 
 A rule may hold a fourth entry, **`:undo`**. It is a function of the
-database and a row, as `:then` is, and it returns the operations that
-should follow when the row leaves the view.
+database and a match, as `:then` is, and it returns the operations
+that should follow when the match goes.
 
 `actions` is the one function that changes. It now takes every changed
-row of a rule's view, and calls `:undo` with a row that left and
-`:then` with a row that entered. A rule that lacks the function is
-passed over, so `:undo` is optional. The engine is now 25 lines.
+row of a rule's view, and calls `:undo` with a row that left, which is
+a match that has gone, and `:then` with a row that entered, which is a
+new match. A rule that lacks the function is passed over, so `:undo`
+is optional. The engine is now 25 lines.
 
 ```clojure
 (defn- actions
@@ -223,12 +229,12 @@ because it keeps no record of which facts an action added.
 [Facts that a rule infers](rules-inferred.md) are the ones that the
 engine withdraws by itself.
 
-## Rows that leave come before rows that enter { #order }
+## A match that goes is handled before a new one { #order }
 
-A fact that changes can take one row out of a view and put another in
-within the same round. `sold` below is the warehouse after the sale
-and before any order was placed. Raising the minimum for nuts from 50
-to 60 replaces one row of `:reorder` with another.
+A fact that changes can end one match and begin another within the
+same round. `sold` below is the warehouse after the sale and before
+any order was placed. Raising the minimum for nuts from 50 to 60
+replaces one row of `:reorder` with another.
 
 ```clojure
 (def sold (d/db-with shop [{:db/id 102 :stock 40} {:db/id 103 :stock 5}]))

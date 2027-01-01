@@ -5,7 +5,10 @@ waiting match acts in the next round, and all of them read the same
 database. A rule cannot act before another, so it cannot stop another
 from acting on facts that it was about to change. This page gives a
 rule a **priority**. The matches of the highest priority act first,
-and a match whose row leaves its view while it waits never acts.
+and a match whose row leaves its view while it waits never acts. A
+[match](rules.md#rules) is a row of the result of a rule's query,
+which the engine writes with the rule's name, as
+`[:reorder [102 50]]`.
 
 The examples continue with the warehouse: three items, each with a
 stock and a minimum, the rule `reorder`, which orders twice the
@@ -149,7 +152,7 @@ their operations make one transaction.
 
 `fire` is the one function that changes. `rank` gives a match a sort
 key: the priority, negated so that the highest sorts first, then the
-rule's name and the row, which keep the
+rule's name and the match's row, which keep the
 [fixed order](rules-session.md#order). The batch is the run of matches
 at the front of the sorted list that share a priority. The engine is
 now 52 lines.

@@ -12,7 +12,10 @@ call this
 
 The examples continue with the warehouse: three items, each with a
 stock and a minimum, and the rule `reorder`, which gives an item whose
-stock is below its minimum an order for twice its minimum.
+stock is below its minimum an order for twice its minimum. A
+[match](rules.md#rules) is a row of the result of a rule's query,
+which the engine writes with the rule's name, as
+`[:reorder [103 20]]` for the washers and their minimum.
 
 <details markdown="1">
 <summary>The engine so far, and the warehouse</summary>
@@ -183,7 +186,7 @@ supporting what it inferred. `withdraw` takes such matches out of
 fact that keeps a supporter stays. A fact whose count reaches zero is
 an orphan: `withdraw` returns `[:db/retract e a v]` for it.
 
-`transact` calls `withdraw` with the rows that left. It applies the
+`transact` calls `withdraw` with the matches that have gone. It applies the
 retractions, with what the `:undo` functions asked for, in a further
 transaction before the next round. That transaction is taken in like
 any other, so a match that rested on a withdrawn fact goes in its

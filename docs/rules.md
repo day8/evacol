@@ -109,9 +109,10 @@ applies a transaction and returns a report. The report's
 [`:view-changes`](view-transactions.md#view-changes) maps each view
 that changed to its changed rows, with `1` for a row that entered the
 result and `-1` for a row that left.
-The engine keeps a view for each rule, passes the rows that entered to
-the rules' actions and applies what the actions return, until they
-return nothing.
+The engine keeps a view for each rule. A row that entered a rule's
+view is a new match, and the engine passes each new match to the
+rule's action and applies what the actions return, until they return
+nothing.
 
 The code below is that engine, in 24 lines. It is an example of what
 views make possible and is not part of the library.
@@ -146,9 +147,9 @@ views make possible and is not part of the library.
 * **`install`** registers the query of each rule as a view, with
   [`d/materialise`](views.md#materialise).
 * **`actions`** goes through the rules in order. For each rule it
-  takes the rows that the rule's view gained, calls the rule's action
-  with the new database and each row, and gathers the operations
-  returned.
+  takes the rows that the rule's view gained, which are the rule's new
+  matches, calls the rule's action with the new database and each
+  match, and gathers the operations returned.
 * **`fire`** is the loop. One pass through it is a **round**. A round
   applies a transaction with `d/with`, keeps the new database and
   collects the actions for the changes in the report. With no
@@ -161,8 +162,10 @@ A rule is a map with three entries.
 
 * **`:name`** is a keyword. It becomes the name of the rule's view.
 * **`:query`** is the condition, written as a
-  [query](queries.md#query-shape). Each row of its result is one
-  match.
+  [query](queries.md#query-shape). A match is one row of its result,
+  such as `[102 50]` for the first rule below: item 102 and its
+  minimum of 50. A match rests on several facts at once, here a stock,
+  a minimum and the absence of an order, and is not one of them.
 * **`:then`** is the action. It is a function of the database and one
   match, and it returns [transaction operations](transactions.md#transactions).
   It changes nothing itself.
@@ -234,12 +237,12 @@ nuts down to 40 and the washers down to 5.
 (:view-changes round-1) ;; => {:reorder {[102 50] 1 [103 20] 1}}
 ```
 
-Two rows entered `:reorder`, one for each item that fell below its
+Two rows entered `:reorder`, a match for each item that fell below its
 minimum. The database
 [worked them out from the two facts that changed](differential.md)
 and did not run the query again.
 
-The action of `reorder` asks for one order per row. Applying those two
+The action of `reorder` asks for one order per match. Applying those two
 orders is a second transaction, and it has consequences of its own.
 
 ```clojure

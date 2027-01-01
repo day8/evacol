@@ -126,7 +126,7 @@ when an inferred fact has lost its last reason.
 | Step | What it added | Lines after it |
 | --- | --- | --- |
 | [The smallest engine](rules.md#engine) | A view for each rule, and a loop | 24 |
-| [`:undo`](rules-acting.md#undo) | A function for a row that leaves | 25 |
+| [`:undo`](rules-acting.md#undo) | A function for a match that goes | 25 |
 | [A limit of rounds](rules-settling.md#limit) | An error for rules that never settle | 30 |
 | [A session](rules-session.md#engine) | Matches that wait, matches present at the start, a fixed order | 50 |
 | [Priority](rules-priority.md#priority) | An order among rules, and matches that are cancelled | 52 |
@@ -138,7 +138,8 @@ when an inferred fact has lost its last reason.
 ## A rule and a session, entry by entry { #entries }
 
 A rule is a map. `:name` and `:query` are required, and every function
-takes the database and a row of the rule's view.
+takes the database and a [match](rules.md#rules), which is a row of
+the result of the rule's query.
 
 | Entry | What it is |
 | --- | --- |
