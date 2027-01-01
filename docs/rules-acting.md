@@ -270,26 +270,30 @@ holds the stock it was installed with.
 
 ## What the engine leaves out { #limits }
 
-The engine is a demonstration. An engine that an application could
-depend on, as [Clara](https://www.clara-rules.org/) and
-[O'Doyle Rules](https://github.com/oakes/odoyle-rules) are, does more.
+The 30 lines are the loop and nothing more.
+[A fuller rules engine in 65 lines](rules-fuller.md) adds everything
+below but the notation, and lists
+[what it leaves out](rules-inferred.md#limits) in its turn.
 
+* **Matches already present.** A rule [does not act](#fires-once) on a
+  match that existed at installation. The fuller engine
+  [has such a match wait](rules-fuller.md#present) for the first `fire`.
 * **Withdrawing what a rule added.** A fact that an action added
   outlives its match unless `:undo` removes it. Clara removes it
   without being told, which it calls
-  [truth maintenance](https://www.clara-rules.org/docs/truthmaint/).
+  [truth maintenance](https://www.clara-rules.org/docs/truthmaint/),
+  and the fuller engine does so for
+  [the facts that a rule infers](rules-inferred.md#infer).
   For a fact that should hold exactly while a condition holds, EvaCol
   needs no rule. A [derived attribute](derive.md) is that, and the
   database adds and withdraws its facts without a loop.
 * **Priority.** Every rule with a new row acts in the same round, on
-  the same database. The order of the rules decides only the order of
-  their operations within the round's transaction. No rule can act in
-  an earlier round than another, or prevent another from acting.
-* **Effects.** An action returns facts and nothing else. Sending a
-  request or writing to storage has no place in the loop, and `fire`
-  does not tell the caller which rules acted.
+  the same database. No rule can act in an earlier round than another,
+  or [prevent another from acting](rules-fuller.md#priority).
+* **Effects.** An action returns facts and nothing else, and `fire`
+  does not [tell the caller](rules-fuller.md#effects) which rules acted.
 * **A record of the rounds.** `fire` returns the settled database. It
-  keeps no trace of the transactions that led there, which is what a
-  developer needs when the rules do not settle.
+  keeps no [trace of what led there](rules-inferred.md#log), which is
+  what a developer needs when the rules do not settle.
 * **A notation for rules.** A rule here is a map holding a quoted
   query and a function.
