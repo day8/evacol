@@ -19,9 +19,7 @@ maintained Datalog views.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](https://day8.github.io/evacol/views/)
-  update as the underlying facts change. While EvaCol is independent
-  of re-frame2, it is no coincidence that these views can act as the
-  substrate for re-frame2 subscriptions.
+  update as the underlying facts change.
 * **A capable substrate** for interesting layers, such as a
   [rules engine in 30 lines](https://day8.github.io/evacol/rules/)
   or

@@ -145,7 +145,8 @@ same transaction, too late to matter.
 ## The highest priority acts first { #priority }
 
 A rule may hold an entry **`:priority`**, a number, which is `0` if
-absent. In each round `fire` takes the waiting matches whose rule has
+absent. CLIPS, Drools and Clara call it **salience**. In each round
+`fire` takes the waiting matches whose rule has
 the highest priority and leaves the others waiting. The matches it
 took act as a batch, as before: each reads the same database, and
 their operations make one transaction.

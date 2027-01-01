@@ -26,8 +26,8 @@ query. The engine now writes it with the rule's name, as a pair
 
 The engine differs in what becomes of a match. A new match is not
 acted on at once. It joins the session's `:waiting` set,
-and `fire` decides which waiting matches act next. Five functions
-divide the work.
+and `fire` decides which waiting matches act next. CLIPS and Drools
+call such a set the **agenda**. Five functions divide the work.
 
 * **`session`** registers each rule's query as a view and puts every
   row that a view already holds in `:waiting`, as a match.
