@@ -510,6 +510,8 @@ term. Values of one type are in the order of that type.
 | Numbers | Numeric order. An entity ID is a number. |
 | Strings | By UTF-16 code unit, as JavaScript's `<` compares them. Every capital letter comes before every small letter, so `"Zed"` comes before `"adam"`, and no locale is applied. |
 | Keywords | By the full name as a string, namespace included: `:a/k` comes before `:k`. |
+| Symbols | By the full name as a string, namespace included, as keywords are. |
+| UUIDs | By the text of the UUID as a string. |
 | Vectors and lists | Element by element. Of two that begin alike, the shorter comes first. |
 | Sets and maps | A set by its elements in order, a map by its entries in the order of their keys. |
 
@@ -548,6 +550,7 @@ speak of a match or a row.
 | `Expected :find, :where and one argument for each :in binding` | `:find` or `:where` is missing or empty, `:in` does not begin with `$`, or the arguments are more or fewer than the bindings. | [What an argument may be](#argument-values) |
 | `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, a sorted map, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
 | `Invalid computed query form` | A list of the query is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
+| `A variable cannot be named ?x@1, since @ marks the names that a rule and an or-join give the variables they keep to themselves` | A variable of the query or of its rules has `@` in its name. No reader produces such a name, so a program built it, as `(symbol "?x@1")` does. A symbol of such a name inside a constant vector is refused as well. | [`or-join`](query-or.md#or-join) |
 
 ### `:in` and the arguments { #messages-in }
 
