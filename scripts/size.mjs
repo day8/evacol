@@ -5,8 +5,9 @@ import { chromium } from 'playwright'
 
 // One advanced browser module per build. Measure its exact bytes, including
 // the shared re-frame2 app. The test harness and source maps are excluded.
+// The last build is the query app with DataScript in the place of EvaCol.
 const dir = new URL('../integration/.shadow-cljs/size/', import.meta.url)
-const variants = ['base', 'query', 'live']
+const variants = ['base', 'query', 'live', 'datascript']
 
 async function exercise(browser, variant, bundle) {
   const page = await browser.newPage()
@@ -59,10 +60,10 @@ try {
   await browser.close()
 }
 
-console.log('Three browser checks passed. JavaScript bytes, Node ' + process.version)
+console.log('Four browser checks passed. JavaScript bytes, Node ' + process.version)
 console.log('build,raw,gzip9,brotli11')
 variants.forEach((variant, i) => console.log([variant, ...rows[i]].join(',')))
-for (const [i, j] of [[1, 0], [2, 0], [2, 1]]) {
+for (const [i, j] of [[1, 0], [2, 0], [2, 1], [3, 0]]) {
   const delta = rows[i].map((n, k) => n - rows[j][k])
   console.log([variants[i] + ' minus ' + variants[j], ...delta].join(','))
 }

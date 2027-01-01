@@ -223,11 +223,12 @@ checks that the page does not scroll sideways. It also works the
 string-column explorer and the filters of the offline benchmark
 comparison page.
 
-`npm run size` builds three advanced bundles of a small re-frame2 app.
-Before printing their [sizes](measurements.md#browser-bundle-size), it
-verifies the initial render and four edits in each build offline in
-Chromium. It needs the re-frame2 sources, as the integration check
-does. CI runs it for every pull request, and no size fails the check.
+`npm run size` builds four advanced bundles of a small re-frame2 app,
+the fourth with DataScript in the place of EvaCol. Before printing
+their [sizes](measurements.md#browser-bundle-size), it verifies the
+initial render and four edits in each build offline in Chromium. It
+needs the re-frame2 sources, as the integration check does. CI runs it
+for every pull request, and no size fails the check.
 
 CI also runs the Chromium benchmark, with `npm run bench:browser` and
 `node scripts/bench-browser.mjs --consumers`. That run checks the

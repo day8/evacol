@@ -6,14 +6,14 @@ took between 3.0 ms and 3.1 ms. With one [materialised view](views.md)
 active, 128 edits in one transaction took between 0.4 ms and 0.8 ms.
 A database of 81,920 facts about 32,768 entities retained about
 0.60 MiB. In a small re-frame2 app, the database and a fresh query
-added 43,432 bytes gzipped.
+added 43,678 bytes gzipped, where DataScript added 60,789.
 
 These figures come from EvaCol's own benchmarks, which measure the
 library by itself.
 
-**Measurement conditions.** The timings and the app and playground
-sizes use
-[c77445a](https://github.com/day8/evacol/tree/c77445a).
+**Measurement conditions.** The timings and the playground sizes use
+[c77445a](https://github.com/day8/evacol/tree/c77445a), and the app
+sizes use [8cb258b](https://github.com/day8/evacol/tree/8cb258b).
 All runs used Windows, Intel Core Ultra 9 275HX, Chromium 147.0.7727.15
 and Node 26.13.0, on 1 January 2027. Each timing is the median of five
 runs of its benchmark, or the median across nine pages from three
@@ -484,30 +484,48 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size { #browser-bundle-size }
 
 In this [small re-frame2 app](https://github.com/day8/evacol/tree/main/integration/src/size), the database
-and a fresh query add **43,432 bytes gzipped** to a plain app using maps.
-The database with a live query adds **53,018 bytes gzipped**.
+and a fresh query add **43,678 bytes gzipped** to a plain app using maps.
+The database with a live query adds **53,276 bytes gzipped**. The same
+app with DataScript in the place of EvaCol, and the same fresh query,
+adds **60,789 bytes gzipped**.
 
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 549,105 | 163,262 | 135,812 |
-| App with database and live query | 576,574 | 172,848 | 143,872 |
+| App with database and fresh query | 549,942 | 163,508 | 135,942 |
+| App with database and live query | 577,411 | 173,106 | 143,999 |
+| App with DataScript and fresh query | 700,631 | 180,619 | 147,658 |
+
+The next table takes the plain app away from each of the others, which
+leaves what the database adds. The last column sets the gzipped figure
+beside DataScript's.
+
+| What is added | Raw | gzip 9 | Brotli 11 | gzip 9, against DataScript |
+| --- | ---: | ---: | ---: | ---: |
+| EvaCol with a fresh query | 125,938 | 43,678 | 36,485 | 28% less |
+| EvaCol with a live query | 153,407 | 53,276 | 44,542 | 12% less |
+| DataScript with a fresh query | 276,627 | 60,789 | 48,201 | |
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
 JavaScript bytes under advanced optimisation, excluding source maps
 and HTML. The compiler removes unused code, so the cost in your app
 depends on the features it already uses and the entry points you call.
+DataScript has no maintained views, so its app has no build with a live
+query.
 
 The standalone playground includes the runtime and demo UI.
 It ships 328,803 bytes of JavaScript, 90,585 bytes
 with gzip 9 and 76,700 bytes with Brotli 11. The offline HTML totals
-349,298 bytes before compression. The measurements were taken on
-1 January 2027 with Node 26.13.0, EvaCol `c77445a` and the pinned
-re-frame2 revision in the integration setup.
+349,298 bytes before compression. The playground was measured on
+1 January 2027 with Node 26.13.0 and EvaCol `c77445a`. The two tables
+were measured on the same day with Node 26.13.0, EvaCol `8cb258b`,
+DataScript 1.8.1 and the pinned re-frame2 revision in the integration
+setup.
 
-`npm run size` produces these figures. It needs the same integration
-setup as the subscription benchmark, and `npx playwright install chromium`.
+`npm run size` produces the figures of the two tables. It needs the
+same integration setup as the subscription benchmark, and
+`npx playwright install chromium`.
 The [script](https://github.com/day8/evacol/blob/main/scripts/size.mjs) verifies the initial render and four edits
 in each build offline in Chromium before printing the sizes.
 

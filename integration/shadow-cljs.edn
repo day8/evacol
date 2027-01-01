@@ -1,5 +1,7 @@
 {:source-paths ["src" "../src" "../out/live-pages-src"
                 #shadow/env ["REFRAME2_SRC" "../../re-frame2/implementation/core/src"]]
+ ;; Only the :size-datascript build reads it.
+ :dependencies [[datascript "1.8.1"]]
  :builds
  {:smoke {:target :node-script
           :output-to ".shadow-cljs/smoke.js"
@@ -33,4 +35,12 @@
    :output-dir ".shadow-cljs/size/live"
    :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
    :compiler-options {:optimizations :advanced}
-   :modules {:main {:init-fn size.live/init}}}}}
+   :modules {:main {:init-fn size.live/init}}}
+  ;; The app of :size-query with DataScript in the place of EvaCol.
+  :size-datascript
+  {:target :browser
+   :output-dir ".shadow-cljs/size/datascript"
+   :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+   :compiler-options {:optimizations :advanced
+                      :externs ["datascript/externs.js"]}
+   :modules {:main {:init-fn size.datascript/init}}}}}

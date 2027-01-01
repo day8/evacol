@@ -34,9 +34,10 @@ maintained Datalog views.
   identical. The [differences](datascript.md) are listed, and the test
   suite [cross-checks](testing.md#datascript-cross-checks) query
   results against DataScript.
-* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
-  gzipped JavaScript than DataScript, or about 13% less with
-  materialised views included.
+* **Smaller bundle size.** In a small app, EvaCol adds
+  [about 30% less](measurements.md#browser-bundle-size) gzipped
+  JavaScript than DataScript, or about 12% less with materialised
+  views included.
 
 ## Columnar indexes?
 
