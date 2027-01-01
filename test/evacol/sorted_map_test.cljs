@@ -450,6 +450,25 @@
     (is (= want (d/pull db plain 2)))
     (is (= [want] (d/pull-many db [:name (into {} nested)] [2])))))
 
+(deftest nothing-of-a-caller-is-held-after-a-refusal
+  ;; The check notes a sorted map only while a refused value is asked again
+  ;; for its message, and lets go of it before the error is thrown.
+  (let [db (held)
+        at-rest? #(false? @#'facts/sorted-met)]
+    (is (at-rest?) "before any refusal")
+    (doseq [[label f] [["a transaction" #(d/with db [[:db/add 1 :note odd]])]
+                       ["a load" #(d/db-with (d/empty-db schema) (held-facts {:in odd}))]
+                       ["a value refused for something else" #(d/with db [[:db/add 1 :note [js/NaN odd]]])]
+                       ["a lookup ref" #(d/pull db [:name] [:key odd])]
+                       ["a query" #(d/q [:find '?e :where ['?e :note odd]] db)]
+                       ["an input" #(d/q '[:find ?e :in $ ?v :where [?e :note ?v]] db odd)]
+                       ["a collection input" #(d/q '[:find ?e :in $ [?v ...] :where [?e :note ?v]] db [odd])]
+                       ["a view" #(d/materialise db :v [:find '?e :where ['?e :note odd]])]]]
+      (is (some? (failure f)) label)
+      (is (at-rest?) label))
+    (is (false? (facts/immutable? {:in [odd]})))
+    (is (at-rest?) "the check asked by itself")))
+
 (deftest a-sorted-set-is-stored-as-any-other-set
   ;; A set's = catches the error that a sorted set throws for an element it
   ;; cannot order, so a plain set and a sorted set of other elements are

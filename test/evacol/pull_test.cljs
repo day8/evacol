@@ -212,6 +212,37 @@
                        #(d/pull-many a pattern [1 2 id]))
           [pattern id]))))
 
+(deftest a-sequence-in-a-pattern-is-refused-and-none-of-it-is-read
+  ;; A sequence need not end, so a pattern that holds one is refused before
+  ;; it is hashed or looked up. These count how far they are read, and
+  ;; throw where an endless one would hang.
+  (let [read (volatile! 0)
+        endless #(map (fn [i] (when (< 1000 (vswap! read inc)) (throw (js/Error. "read past 1,000"))) i)
+                      (range))
+        ;; More attributes than an array map holds, so that a lookup hashes its key.
+        wide (d/db-with (d/empty-db (into schema (map (fn [i] [(keyword (str "extra" i)) {:type :int}]))
+                                          (range 8)))
+                        staff)
+        unknown "Unknown attribute"
+        needs "A map in a pull needs a pattern, ... or a depth"]
+    (doseq [db [(db) wide]
+            [message pattern] [[unknown [(endless)]]
+                               [unknown [:name (endless)]]
+                               [unknown [{:boss [(endless)]}]]
+                               [unknown [{(endless) [:name]}]]
+                               [needs [{:boss (endless)}]]
+                               [needs [:name {:boss [:name {:mentor (endless)}]}]]]]
+      (is (fails-with? message #(d/pull db pattern 2)))
+      (is (fails-with? message #(d/pull-many db pattern [1 2]))))
+    (is (zero? @read))
+    ;; A query copies a computed form, with a bound, and refuses an argument
+    ;; that is not plain data, before a pattern in either reaches the pull.
+    (let [q [:find (list 'pull '?e [:name (range)]) :where '[?e :name _]]]
+      (is (fails-with? "Invalid computed query form" #(d/q q wide)))
+      (is (fails-with? "Invalid computed query form" #(d/materialise wide :v q)))
+      (is (fails-with? "Queries and inputs must use immutable finite values"
+                       #(d/q '[:find (pull ?e ?p) :in $ ?p :where [?e :name _]] wide [(range)]))))))
+
 (deftest an-underscore-reads-a-reference-backwards
   (let [a (db)]
     (is (= {:db/id 1 :name "Ada" :_boss #{2}} (d/pull a [:name :_boss] 1)))

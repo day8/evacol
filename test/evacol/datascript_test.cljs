@@ -444,8 +444,7 @@
     ;; The supply has to reach every outcome to be worth running.
     (is (< 3000 (:same @tally)) (pr-str @tally))
     (is (< 500 (:both-refuse @tally)) (pr-str @tally))
-    (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))
-    (println "random comparison" (pr-str @tally))))
+    (is (< 20 (:theirs-refuses @tally)) (pr-str @tally))))
 
 (deftest a-temporary-id-means-what-its-id-means
   ;; A transaction gives the result of the same transaction with the ID
@@ -472,7 +471,6 @@
             (is (= [:ok [facts mark]] [plain (when (= :ok plain) (subvec a 0 2))]) (pr-str tx))
             (is (= [:ok [facts mark]] (outcome #(subvec (run (with-ids named tempids)) 0 2)))
                 (pr-str tx))))))
-    (println "substitution" (pr-str @tally))
     (is (< 8000 (:same @tally)) (pr-str @tally))
     (is (< 2000 (:found @tally)) (pr-str @tally))
     (is (< 2000 (:refused @tally)) (pr-str @tally))))

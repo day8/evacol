@@ -114,7 +114,11 @@ The files of these entries are under `test/evacol/`. `npm test` and
   argument and must come back from a snapshot as a vector. A symbol
   that begins with `?` inside a stored vector must stay a constant
   inside an `or-join`, and a chain of `or-join` clauses whose local
-  variables have many values each must answer as its view does. An
+  variables have many values each must answer as its view does. Two
+  variables of one name in two namespaces must stay two variables
+  among those that an `or-join` or a rule keeps to itself, fresh and
+  as a view, and a variable with `@` in its name must be refused by
+  name in a query, in `:in` and in a rule. An
   `or-join` that lists nothing is checked against queries that hold
   no `or-join`: beside other clauses, nested in a branch and inside
   another of its kind, fresh and as a view through 150 transactions.
@@ -194,6 +198,12 @@ The files of these entries are under `test/evacol/`. `npm test` and
   `d/pull` and `d/pull-many` of seven such patterns beside maps made
   from `*` alone, for one ID and for many, in order, reversed,
   scattered, far apart, repeated and with no facts.
+  A sequence inside a pattern, at the top, in a nested pattern, as
+  the key of a map and as its value, must be refused by `d/pull` and
+  `d/pull-many` in the words of any other entry that is no attribute,
+  on a schema of six attributes and of fourteen, with none of the
+  sequence read. The same sequence in a pull expression of a fresh
+  query, of a view and of an input must be refused as well.
   Other tests
   check that an unchanged row is the same object after another row
   changed, and that a pattern with `*` follows a derived attribute
@@ -565,7 +575,8 @@ listed with what its tests cover.
   of readers, a catch-up that is bounded, the edit budget of skipped
   updates, the warning for a query that no adapter manages, and live
   queries with an `or`, rules, a pulled column, a recursive pull and
-  each form of `:find` that follow edits and let go.
+  each form of `:find` that follow edits and let go, and one whose
+  `or-join` holds two variables of one name in two namespaces.
 * [load_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/load_test.cljs):
   the load of a first batch beside the ordered editor: the two must
   build the same database and fail with the same errors, also where
@@ -633,7 +644,10 @@ listed with what its tests cover.
   maps that follow a refusal go through, the same entries in a plain
   map are stored and read back, and a query refuses a sorted map in
   its text and in each kind of input, as `d/pull` and `d/pull-many`
-  refuse one in a pattern. A sorted set is checked to give, by every
+  refuse one in a pattern. After a refusal by a transaction, a load,
+  a lookup ref, a query, an input or a view, and after the check is
+  asked by itself, the check must hold no sorted map of the caller's.
+  A sorted set is checked to give, by every
   one of those routes, what a plain set of the same elements gives.
 * [string_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/string_test.cljs):
   string columns: `d/string-block`, codes that widen and narrow on a
