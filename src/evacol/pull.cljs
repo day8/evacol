@@ -20,7 +20,7 @@
 
 (declare pull rows)
 
-(defn- backwards
+(defn backwards
   "The attribute that an entry such as :_manager reads from value to
    entity, or nil. A declared attribute of that very name is read as itself."
   [tables x]

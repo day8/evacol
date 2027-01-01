@@ -451,10 +451,15 @@
                      #(d/pull-many a [:name {:boss (list :name)}] [2])))
     (is (fails-with? "Pull expects an attribute vector"
                      #(d/pull a (list :name {:boss [:name]}) 2)))
-    ;; A new attribute gives the same pattern a new meaning.
-    (let [grown (d/closure a :_boss :boss)]
-      (is (= {:db/id 3 :name "Mary" :_boss #{2 1}} (d/pull grown pattern 3)))
-      (is (= {:db/id 3 :name "Mary" :_boss #{4}} (d/pull a pattern 3))))))
+    ;; No new attribute gives the same pattern a new meaning. One that goes does.
+    (is (fails-with? "A derived attribute cannot have the name of a reverse reference"
+                     #(d/closure a :_boss :boss)))
+    (let [own '[:find ?e ?b :where [?e :name _] [(+ ?e 0) ?b]]
+          both (-> (d/empty-db {:name {:type :string}})
+                   (d/derive :_boss {:type :ref} own) (d/derive :boss {:type :ref} own)
+                   (d/db-with [{:db/id 7 :name "Ada"}]))]
+      (is (= {:db/id 7 :name "Ada" :_boss 7} (d/pull both pattern 7)))
+      (is (= {:db/id 7 :name "Ada" :_boss #{7}} (d/pull (d/drop-view both :_boss) pattern 7))))))
 
 (deftest a-sorted-map-is-not-asked-for-the-keys-of-a-compiled-pattern
   ;; A compiled pattern is found again by its hash and then compared with

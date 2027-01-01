@@ -931,14 +931,15 @@
     db
     (let [spec (get-in db [:schema a])
           derived? (contains? (:derived db) a)
-          ;; A derived fact can name an entity that has no stored fact. The
-          ;; mark covers it too, so that no new entity is given its ID.
+          ;; A derived fact can name an entity that has no stored fact, as
+          ;; its entity or as the target of a reference. The mark covers it
+          ;; too, so that no new entity is given its ID.
           top (if derived?
                 (reduce-kv (fn [top [e v] w]
                              (if (pos? w)
                                (do (check-id e)
                                    (check-value spec a v)
-                                   (max top e))
+                                   (max top e (if (= :ref (:type spec)) v 0)))
                                top))
                            0 changes)
                 0)

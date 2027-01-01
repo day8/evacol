@@ -48,20 +48,22 @@ const entryFor = name => exceptions.find(([page]) =>
 // code fence is a line and is never a heading. A block that folds, from the
 // line that begins <details to the line that begins </details>, is not
 // counted: it holds what a reader opens to run the page, such as the code of
-// the page before, and not what the page explains.
+// the page before, and not what the page explains. A line that opens a block
+// and closes it folds nothing, and `folded` says that the page ends inside a
+// block, so that the rest of it was not counted.
 export function size(markdown) {
   let lines = 0, sections = 0, folded = false
   for (const { line, place } of fenceLines(markdown.replace(/\r?\n$/, ''))) {
     if (place === 'unclosed') break
     const text = place === 'outside' ? line : ''
-    if (text.startsWith('<details')) folded = true
+    if (text.startsWith('<details') && !text.includes('</details>')) folded = true
     if (!folded) {
       lines++
       if (text.startsWith('## ')) sections++
     }
     if (text.startsWith('</details>')) folded = false
   }
-  return { lines, sections }
+  return { lines, sections, folded }
 }
 
 // Every page in docs/ or in a folder below it, by its path from docs/.
@@ -85,6 +87,7 @@ export function oversize(pages) {
     const own = { lines: entry?.[1] ?? std, sections: entry?.[2] ?? std }
     const numbered = entry && (Number.isFinite(own.lines) || Number.isFinite(own.sections))
     const past = [], held = [], spare = []
+    if (page.folded) faults.push(`docs/${name} opens a block with <details and never closes it, so the page was not measured from there on.\n  Close the block with </details> at the start of a line.`)
     for (const measure of ['lines', 'sections']) {
       const most = own[measure] ?? ceiling[measure]
       if (page[measure] > most) {

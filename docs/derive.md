@@ -18,7 +18,10 @@ which `name` is both a view and an attribute.
 
 * `name` is a keyword that obeys the
   [rules for a view name](views.md#materialise). It can't be `:db/id`,
-  an existing attribute or an existing view.
+  an existing attribute or an existing view. Nor can it be the name
+  of an existing attribute with an underscore before it, such as
+  `:_manager` beside `:manager`, which a pull pattern reads as a
+  [reverse reference](pull-references.md#reverse).
 * `spec` is a [schema](values.md#schema) entry, such as
   `{:type :double}`. It declares the type of the derived values and
   takes the same options as the entry for a stored attribute except

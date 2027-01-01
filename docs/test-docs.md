@@ -225,7 +225,18 @@ page and anchor. It works the editable queries and the index-order
 selector, follows the redirects from retired URLs, opens the
 playground and the benchmark explorer, steps through both animated
 explainers, confirms that every page is in the sidebar and runs one
-search.
+search. Among the queries it types into the lesson are one with a
+section after `:where`, which must show its window beside the same
+working of its clauses, and one in the scalar form, which must show
+one value and count one row.
+
+A click on a link inside the site swaps the content of the page
+without loading a page, so a page reached by a click is checked as
+well. The check goes from the home page to the lesson by the sidebar,
+away and back, and works the lesson both times: its script has to
+start again each time the page is swapped in. None of those clicks
+may load a page, and a click on an animated explainer, which is a
+page of its own outside the theme, must.
 
 ### A ceiling on the size of a page { #page-size }
 
@@ -235,7 +246,8 @@ page of more than 300 lines, or of more than six sections that begin
 page that long should become two. A block that folds, written
 `<details>`, is not counted: it holds what a reader opens to run the
 page, such as the code of the page before, and not what the page
-explains. A page that is looked up and not
+explains. A block that is opened and never closed fails the check,
+because nothing after it would be counted. A page that is looked up and not
 read through, such as a reference, has no ceiling. A page that is over
 the ceiling and not yet divided is held to the number in the table,
 for the lines or the sections that it is over. Both kinds are listed,

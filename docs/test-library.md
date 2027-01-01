@@ -180,6 +180,14 @@ The files of these entries are under `test/evacol/`. `npm test` and
   transaction report: one for an entity's own attribute, one for each
   map that shows a shared entity, none for a row that leaves, and none
   for an unrelated attribute under a pattern with a reverse reference.
+  A fresh query in the scalar or the tuple form shows one row, and is
+  checked to refuse a value that is no entity ID in a row it does not
+  show, with the message that the same query gives as a view and with
+  a limit. `d/derive` and `d/closure` are checked to refuse a name
+  that a pattern reads as a reverse reference, with a view that pulls
+  it and with none, so that a view, a fresh query and a restored
+  snapshot read one thing; a name with an underscore that reads
+  nothing backwards stays an attribute of its own.
   A stored `false` is checked as a value on each path that reads a
   `get-else`, and a chain of 20,000 references is checked to be
   refused by name in a row. The
@@ -543,8 +551,9 @@ listed with what its tests cover.
 * [allocation_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/allocation_test.cljs):
   new entities, from a map with no `:db/id` and from a negative
   temporary ID, and the allocation mark that says which ID comes next:
-  after a failed transaction, over derived facts, in a snapshot and in
-  a load into an empty database.
+  after a failed transaction, over derived facts and the entities that
+  a derived reference names, in a snapshot and in a load into an empty
+  database.
 * [consumers_test.cljs](https://github.com/day8/evacol/blob/main/test/evacol/consumers_test.cljs):
   projections of several attributes of the entities that match, with
   many-valued attributes and rows of nine entries or more, each set

@@ -73,7 +73,10 @@ accepted.
 
 An underscore turns a reference around only when the schema declares
 no attribute of that exact name. Where a schema declares `:_score`,
-the element `:_score` is that attribute.
+the element `:_score` is that attribute. No attribute can arrive
+later and turn a reverse reference into itself:
+[`d/derive` and `d/closure`](view-reference.md#derive-and-closure)
+refuse the name `:_manager` in a database that has `:manager`.
 
 ## What stands for an entity with no facts { #entities-without-facts }
 

@@ -262,7 +262,9 @@ Does what `d/materialise` does and also stores the result as a
 read-only attribute called `name`. The query must return two columns,
 an entity ID and a value. `spec` is a schema entry for the new
 attribute, as given to `d/empty-db`, without `:upsert?`. Throws when
-`spec` is not a map, when it sets `:upsert?`, when the query does
+`spec` is not a map, when it sets `:upsert?`, when `name` is one that
+a pull pattern reads as a
+[reverse reference](view-reference.md#derive-and-closure), when the query does
 not have exactly two `:find` terms, when one of them is a pull
 expression, when the query asks for a
 [form other than rows](query-forms.md#find-forms), or when it has
