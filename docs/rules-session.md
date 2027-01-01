@@ -19,23 +19,25 @@ The matching is done as before. Each rule's query is a view,
 [`d/with`](transaction-report.md#transaction-report) applies a
 transaction, and the report's
 [`:view-changes`](view-transactions.md#view-changes) marks each row
-that entered a view with `1` and each row that left with `-1`. The
-engine writes a **match** as a pair `[rule row]`, the rule's name and
-a row of its view.
+that entered a view with `1` and each row that left with `-1`. A
+[match](rules.md#rules) is still a row of the result of a rule's
+query. The engine now writes it with the rule's name, as a pair
+`[rule row]` such as `[:reorder [102 50]]`.
 
-The engine differs in what becomes of a match. A row that entered a
-view is not acted on at once. It joins the session's `:waiting` set,
+The engine differs in what becomes of a match. A new match is not
+acted on at once. It joins the session's `:waiting` set,
 and `fire` decides which waiting matches act next. Five functions
 divide the work.
 
 * **`session`** registers each rule's query as a view and puts every
-  row that a view already holds in `:waiting`.
+  row that a view already holds in `:waiting`, as a match.
 * **`ask`** calls functions of the rules. It takes the entries to
   call, such as `[:then]`, and some matches. It returns a map for each
   match, with the match and what each function returned.
 * **`transact`** applies one transaction and takes in its report. A
-  row that entered waits. A row that left stops waiting, if it had not
-  acted. If it had acted, its rule's [`:undo`](rules-acting.md#undo)
+  match whose row entered a view waits. A match whose row left stops
+  waiting, if it had not acted. If it had acted, its rule's
+  [`:undo`](rules-acting.md#undo)
   is asked, and what the `:undo` functions return is applied by a
   further transaction, taken in the same way.
 * **`act`** lets a batch of matches act. They stop waiting, each
@@ -183,8 +185,8 @@ is the session it was before the sale.
 `d/materialise` computes a view and reports nothing, which is why the
 30 lines do not act on a match that existed when the rules were
 installed. `session` reads each new view with
-[`d/view`](views.md#reading-a-view) and puts its rows in `:waiting`,
-where the next `fire` finds them.
+[`d/view`](views.md#reading-a-view) and puts its rows in `:waiting`
+as matches, where the next `fire` finds them.
 
 In `low` the washers are below their minimum before any rule exists.
 The session made from it has that match waiting, and a `fire` with an

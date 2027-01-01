@@ -12,7 +12,9 @@ it alone supported.
 
 The examples continue with the warehouse: three items, each with a
 stock and a minimum, and the rules `reorder`, `approve` and `on-order`
-of the pages before.
+of the pages before. A [match](rules.md#rules) is a row of the result
+of a rule's query, which the engine writes with the rule's name, as
+`[:approve [104]]`.
 
 <details markdown="1">
 <summary>The engine so far, and the warehouse</summary>

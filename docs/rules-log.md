@@ -9,7 +9,9 @@ survive when the rules do not settle.
 
 The examples continue with the warehouse: three items, each with a
 stock and a minimum, and the rules `reorder`, `approve`, `retire` and
-`on-order` of the pages before.
+`on-order` of the pages before. A [match](rules.md#rules) is a row of
+the result of a rule's query, which the engine writes with the rule's
+name, as `[:reorder [103 20]]`.
 
 <details markdown="1">
 <summary>The engine so far, and the warehouse</summary>
@@ -154,7 +156,7 @@ things happened during the last `fire`. An entry is a map.
 
 | Key | What it holds |
 | --- | --- |
-| `:match` | The match, `[rule row]`. |
+| `:match` | The match, `[rule row]`: the rule's name and a row of the result of its query. |
 | `:round` | The round. Round `0` is the caller's transaction, and the rounds in which matches act count from `1`. |
 | `:did` | What became of the match in that round. |
 
@@ -301,8 +303,8 @@ session as it stood at the limit. Its `:log` shows which rule kept
 acting, and its `:waiting` holds the matches that were next.
 
 The rule below reads the stock of the bolts and writes back one more.
-Each new value is a new row, and each new row asks for another value.
-The row for 500 bolts is present at the start, so an empty transaction
+Each new value is a new match, and each new match asks for another value.
+The match for 500 bolts is present at the start, so an empty transaction
 is enough to set the rule going. The limit here is 2 rounds.
 
 ```clojure

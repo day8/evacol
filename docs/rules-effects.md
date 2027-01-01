@@ -15,7 +15,9 @@ The examples continue with the warehouse: three items, each with a
 stock and a minimum, and the rules `reorder`, which orders twice the
 minimum of an item that has fallen below it, `approve`, which marks a
 large order as awaiting approval, and `retire`, which sets the minimum
-of a discontinued item to 0.
+of a discontinued item to 0. A [match](rules.md#rules) is a row of
+the result of a rule's query, which the engine writes with the rule's
+name, as `[:reorder [102 50]]`.
 
 <details markdown="1">
 <summary>The engine so far, and the warehouse</summary>
