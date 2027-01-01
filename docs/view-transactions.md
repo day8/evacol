@@ -80,10 +80,13 @@ redrawn.
 ## `:view-changes` lists the rows that entered and left { #view-changes }
 
 The [report](transaction-report.md#transaction-report) that `d/with`
-returns has two keys for views. `:view-changes` maps each view that
-changed to its changed rows, with `1` for a row that entered the
-result and `-1` for a row that left. A view whose result kept its
-identity is absent.
+returns has two keys for views. `:view-changes` maps each view whose
+underlying rows changed to its changed rows, with `1` for a row that
+entered the result and `-1` for a row that left. A view whose rows
+did not change is absent. (For an unordered
+[tuple or scalar view](view-forms.md#form-identity), a row that is
+not the one currently shown can enter or leave and appear in
+`:view-changes` while `d/view` keeps its identity.)
 
 ```clojure
 (:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))

@@ -39,8 +39,8 @@ a pattern. The query below finds the employees who earn at least
 ;; => #{[101 {:db/id 101 :name "Maya" :dept :engineering}] [103 {:db/id 103 :name "Nora" :dept :sales}]}
 ```
 
-The pattern is any [pull pattern](pull.md#attribute-vector): a list of
-attributes, `*`, a map that [follows a reference](pull-references.md#nested),
+The pattern is any [pull pattern](pull.md#attribute-vector): a vector
+of attributes, `*`, a map that [follows a reference](pull-references.md#nested),
 an underscore that [reads one backwards](pull-references.md#reverse) and
 [three dots that repeat](pull-recursion.md#recursion). A pattern that is wrong
 is rejected with the message that `d/pull` gives for it, before the
@@ -100,8 +100,9 @@ entity. In the query below the IDs are inputs, and 999 names nothing.
 
 A pulled variable must be bound to entity IDs. A row whose value is a
 string, a keyword or any other value that cannot be an ID throws when
-the query runs. A positive whole number is read as an ID whatever
-attribute it came from, as `d/pull` reads any number it is given.
+the query runs. A positive 32-bit integer (up to 4,294,967,295) is
+read as an ID whatever attribute it came from, as `d/pull` reads any
+valid entity ID it is given.
 
 ```clojure
 (try

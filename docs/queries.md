@@ -138,7 +138,9 @@ The entry `%` is no binding: its argument is a set of
   value by the rule for a scalar.
 * **A tuple** is a vector, a list or any other sequence, with an item
   for each position of its binding. Items past the last position are
-  ignored, and an argument with too few items is an error.
+  ignored, and an argument with too few items is an error. A `_` in a
+  tuple or relation binding skips its position; at least one position
+  must name a variable.
 * **A relation** is a collection by the rule above, and each of its
   tuples is a vector, a list or a sequence.
 * **A collection, a tuple and a relation are copied** into a vector on
@@ -273,14 +275,21 @@ since nobody is in Legal and nobody earns 1.
 [input](#argument-values) is, so they are plain immutable data.
 
 **What a call becomes.** A call to a rule of one definition becomes
-the clauses of that definition. A call to a rule of
+the clauses of that definition. Inside `or`, a single-definition rule
+whose body has variables of its own is wrapped in `or-join` so those
+variables stay local to its branch. A call to a rule of
 [several definitions](query-rules.md#rule-definitions) becomes an
 [`or-join`](query-or.md#or-join) that lists the variables of the call
 and has a branch for each definition. When every argument of such a
 call is a constant, the `or-join` lists nothing, and the call is
 [a test of the database](#or-join-test): with the two definitions of
 `senior` that the lesson gives, `(senior 101)` lets every match
-through when Maya, who is entity 101, is senior.
+through when Maya, who is entity 101, is senior. A call may begin
+with `$` for the database, as in `($ well-paid ?e)`, which means the
+same as `(well-paid ?e)`. Outside `not`, passing `_` as an argument
+leaves its head variable as one local variable across the body, so
+repeated occurrences in the body still join with each other rather
+than becoming independent wildcards.
 
 **What is kept between calls.** `d/q` keeps the steps it compiled for
 a query and a set of rules, and
@@ -360,9 +369,10 @@ list of three that is no pull expression are each refused when the
 query is compiled, with `Invalid :find term or unbound variable`.
 
 **The basis.** The [basis](aggregates.md#basis) holds each of these
-variables once: the plain variables of `:find`, the argument of each
-aggregate, and the variables of [`:with`](aggregates.md#with). `:with`
-holds variables that `:in` or `:where` binds, and nothing else.
+variables once: the plain variables of `:find`, the entity variable
+of each pull expression in `:find`, the argument of each aggregate,
+and the variables of [`:with`](aggregates.md#with). `:with` holds
+variables that `:in` or `:where` binds, and nothing else.
 
 **The values.** `count` and `count-distinct` take values of any type.
 The other four functions refuse a value that is not a finite number,
@@ -444,7 +454,10 @@ The rule is about the rows that the query finds, so
 [`:limit` and `:offset`](query-order.md#limit-and-offset) do not relax
 it. They cut a window, and only the entities of the window are pulled,
 yet a row outside the window whose value is not an entity ID throws
-all the same. The window below holds no row at all.
+all the same. (The one exception is an unordered fresh query in the
+tuple or scalar form, which checks and pulls only the single row it
+returns; ordered queries, relation and collection queries, and all
+views check every row.) The window below holds no row at all.
 
 ```clojure
 (try
@@ -546,10 +559,10 @@ speak of a match or a row.
 | --- | --- | --- |
 | `Queries must be vectors` | The query is a list, or some other value that is not a vector. | [Sections](#query-shape) |
 | `Missing query section` | A value stands before the first keyword of the query. | [Sections](#query-shape) |
-| `Unexpected or duplicate query section` | A section is written twice, or a keyword that names no section stands in `:find`, `:with`, `:in` or `:where`. | [Sections](#query-shape) |
+| `Unexpected or duplicate query section` | A section is written twice, or a keyword that names no section stands before any section or in `:find`, `:with`, `:in` or `:where`. | [Sections](#query-shape) |
 | `Expected :find, :where and one argument for each :in binding` | `:find` or `:where` is missing or empty, `:in` does not begin with `$`, or the arguments are more or fewer than the bindings. | [What an argument may be](#argument-values) |
 | `Queries and inputs must use immutable finite values` | The query or an argument holds `nil`, `NaN`, an infinity, a JavaScript array or object, a sorted map, or another value that is not plain immutable data. | [What an argument may be](#argument-values) |
-| `Invalid computed query form` | A list of the query is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
+| `Invalid computed query form` | A list of the query or of its rules is a sequence that a program computed, and it has more than 1,024 items. | [Sections](#query-shape) |
 | `A variable cannot be named ?x@1, since @ marks the names that a rule and an or-join give the variables they keep to themselves` | A variable of the query or of its rules has `@` in its name. No reader produces such a name, so a program built it, as `(symbol "?x@1")` does. A symbol of such a name inside a constant vector is refused as well. | [`or-join`](query-or.md#or-join) |
 
 ### `:in` and the arguments { #messages-in }
@@ -590,11 +603,11 @@ speak of a match or a row.
 | `not takes a pattern. The negation of [(missing? $ ?entity :attribute)] is the pattern [?entity :attribute _]` | A `not` holds a `missing?`. | [`missing?`](query-absence.md#missing) |
 | `Expected [(missing? $ ?entity :attribute)]` | A `missing?` does not hold `$`, an entity and an attribute and nothing more, or an output follows it. | [`missing?`](query-absence.md#missing) |
 | `missing? needs a known attribute` | The attribute of a `missing?` is not declared, or is the name of a view. | [`missing?`](query-absence.md#missing) |
-| `missing? needs a bound entity` | The entity of a `missing?` is a variable that is not yet bound. | [`missing?`](query-absence.md#missing) |
+| `missing? needs a bound entity` | The entity of a `missing?` is `_` or a variable that is not yet bound. | [`missing?`](query-absence.md#missing) |
 | `Expected [(get-else $ ?entity :attribute default) ?value]` | A `get-else` does not hold `$`, an entity, an attribute and a default and nothing more, or it is not followed by exactly one output. | [What `get-else` rejects](#get-else-refusals) |
 | `get-else needs a known attribute` | The attribute of a `get-else` is not declared, or is the name of a view. | [What `get-else` rejects](#get-else-refusals) |
 | `get-else needs a single-valued attribute. A pattern binds each value of a many-valued one` | The attribute of a `get-else` is many-valued. | [What `get-else` rejects](#get-else-refusals) |
-| `get-else needs a bound entity` | The entity of a `get-else` is a variable that is not yet bound. | [What `get-else` rejects](#get-else-refusals) |
+| `get-else needs a bound entity` | The entity of a `get-else` is `_` or a variable that is not yet bound. | [What `get-else` rejects](#get-else-refusals) |
 | `The default of get-else is a value or a bound variable` | The default is a variable that is not yet bound, or `_`. | [What `get-else` rejects](#get-else-refusals) |
 | `get-else binds a variable` | The output of a `get-else` is not a variable. | [What `get-else` rejects](#get-else-refusals) |
 | `get-some is not supported. [(get-else $ ?entity :attribute default) ?value] binds the value of one attribute, or a default` | A clause calls `get-some`. | [What `get-else` rejects](#get-else-refusals) |
@@ -665,7 +678,7 @@ These messages call a term of `:find` an element.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Expected (pull ?entity pattern) in :find` | A pull expression does not hold a variable and a pattern, with or without `$` before them. | [Pull in a query](query-pull.md#pull-in-find) |
-| `A pull pattern is a vector, or an :in variable that is given one` | The pattern is neither a vector nor an input that holds one. | [Pull in a query](query-pull.md#pull-in-find) |
+| `A pull pattern is a vector, or an :in variable that is given one` | The pattern is neither a vector nor an `:in` variable bound to one vector. | [Pull in a query](query-pull.md#pull-in-find) |
 | `A pulled variable must be bound to entity IDs` | A row, inside the window or outside it, holds a value that is not an entity ID in a pulled column. | [Pulled IDs](query-pull.md#pulled-ids) and [every row](#pulled-ids-in-every-row) |
 | `A pulled map nests too deep for a row, which is hashed and compared. Give the recursion a depth, as in {:leader 100}, or read the entity with d/pull. Pattern: [:name {:manager ...}]` | A row of a set holds a map that a recursive pattern nested some thousands of levels deep. | [The depth of a pulled map](#pulled-map-depth) |
 | `A set of pulled maps nests too deep to compare. Give the recursion a depth, as in {:manager 100}.` | A query in a form that takes a map of any depth pulled a set in which two maps of nine keys or more each hold a chain some thousands of levels deep, as `d/pull` would. | [The depth of a pulled map](#pulled-map-depth) and [the rules of a recursive key](pull-reference.md#recursion-rules) |
@@ -756,8 +769,9 @@ the limits and where each is taught.
 | Pull expression | Yes | Yes | [No](derive.md#derive) |
 | `:order-by`, `:limit` and `:offset` | Yes | Yes | [No](view-reference.md#derive-and-closure) |
 
-A derived attribute stores one value for each entity, which is why
-its query returns rows of an entity and a value and no map.
+Each row of a derived attribute becomes an `[entity value]` fact of
+that attribute, which is why its query returns two-column rows of
+plain values, with no form, pulled map or order.
 
 ## What the language omits { #limits }
 
@@ -799,7 +813,9 @@ In `:where`:
   view clause. There is no `not-join` and no `not` around a group of
   clauses. A predicate, an arithmetic expression, a `get-else` or a
   `missing?` inside `not` is rejected with a message that says what
-  `not` takes.
+  `not` takes. Comparison predicates have opposites; the text
+  predicates (`starts-with?`, `ends-with?`, `includes?`) have no
+  opposite and cannot be negated directly in `:where`.
 * **Recursive rules.** A [rule](query-rules.md#recursive-rules)
   cannot call itself, directly or through another rule, so a query
   cannot recurse. The one recursive computation is the

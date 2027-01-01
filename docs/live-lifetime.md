@@ -128,7 +128,8 @@ of its own, and its live query a result of its own.
 
 ## The last subscriber to leave releases the view { #in-an-application }
 
-When the last subscriber unsubscribes, re-frame2 disposes of the
+When the last subscriber unsubscribes, or when the frame itself is
+destroyed with `rf/destroy-frame!`, re-frame2 disposes of the
 reaction and the view is released. A later subscriber gets a new
 reaction, which builds a new view from the facts current at that
 time. The view is also released if the query throws while the view

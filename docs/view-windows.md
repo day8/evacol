@@ -8,21 +8,18 @@ transaction moves rows into and out of the window without sorting the
 result again.** The ten highest salaries, or one page of a sorted
 list, can be kept current in this way.
 
-The examples use the three employees of the staff table. `:manager`
-is a reference to the person an employee reports to. Bob reports to
-Maya, and Nora reports to Bob.
+The examples use the three employees of the staff table.
 
 ```clojure
 (require '[evacol.core :as d])
 
 (def staff
-  (-> (d/empty-db {:name    {:type :string}
-                   :dept    {:type :keyword}
-                   :salary  {:type :int}
-                   :manager {:type :ref}})
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
-                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000 :manager 101}
-                  {:db/id 103 :name "Nora" :dept :sales :salary 105000 :manager 102}])))
+                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+                  {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 ```
 
 ## A view with an order keeps a window of its rows current { #windows }
@@ -53,13 +50,13 @@ moves in when one of the two leaves.
 
 ## A window changes only when a row enters or leaves it { #window-changes }
 
-A row's place depends on its own values and nothing else. A row can
-therefore not move while staying the same row: an employee whose
-salary changes has
-[another row](view-transactions.md#view-changes), which enters as the
-old one leaves. So a window changes only when a row enters or leaves
-it, and `:view-changes` reports all that happened to it as rows with
-`1` and `-1`, as for any view.
+A row's relative order depends on its own values and nothing else.
+An employee whose sorted column changes has
+[another row](view-transactions.md#view-changes), which enters at its
+new position as the old one leaves; an unchanged row shifts index
+only when other rows enter or leave above it. So a window changes
+only when a row enters or leaves it, and `:view-changes` reports all
+that happened to it as rows with `1` and `-1`, as for any view.
 
 ```clojure
 (def bob-up (d/with ranked [{:db/id 102 :salary 110000}]))
@@ -91,9 +88,10 @@ With a [pulled column](view-pull.md#pulled-columns), the window is
 cut first and
 [only its entities are pulled](maintain-windows.md#window-pull). The view
 follows the facts that the maps of the window read. An edit to an
-entity outside the window changes nothing in the result. When a map
-in the window changes, the row that shows it is replaced at its place
-in a new vector, and the other rows are the objects they were.
+entity outside the window changes nothing in the result, unless a map
+inside the window follows a nested reference to that entity. When a
+map in the window changes, the row that shows it is replaced at its
+place in a new vector, and the other rows are the objects they were.
 
 Below, Bob is outside the window and Nora is the second row of it.
 

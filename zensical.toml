@@ -71,7 +71,7 @@ nav = [
       { "Forms, rules and pulls" = "live-results.md" },
       { "Sorted lists and pages" = "live-lists.md" },
       { "Lifetime" = "live-lifetime.md" },
-      { "Cost and status" = "live-cost.md" },
+      { "Live query reference" = "live-cost.md" },
     ] },
   ] },
   { "How it works" = [

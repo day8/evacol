@@ -127,7 +127,9 @@ A value from outside reaches a branch only through the vector, and an
 `:in` input is no exception. A branch that compares against a
 variable it never binds has nothing to compare with. When that
 variable is bound outside the `or-join`, the error names it. Listing
-`?least` in the vector makes the query below valid.
+`?least` in the vector makes the query below valid. In a pattern,
+leaving an outer variable out of the vector causes no error: the
+branch treats it as a new local variable and matches any value.
 
 ```clojure
 (try (d/q '[:find ?name

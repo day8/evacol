@@ -21,12 +21,17 @@ which `name` is both a view and an attribute.
   an existing attribute or an existing view.
 * `spec` is a [schema](values.md#schema) entry, such as
   `{:type :double}`. It declares the type of the derived values and
-  takes the same options as the entry for a stored attribute.
-* `query` has exactly two `:find` terms. The first column of every row
-  is an entity ID and the second is that entity's value. Neither term
-  can be a [pull expression](query-pull.md#pull-in-find): an attribute
-  holds values, and the call throws `A derived attribute cannot hold a
-  pulled map`. The clauses can use
+  takes the same options as the entry for a stored attribute except
+  `:upsert?`, which is refused because a derived attribute is
+  read-only.
+* `query` must be in the relation form with exactly two `:find`
+  terms (no collection, tuple or scalar form, no `:keys`, `:strs` or
+  `:syms`, and no `:order-by`, `:limit` or `:offset`; see
+  [the query reference](queries.md#messages-derive)). The first column
+  of every row is an entity ID and the second is that entity's value.
+  Neither term can be a [pull expression](query-pull.md#pull-in-find):
+  an attribute holds values, and the call throws `A derived attribute
+  cannot hold a pulled map`. The clauses can use
   [`get-else`](query-absence.md#get-else), which gives every entity a value
   where a pattern would leave some without one.
 * `inputs` are the query's [inputs](query-inputs.md#inputs), fixed when
@@ -247,3 +252,10 @@ rows. The database holds them once as the view's result and once in
 the EV table. [`d/snapshot`](transaction-reference.md#snapshot-keys) saves the
 definition without the derived facts, and `d/restore` computes them
 again.
+
+Choose `d/derive` over `d/materialise` when callers need the result
+inside `d/pull` (including `'[*]`), as an indexed pattern in other
+queries, or with `:unique?` / cardinality enforcement on every
+transaction. When only the set of rows is needed, or the result has
+more or fewer than two columns, a form, a pull expression or an
+order, use `d/materialise` to avoid the extra EV table.

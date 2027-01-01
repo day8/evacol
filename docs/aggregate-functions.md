@@ -127,7 +127,9 @@ with a count of zero.
 ;; => #{[:engineering 1]}
 ```
 
-A caller that wants a number reads the empty set as zero.
+A caller that wants a number supplies zero when nothing matches, such
+as `(or (ffirst …) 0)`, or with the
+[scalar form](query-forms.md#find-forms).
 
 ## `sum` and `avg` keep exact totals and round once { #numeric-behaviour }
 

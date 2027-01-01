@@ -89,7 +89,11 @@ The four numbers are the view's
 [`:stage-deltas`](differential.md#stage-deltas), one for the step of
 each clause, and
 [a zero among them](explain.md#reading-the-counts) does not mean that
-the step did no work.
+the step did no work. Replacing Bob's salary emits two changes out of
+Salary (the old salary with −1 and the new salary with +1). On the
+second raise both $105,000 and $115,000 pass `>= 100000`, so once the
+Threshold step drops `?s`, the −1 and +1 for Bob cancel to 0 and Name
+receives nothing.
 
 Because every database value is kept, an edit made from an earlier
 node does not disturb the databases that came after it. A transfer
@@ -121,7 +125,8 @@ fact, so the edit does
 [not advance that view](maintain-sources.md#views-on-views), and
 **View query** shows no numbers for the resulting database.
 
-The display reads the block with `d/string-block`. The source is in
+The display reads the block with
+[`d/string-block`](block-values.md#string-columns). The source is in
 [`core.cljs`](https://github.com/day8/evacol/blob/main/demo/src/playground/core.cljs)
 and
 [`columns.cljs`](https://github.com/day8/evacol/blob/main/demo/src/playground/columns.cljs).

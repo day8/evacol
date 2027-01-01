@@ -26,7 +26,7 @@ forms given there load `example.team` under the alias `team`, install
 the wrapped adapter and leave the reader in the namespace `cljs.user`.
 The `ns` form, the functions and the registrations shown here belong
 to the project's files and are not typed. Every other form is typed,
-with a keyword written `::earners` here typed `::team/earners`.
+with a keyword written `::ranked` here typed `::team/ranked`.
 
 ```cljs
 (ns example.team
@@ -133,9 +133,10 @@ that renders one line does no more work than it does for a page that
 the query cut. The window pulls every person in it, 400 here, where a
 live query for one page pulls that page alone. Its length is
 therefore a choice: long enough for the pages a user is likely to
-reach. The same subscription serves a screen that shows many pages of
-one list at once, where a live query for each page would keep all the
-rows in order once for each.
+reach (an offset past 400 returns `[]` from this subscription). The
+same subscription serves a screen that shows many pages of one list
+at once, where a live query for each page would keep all the rows in
+order once for each.
 
 **For a list that is paged through quickly, run a fresh query for
 each page.** A page that is on screen for a moment gains little from
@@ -159,9 +160,10 @@ the rows and takes the part to show.
 
 The rows carry the sort key. In the integration project, `::by-pay`
 is a row of salary and ID for each person. `::highest-paid` sorts
-those rows and takes a page of them. Its comparator is a simple one,
-which `::ranked` leaves to the query. The pattern is the same for any
-comparator.
+those rows and takes a page of them (note that its arguments are
+`[offset size]`, whereas `::ranked` above takes `[size from]`). Its
+comparator is a simple one, which `::ranked` leaves to the query. The
+pattern is the same for any comparator.
 
 ```cljs
 (rf/reg-sub ::by-pay
@@ -232,7 +234,9 @@ The IDs are a [collection input](query-inputs.md#collection-inputs), and
 the [collection form](query-forms.md#find-forms) returns the maps as a
 vector. That vector has no order, so the last lines put the maps in
 the order of the page. The pattern `[?e :name _]` gives the query its
-`:where`, and passes each ID that still has a name.
+`:where`, and passes each ID that still has a name (so if an entity
+in `::by-pay` could lack `:name`, filter out `nil` from
+`(mapv by-id ids)` or match `:salary` instead).
 
 Only the maps of the page are pulled, and they are kept current. A
 change to a fact that one of them shows replaces that map. A change to
