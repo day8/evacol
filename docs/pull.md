@@ -66,8 +66,8 @@ elements, `*` and `:db/id`, have a meaning of their own.
 
 * **`*`** is the **wildcard**. It asks for every attribute the entity
   has. It is a symbol, so the pattern is quoted to pass it as data:
-  `'[*]`. Attribute names beside it add nothing, since it already
-  covers them.
+  `'[*]`. Declared attributes written plainly beside it add nothing,
+  since it already covers them.
 * **`:db/id`** is always returned. Listing it is allowed and changes
   nothing.
 

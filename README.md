@@ -34,9 +34,11 @@ maintained Datalog views.
   are listed, and the test suite
   [cross-checks](https://day8.github.io/evacol/testing/#datascript-cross-checks)
   query results against DataScript.
-* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
-  gzipped JavaScript than DataScript, or about 13% less with
-  materialised views included.
+* **Small browser bundle.** In a small re-frame2 app, EvaCol adds
+  about
+  [43 KiB gzipped](https://day8.github.io/evacol/measurements/#browser-bundle-size)
+  for the database and fresh queries, or about 53 KiB with live
+  queries.
 
 ## Columnar indexes?
 
@@ -106,7 +108,25 @@ a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
 
-## Acknowledgments
+## Where to start
+
+* **New to EAV or Datalog?** Start with
+  [EAV and Datalog](https://day8.github.io/evacol/eav/), which
+  introduces facts, patterns and joins with interactive examples in
+  the browser.
+* **Already know DataScript or Datomic?** Read
+  [Database values](https://day8.github.io/evacol/values/) for the
+  schema and transaction model, and
+  [Differences from DataScript](https://day8.github.io/evacol/datascript/)
+  for what carries over and what changes.
+* **Want to run examples locally?** Follow
+  [Install and run](https://day8.github.io/evacol/start/) to check
+  the examples or start a ClojureScript REPL.
+* **Want to watch incremental views update?** Open the
+  [browser playground](https://day8.github.io/evacol/playground/)
+  (no installation needed).
+
+## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol
@@ -118,15 +138,19 @@ DataScript.
 
 Use Node.js 24 and JDK 21. From the repository root, run `npm ci` once
 to install the dependencies.
-Start with `npm run tutorial` to check the examples.
+Start with `npm run tutorial` to check the examples. See
+[How EvaCol is tested](https://day8.github.io/evacol/testing/) for
+what each command verifies.
 
 ```sh
 npm run tutorial
+npm run docs:datascript -- --check
 npm test
 npm run test:release
 npm run build
 npx playwright install chromium
 npm run test:browser
+npm run test:datascript
 npm run bench
 npm run bench:browser
 ```
@@ -150,8 +174,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory out/site
 ```
 
 [Open the local site](http://127.0.0.1:8000/) to try the inline Datalog
-query, the standalone playground and the interactive benchmark comparison.
-After editing Markdown or the inline example, run `npm run site:docs`
+examples, the standalone playground and the interactive benchmark comparison.
+After editing Markdown or the inline examples, run `npm run site:docs`
 to reuse the existing playground.
 Add new pages to the navigation in `zensical.toml`.
 

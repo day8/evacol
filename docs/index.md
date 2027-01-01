@@ -34,9 +34,9 @@ maintained Datalog views.
   identical. The [differences](datascript.md) are listed, and the test
   suite [cross-checks](testing.md#datascript-cross-checks) query
   results against DataScript.
-* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
-  gzipped JavaScript than DataScript, or about 13% less with
-  materialised views included.
+* **Small browser bundle.** In a small re-frame2 app, EvaCol adds
+  about [43 KiB gzipped](measurements.md#browser-bundle-size) for the
+  database and fresh queries, or about 53 KiB with live queries.
 
 ## Columnar indexes?
 
@@ -102,7 +102,22 @@ query shapes against DataScript, and
 [Differences from DataScript](datascript.md#not-supported) lists what
 has no equivalent here.
 
-## Acknowledgments
+## Where to start { #where-to-start }
+
+* **New to EAV or Datalog?** Start with
+  [EAV and Datalog](eav.md), which introduces facts, patterns and
+  joins with interactive examples in the browser.
+* **Already know DataScript or Datomic?** Read
+  [Database values](values.md) for the schema and transaction model,
+  and [Differences from DataScript](datascript.md) for what carries
+  over and what changes.
+* **Want to run examples locally?** Follow
+  [Install and run](start.md) to check the examples or start a
+  ClojureScript REPL.
+* **Want to watch incremental views update?** Open the
+  [browser playground](playground.md) (no installation needed).
+
+## Acknowledgements
 
 [Nikita Prokopov](https://github.com/tonsky) created the most excellent
 [DataScript](https://github.com/tonsky/datascript). Without it, EvaCol

@@ -77,7 +77,7 @@ element and the number of elements select the form.
 
 | Edit | `e` | `v` |
 | --- | --- | --- |
-| `{:db/id e :a v …}` | An entity ID, a temporary ID or a lookup ref. Absent or `nil` for a new entity. | A value of the attribute's type. For a many-valued attribute, a vector, a set or a list of such values. For a `:ref` attribute, also a temporary ID or a lookup ref. |
+| `{:db/id e :a v …}` | An entity ID, a temporary ID or a lookup ref. Absent or `nil` for a new entity. | A value of the attribute's type. For a many-valued attribute, a vector, a set or a list of such values (not a lazy sequence; wrap `map` or `for` in `vec` or `set`). For a `:ref` attribute, also a temporary ID or a lookup ref. |
 | `[:db/add e a v]` | An entity ID, a temporary ID or a lookup ref. | One value of the attribute's type. For a `:ref` attribute, also a temporary ID or a lookup ref. |
 | `[:db/retract e a v]` | An entity ID or a lookup ref. | One value of the attribute's type. For a `:ref` attribute, also a lookup ref. |
 | `[:db/retract e a]` | An entity ID or a lookup ref. | |
@@ -95,8 +95,12 @@ These rules hold in every form.
 * **An empty collection in a map asserts nothing.** A map that holds
   nothing else gives a new entity no fact.
 * **A retraction that finds nothing changes nothing.** That covers a
-  fact the database does not hold and an ID with no facts. The
-  attribute and the value of the edit are checked all the same.
+  fact the database does not hold, an ID with no facts for
+  `:db/retract`, and for `:db/retractEntity` an ID with neither facts
+  of its own nor incoming `:ref` facts. (For a dangling reference
+  such as `[103 :manager 999]`, `[:db/retractEntity 999]` still
+  retracts that incoming reference.) The attribute and the value of
+  the edit are checked all the same.
 * **An entity map as the value of a `:ref` attribute is refused.** The
   value does not fit the type.
 
@@ -120,7 +124,8 @@ edit an operation.
 
 ## Where a temporary ID may stand { #temporary-id-rules }
 
-A temporary ID is a negative integer. It may be the `:db/id` of an
+A temporary ID is a negative safe integer (down to
+−9,007,199,254,740,991). It may be the `:db/id` of an
 entity map, the `e` of `[:db/add e a v]` and the value of a `:ref`
 attribute in either of those. Three uses throw.
 
@@ -128,7 +133,7 @@ attribute in either of those. Three uses throw.
 | --- | --- |
 | A temporary ID that is the entity of no fact the transaction adds: one that stands only as a reference, or only as the `:db/id` of a map with no attributes. | `A new entity needs at least one fact` |
 | A temporary ID as the `e` of `:db/retract` or `:db/retractEntity`, or as the value of `[:db/retract e a v]` under a `:ref` attribute. A new entity has nothing to retract. | `A temporary ID cannot be retracted` |
-| A number where the entity goes that is neither an entity ID nor a negative integer: zero, a fraction, or a number above 4,294,967,295. A string and `nil` get the same message, since only a map may leave the ID out. | `Entity IDs must be positive uint32 integers` |
+| A number where the entity goes that is neither an entity ID nor a negative safe integer: zero, a fraction, or a number above 4,294,967,295. A string and `nil` get the same message, since only a map may leave the ID out. | `Entity IDs must be positive uint32 integers` |
 
 ```clojure
 (error-message #(d/with team [[:db/retractEntity -1]]))
@@ -186,14 +191,21 @@ A name that created a new entity is not resolved by creating it. A
 later upsert value can still resolve it to another entity, and the
 names that were resolved to its entity go with it.
 
-In the transaction below, `-1` creates Rae, and her address resolves
-`-2` to her. `-2` cannot then carry Bob's address.
+In the first transaction below, `-1` creates Rae, and her address
+resolves `-2` to her. `-2` cannot then carry Bob's address. In the
+second, `-1` itself carries Bob's address; because `-1` had not been
+resolved to another entity, both `-1` and `-2` resolve to Bob (`102`).
 
 ```clojure
 (error-message #(d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
                                    {:db/id -2 :email "rae@example.com" :dept :sales}
                                    [:db/add -2 :email "bob@example.com"]]))
 ;; => "Upsert values name two entities"
+
+(:tempids (d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
+                             {:db/id -2 :email "rae@example.com" :dept :sales}
+                             [:db/add -1 :email "bob@example.com"]]))
+;; => {-1 102 -2 102}
 ```
 
 ## The six keys of a report { #report-keys }
@@ -298,14 +310,62 @@ ID.
   in a query with a [negation](query-absence.md#negation), and has
   [no row in the storage layout](storage.md#missing-and-repeated-values).
 
+## Sorted maps under `:any` { #sorted-maps }
+
+Under an [`:any` attribute](values.md#schema), a sorted map is
+rejected wherever it stands in a value: as the value itself, as a key
+or a value of a map, or as an element of a vector, a list or a set. A
+database compares the values it holds with `=`, and ClojureScript's
+`=` throws when it looks a key of a plain map up in a sorted map that
+cannot order the key against its own, as `(= {:y 1} (sorted-map 5 1))`
+does. A sorted set is accepted as it is: `=` of a plain set and a
+sorted set gives `false` where that of the two maps throws.
+
+The remedy is for the sorted map itself, wherever it stands.
+`(into {} m)` gives a plain map with the same entries, and the value
+that holds this map in its place is accepted. On a value that only
+holds a sorted map, `into` changes nothing. So the data of the error
+holds the sorted map that was met, under `:sorted`, beside the whole
+value under `:value`.
+
+A value is read from its start, a map by its keys and then by its
+values, and it is rejected for the first thing in it that no value
+may hold. So a value that holds several sorted maps is rejected for
+one of them at a time, and where one sorted map holds another, the
+outer one is met first. A value that holds something else that is
+rejected, such as `NaN`, in a place that is read before its sorted
+map gets `Value does not match the attribute type`, and the sorted
+map is named once that is put right.
+
+```clojure
+(def notes (d/empty-db {:note {:type :any}}))
+(def by-key (sorted-map :b 2 :a 1))
+
+(error-message #(d/db-with notes [[:db/add 1 :note by-key]]))
+;; => "A sorted map cannot be stored, so make it a plain map with (into {} m)"
+
+(vec (d/datoms (d/db-with notes [[:db/add 1 :note (into {} by-key)]]) :note))
+;; => [[1 {:a 1 :b 2}]]
+
+(def found
+  (try (d/db-with notes [[:db/add 1 :note [:x by-key]]])
+       (catch :default error (:sorted (ex-data error)))))
+
+(identical? found by-key) ;; => true
+(vec (d/datoms (d/db-with notes [[:db/add 1 :note [:x (into {} found)]]]) :note))
+;; => [[1 [:x {:a 1 :b 2}]]]
+```
+
 ## Each message, its cause and where it is explained { #messages }
 
 A schema, a transaction or a snapshot that is refused throws an error.
 `ex-message` gives the text in the first column, and `ex-data` gives a
 map that identifies the fault: the attribute, the value, the ID, the
-lookup ref or the edit. For `Schema must be a map` and
-`Expected a sequence of operations` that map is empty. A call that
-throws returns no database.
+lookup ref or the edit. That map is empty for `Schema must be a map`,
+`Expected a sequence of operations`, and `A new entity needs at least
+one fact` when an unnamed map loses all of its facts to a later
+retraction in the same transaction. A call that throws returns no
+database.
 
 ### The schema { #messages-schema }
 
@@ -315,10 +375,10 @@ a snapshot.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Schema must be a map` | The schema is not a map. | [The schema](values.md#schema) |
-| `Invalid or duplicate attribute` | An attribute is not a keyword, or is `:db/id`. `d/derive` gives it for a name the schema already has. | [The schema](values.md#schema) |
+| `Invalid or duplicate attribute` | An attribute is not a keyword, or is `:db/id`. (`d/derive` throws `Invalid or duplicate view name` for an existing attribute name; see [the view reference](view-reference.md#messages).) | [The schema](values.md#schema) |
 | `Invalid attribute specification` | A specification is not a map, its `:type` is missing or is not one of the eight, it has an option other than the five, or `:many?`, `:unique?`, `:upsert?` or `:index?` is not a boolean. | [The schema](values.md#schema) |
 | `An upsert attribute must be unique` | `:upsert?` is set on an attribute that is not `:unique?`. | [Upsert](lookup-refs.md#upsert) |
-| `Expected a positive block size` | `:block-size` is not a positive integer. | [The schema](values.md#schema) |
+| `Expected a positive block size` | `:block-size` is not a positive safe integer. | [The schema](values.md#schema) |
 
 ### The transaction and its edits { #messages-edits }
 
@@ -330,8 +390,8 @@ a snapshot.
 | `Unknown attribute` | An edit or a lookup ref names an attribute that is not in the schema. `d/datoms` gives the same message. | [The schema](values.md#schema) |
 | `Derived attributes are read-only` | An edit names a derived attribute. | [Derived attributes](derive.md#read-only) |
 | `Value does not match the attribute type` | A value does not fit the `:type` of its attribute. `nil` fits no type. Under a `:ref` attribute, the value is not an entity ID, a temporary ID or a lookup ref. The value of a lookup ref is checked in the same way. | [The eight types](values.md#schema) and [absent values](transactions.md#missing-values) |
-| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | A value under an `:any` attribute is a sorted map, or holds one at any depth, as a key or a value of a map or as an element of a vector, a list or a set, and the sorted map is the first thing in the value that is rejected. A value that holds something else that is rejected, such as `NaN`, in a place that is read before its sorted map gets `Value does not match the attribute type`. The value of a lookup ref is checked in the same way. The remedy is applied to the sorted map itself, wherever it stands, and the data of the error holds that map under `:sorted`. | [The eight types](values.md#schema) |
-| `Many-valued map entries require a collection` | In an entity map, the value of a many-valued attribute is not a vector, a set or a list. | [Assertion](transactions.md#assertion) |
+| `A sorted map cannot be stored, so make it a plain map with (into {} m)` | A value under an `:any` attribute is a sorted map, or holds one at any depth, as a key or a value of a map or as an element of a vector, a list or a set, and the sorted map is the first thing in the value that is rejected. A value that holds something else that is rejected, such as `NaN`, in a place that is read before its sorted map gets `Value does not match the attribute type`. The value of a lookup ref is checked in the same way. The remedy is applied to the sorted map itself, wherever it stands, and the data of the error holds that map under `:sorted`. | [Sorted maps under `:any`](#sorted-maps) |
+| `Many-valued map entries require a collection` | In an entity map, the value of a many-valued attribute is not a vector, a set or a list. A lazy sequence such as the result of `map` or `for` is refused; wrap it in `vec` or `set`. | [Assertion](transactions.md#assertion) |
 | `Unique value already in use` | Two entities hold one value of a `:unique?` attribute when the transaction ends. A lookup ref or an upsert value that asks for a value while two entities hold it gets the same message. | [Uniqueness](transaction-report.md#uniqueness) and [how a lookup ref is resolved](lookup-refs.md#lookup-ref-resolution) |
 
 ### Entity IDs, new entities and temporary IDs { #messages-entities }
