@@ -224,6 +224,29 @@ try {
     }
   }
 
+  // A click on a link inside the site swaps the content of the page and loads
+  // nothing, so the lesson has to start again each time its page is swapped
+  // in. An explainer is a page of its own outside the theme, and loads in full.
+  let loads = 0
+  const click = async (label, path) => {
+    await page.locator('.md-sidebar--primary a.md-nav__link', {hasText: new RegExp('^\\s*' + label + '\\s*$')}).first().click()
+    await page.waitForURL(new URL(path, base).href)
+  }
+  await page.goto(base.href, {waitUntil: 'networkidle'})
+  page.on('load', () => loads++)
+  for (const [label, path] of [['EAV and Datalog', 'eav/'], ['Install and run', 'start/'], ['EAV and Datalog', 'eav/']]) {
+    await click(label, path)
+    if (path === 'eav/') {
+      await page.locator('#pay samp').waitFor()
+      await checkLesson(page)
+    }
+  }
+  assert.equal(loads, 0, 'a click in the sidebar loaded a page in full')
+  await page.goto(new URL('block-values/', base).href, {waitUntil: 'networkidle'})
+  const full = page.waitForEvent('load')
+  await click('Animated explainer', 'explainer/columnar-eav.html')
+  await full
+
   await page.goto(base.href)
   const sidebar = await page.locator('.md-nav--primary a[href]').evaluateAll(
     els => els.map(a => a.href))

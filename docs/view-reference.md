@@ -358,8 +358,8 @@ removes its attribute from the database.
 
 | Function | What it adds | What it refuses | Explained in |
 | --- | --- | --- | --- |
-| `d/derive` | It writes the rows of the view back into the database as a read-only attribute. | A query that is not in the relation form with two terms, an entity and a value: a collection, a tuple or a scalar form, `:keys`, `:strs` or `:syms`, a pull expression, and `:order-by`, `:limit` or `:offset`. [The query reference](queries.md#messages-derive) gives each message. | [Derived attributes](derive.md#derive) |
-| `d/closure` | It maintains every pair of entities that one reference attribute joins in one or more steps. | An attribute that is not a reference. It takes no query. | [Transitive closure](recursion.md#closure) |
+| `d/derive` | It writes the rows of the view back into the database as a read-only attribute. | A query that is not in the relation form with two terms, an entity and a value: a collection, a tuple or a scalar form, `:keys`, `:strs` or `:syms`, a pull expression, and `:order-by`, `:limit` or `:offset`. [The query reference](queries.md#messages-derive) gives each message. A name that a pull pattern reads as a [reverse reference](pull-references.md#reverse), such as `:_manager` in a database that has `:manager`. | [Derived attributes](derive.md#derive) |
+| `d/closure` | It maintains every pair of entities that one reference attribute joins in one or more steps. | An attribute that is not a reference, and a name that a pull pattern reads as a reverse reference. It takes no query. | [Transitive closure](recursion.md#closure) |
 
 A derived attribute adds a check to every transaction. The rows of
 its view must fit [the type and the cardinality](derive.md#spec) that
@@ -411,6 +411,7 @@ that brings the row.
 | Message | Cause | Explained in |
 | --- | --- | --- |
 | `Invalid or duplicate view name` | The name given to `d/materialise`, `d/derive` or `d/closure` is not a keyword, is `:db/id`, or is already the name of an attribute or of a view. | [`d/materialise`](views.md#materialise) |
+| `A derived attribute cannot have the name of a reverse reference` | The name given to `d/derive` or `d/closure` begins with an underscore and the rest of it names an attribute of the database, as `:_manager` does beside `:manager` and `:org/_parent` beside `:org/parent`. A pull pattern reads such a name as a reverse reference, and an attribute of that name would change what a pattern already in a view means. The data of the error holds the name under `:attribute` and the attribute it would be read from under `:reference`. | [What `d/derive` and `d/closure` refuse](#derive-and-closure) |
 | `Unknown view` | `d/view`, `d/drop-view` or `d/explain` is given a name under which the database holds no view. | [`d/view`](views.md#reading-a-view) |
 | `View still has dependents` | `d/drop-view` names a view that the query of another view reads. The data of the error holds the name under `:view` and the views that read it under `:dependents`. | [`d/drop-view`](view-composition.md#drop-view) |
 | `Updating view :bosses failed.` followed by the message of the cause | A transaction changed a fact that the view `:bosses` reads, and the view could not be brought up to date. The data of the error is that of the cause, with the name under `:view`. | [A view can reject a transaction](view-transactions.md#views-can-reject-a-transaction) |
@@ -430,6 +431,8 @@ some thousands of entities.
 ```clojure
 (message (fn [] (d/materialise registered :ids '[:find ?e :where [?e :dept :sales]])))
 ;; => "Invalid or duplicate view name"
+(message (fn [] (d/derive staff :_manager {:type :ref} '[:find ?e ?m :where [?e :manager ?m]])))
+;; => "A derived attribute cannot have the name of a reverse reference"
 (message (fn [] (d/view staff :ids)))
 ;; => "Unknown view"
 (message (fn [] (d/drop-view registered :ids)))
