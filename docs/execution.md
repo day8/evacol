@@ -11,22 +11,6 @@ No planner estimates costs or chooses an order for the steps. They
 keep the written order, so the order in which a query is written
 decides how much work it does.
 
-```text
-query + inputs ─▶ plan lookup (compile or reuse)
-                       │
-      ┌────────────────┴────────────────┐
-      ▼ (leading tests fit a strategy)  ▼ (general path)
-  column strategy                   step-by-step bindings
-  (count shortcut / fused count /   (pattern, expression,
-   column aggregate / ID intersect / input, or, get-else)
-   late materialisation)                │
-      └────────────────┬────────────────┘
-                       ▼
-           window (:order-by / :limit / :offset)
-                       ▼
-           batch pull (pull ?e pattern) ─▶ :find form
-```
-
 The examples use three employees. The schema also declares `:manager`,
 a [reference](eav.md#references) to another employee. `staff` holds no
 `:manager` facts. In `org`, Bob reports to Maya and Nora reports to
@@ -71,10 +55,7 @@ of the rule before any step is made.
 `d/q` does not show its steps. A [materialised view](views.md)
 compiles its query with the same compiler, into the same steps, and
 [`d/explain`](explain.md#step-keys) describes each step of a view as a
-map. (`d/explain` shows the compiled steps that a view maintains and
-that `d/q` uses when it runs step by step; it does not show the
-column-scan strategies that `d/q` may substitute for leading clauses.)
-Its `:kind` is `:pattern`, `:expression`, `:or` or `:input`. A
+map. Its `:kind` is `:pattern`, `:expression`, `:or` or `:input`. A
 predicate is an expression, and a `get-else` is described as an `or`.
 The function below registers a query as a view in a database value
 that is thrown away, and returns the kind of each step.
@@ -170,10 +151,11 @@ The bindings move through the steps one at a time. A step hands each
 binding on as it makes it, and the step after it takes that binding
 before the next one is made, so a query keeps no collection of
 bindings between two steps. Its time therefore grows in proportion to
-the bindings that pass through its steps, while its memory stays with
-the rows that reach the end. Two kinds of step do collect the bindings
-that reach them before going on: an `or` step (because every branch
-reads them) and an [`:arranged`](execution-paths.md#arrangements) step.
+the bindings that pass through its steps, and its memory in proportion
+to the rows that reach the end. Two kinds of step do collect the
+bindings that reach them before they go on: an `or` step, because
+every branch reads them, and a step that reads an
+[arrangement](execution-paths.md#arrangements).
 
 `d/q` does not run every step of every query in this way. Where the
 clauses at the start of `:where` only test one entity, it
@@ -181,6 +163,8 @@ clauses at the start of `:where` only test one entity, it
 before it makes a binding, and it may read those columns in another
 order than the written one. That changes the work and never the
 result, which is always the result of running the steps.
+`d/explain` describes the steps, and not what `d/q` does in their
+place.
 
 ## The written order decides the work { #order-costs }
 

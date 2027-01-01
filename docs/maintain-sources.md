@@ -171,23 +171,24 @@ way, and its changed rows are also written to its EV table.
 
 A view whose source changed is advanced, but the change may have
 nothing to join with. Before any step runs, the view asks whether the
-transaction can reach it at all. A changed fact or view row can only
-produce a change through the
+transaction can reach it at all. A changed fact, or a changed row of
+a view that it reads, can only produce a change through the
 [second term of the join rule](maintain-joins.md#which-term), at a
 step that reads its source and holds a binding it joins with. So for
-each step that reads a changed source (an attribute or another view),
-the view looks in the index of the step's left input for a binding
-under the key of each changed row. When no step holds one, nothing
+each step that reads a changed attribute or a changed view, the view
+looks in the index of the step's left input for a binding under the
+key of each changed row. When no step holds one, nothing
 can leave any step. No step runs, and the view's state and result are
 the objects they were. An application with many views pays this one
 search for each view that a transaction passes by.
 
-A view with an [`or`](maintain-clauses.md#or) (including
-[`get-else`](maintain-clauses.md#get-else)) or a
-[pulled column](maintain-pull.md#pulled-columns) does not ask, and
-runs its pipeline: each keeps state that this search does not see. A
-view that keeps [one count for each value](maintain-aggregates.md#value-counts)
-updates its counts directly without running its step.
+A view with an [`or`](maintain-clauses.md#or), a view with a
+[`get-else`](maintain-clauses.md#get-else), which is an `or`, and a
+view with a [pulled column](maintain-pull.md#pulled-columns) do not
+ask, and run their steps: each keeps state that this search does not
+see. A view that keeps
+[one count for each value](maintain-aggregates.md#value-counts) does
+not ask either. It updates its counts and runs no step.
 
 A view that a transaction passes by in this way was still advanced, so
 it has an entry in `:work`, and every count in the entry is zero. For

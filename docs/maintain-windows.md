@@ -5,9 +5,9 @@ A view whose query has
 its pipeline of steps unchanged. The clauses and the projection
 produce the rows of the query as
 [signed changes](differential.md#signed-changes), as for any view. One
-more post-projection [stage](maintain-pull.md) follows the projection.
-It keeps every row in order, and the [window](view-windows.md#windows)
-it cuts from them is the result that the view shows.
+more stage follows the projection. It keeps every row in order, and
+the [window](view-windows.md#windows) it cuts from them is the result that
+the view shows.
 
 A transaction puts its changed rows into the order. It reads the
 window again only when a changed row sorts at or before the end of the

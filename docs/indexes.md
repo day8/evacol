@@ -276,11 +276,11 @@ engineer.
 This upkeep is the price of the index. Loading puts every fact of the
 attribute into a set. Each later edit to the attribute updates a set
 for the old value, the new value or both, on top of the change to the
-EV table (on a many-valued attribute, the index also spares an
-addition the search of an entity's existing
-[many values](block-reuse.md#many-values)). Edits to other attributes
-cost nothing extra. The sets also take memory beside the table, which
-they don't replace.
+EV table. Edits to other attributes cost nothing extra. The sets also
+take memory beside the table, which they don't replace. Against that,
+an addition to an entity with
+[many values](block-reuse.md#many-values) of the attribute is spared
+the search of those values.
 [When a reverse index is worth adding](reverse-indexes.md#when-to-add)
 sets this price against the scans that the index saves.
 

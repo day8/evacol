@@ -154,8 +154,8 @@ Every other kind of step follows from that table.
 | A predicate or an arithmetic expression | None. It reads no table. |
 | An input step | `:given`. Its rows came with the query, and it looks them up by the variables that are already bound. |
 | A negated pattern | By the table. |
-| `missing?` | `:entity` (compiles to a negated pattern `[e a _]`). |
-| `get-else` | None. Described as an `:or` with `:get-else` in `d/explain`; `d/q` reads the attribute's column once per binding. |
+| `missing?` | `:entity`, as the negated pattern `[?e :a _]` that it compiles to. |
+| `get-else` | None. `d/explain` describes it as an `:or` with `:get-else`, and `d/q` reads the attribute's column once for each binding. |
 | A pattern inside a branch of an `or` | By the table, from what is known where the `or` stands and what its branch has bound so far. |
 | A [view clause](queries.md#view-clauses) on a view made by `d/materialise` | `:scan` when none of its columns is known and `:exact` when all are. With some columns known it is always `:arranged`, because such a view has no entity order and no reverse index. |
 | A clause that names a [derived attribute](derive.md#derive) | By the table, because a derived attribute has an EV table. |
@@ -209,27 +209,26 @@ A strategy starts from the
 [membership tests](execution-scans.md#strategies) at the start of
 `:where`. A pattern is not a membership test when it is negated, when
 it reads a view made by `d/materialise`, when its entity is a
-constant, `_` or an `:in` input, when the same variable stands in both
-positions (`[?e :manager ?e]`), or when its value variable is needed
-later by `:find`, by [`:with`](aggregates.md#with) or by another
+constant, `_` or an `:in` input, when one variable stands in both
+positions, as in `[?e :manager ?e]`, or when its value variable is
+needed later by `:find`, by [`:with`](aggregates.md#with) or by another
 clause. A pattern takes at most two predicates. A third predicate on
 the same variable is another clause that needs the value, so the
 pattern is not a membership test.
 
 What happens after the tests are collected depends on the clauses that
-remain and on `:find`. `d/q` checks the shapes below in priority
-order; the first row that matches wins (so ID-only and count-only
-membership queries take their dedicated strategy rather than late
-materialisation).
+remain and on `:find`. `d/q` tries the shapes in the order of the
+table and takes the first that fits, so a query of membership tests
+that returns IDs or a count is not left to late materialisation.
 
 | Shape of the query | Strategy |
 | --- | --- |
 | The membership tests are followed by one pattern that reaches the tested entity through a single-valued reference. `:find` only counts the referring entity. | [Set sizes in the reference's reverse index](execution-shortcuts.md#counts-through-a-reference). |
-| `:find` holds only `sum`, `avg`, `min` or `max` of one value (and optionally `count`), with no `count-distinct`. The membership tests, if any, are followed by the one pattern that binds that value from an `:int`, `:long` or `:double` column (single-valued after membership tests; unbound entity when none precede it). `sum`, `avg` and `count` also require the entity in the counting basis (e.g. `:with ?e` or `(count ?e)`). | A [column aggregate](execution-counts.md#column-aggregates). |
+| `:find` holds only `sum`, `avg`, `min`, `max` and `count` of one value. The membership tests, if any, are followed by the one pattern that binds that value from an `:int`, `:long` or `:double` column. [The limits of a column aggregate](execution-counts.md#column-aggregates) name the queries of this shape that run step by step. | A [column aggregate](execution-counts.md#column-aggregates). |
 | One pattern binds a value and every other clause is a membership test. `:find` is that value with counts of the entity. | A [count for each value](execution-shortcuts.md#counts-for-each-value), [fused with the test](execution-counts.md#lined-up-blocks) where it can be. |
 | Every clause is a membership test. `:find` is the entity variable. | [ID intersection](execution-scans.md#id-intersection). |
 | Every clause is a membership test. `:find` holds only `(count ?e)` or `(count-distinct ?e)`, alone or beside `:in` inputs. | A [count shortcut](execution-shortcuts.md#count-shortcuts) or a [fused count](execution-counts.md#fused-counts) where one applies. Otherwise the length of the intersected array of IDs. |
-| `:find` has no [aggregate](aggregates.md). Every clause is a positive pattern on a single-valued stored attribute of one unbound entity variable (binding distinct value variables, each with at most two scannable predicates directly after it), or a `get-else` on that same entity. | [Late materialisation](execution-results.md#late-materialisation). |
+| `:find` has no [aggregate](aggregates.md). Every clause is a pattern on a single-valued stored attribute of one entity variable, a scannable predicate on the value of the pattern before it, or a `get-else` on the same entity. | [Late materialisation](execution-results.md#late-materialisation). |
 | Anything else. | ID intersection over the leading membership tests. Each surviving ID starts one binding, and the remaining steps run step by step. With no leading membership test, the whole query runs step by step. |
 
 Two strategies read a column later than the query writes it. Late
@@ -254,17 +253,17 @@ A query that begins with a
 use the strategies of [the table of shapes](#strategy-by-shape) as
 well. When the clauses that follow the input start with a membership
 test, `d/q` can run those clauses once for each distinct element or
-tuple, with it bound as a constant, and unite the answers. The other
+tuple, with its values as constants, and unite the answers. The other
 way is a single pass: the elements become bindings, and the first
 pattern joins them all at once, as any [step](execution.md#clause-order)
 does. The runs give each element a strategy of its own, and the single
 pass reads the pattern's column once however many elements there are.
-`d/q` chooses by what one run reads and what it builds, counting
-distinct elements (or tuples).
+`d/q` chooses by what one run reads and what it builds, and by the
+number of distinct elements or tuples.
 
 | What each run does | Distinct elements that get a run each |
 | --- | --- |
-| Tests an attribute with a [reverse index](indexes.md#reverse-index) (`:index? true`), so an equality reads only the matching rows. | Any number. |
+| Tests an attribute declared with `:index? true`. An equality then reads only the matching rows, from the [reverse index](indexes.md#reverse-index). | Any number. |
 | Scans a numeric or a string column and only counts the matches. | Up to 64. |
 | Scans a string column and builds rows, other aggregates or IDs. | Up to 32. |
 | Scans a numeric column and builds rows or other aggregates. | Up to 16. |

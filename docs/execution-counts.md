@@ -5,9 +5,7 @@ are [membership tests](execution-scans.md#strategies) and its `:find`
 is a count, `d/q` counts the values that pass while it scans them.
 When it aggregates one numeric value, it folds the aggregate from the
 column of that value. Neither writes an array of entity IDs or builds
-a binding on the way. (Before running a fused scan, `d/q` first checks
-whether a [count shortcut](execution-shortcuts.md#count-shortcuts) can
-answer the count without scanning at all.)
+a binding on the way.
 
 The examples use three employees.
 
@@ -31,15 +29,15 @@ and no row is built on the way. Combining the two operations in one
 pass is called **operator fusion**.
 
 `d/q` fuses a count in four cases. The second and third are built on
-an **integer test**, a membership test with a single comparison of an
-`:int` attribute with a number (not an exact match on an indexed
-attribute).
+an **integer test**, a membership test that compares an `:int`
+attribute with a number once. An exact value of an indexed attribute
+is not an integer test.
 
 | `:where` holds | `:find` holds | What the pass does |
 | --- | --- | --- |
 | One membership test on a single-valued attribute: an `:int`, `:long`, `:double` or `:ref` column compared with a number, or `=` or `not=` on a `:string`, `:keyword`, `:any` or `:boolean` attribute | `(count ?e)` | Counts the matching values in the V column. On a column with a dictionary it finds the value's code in each block and counts the rows that hold it. The E column is not read. |
 | An integer test and an exact value of a second attribute | `(count ?e)` | Tests the integer and the second attribute's code at each position together. |
-| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the value (or code) at that position. |
+| An integer test and a pattern that binds another attribute's value | That value and `(count ?e)` | Adds each matching position to the counter for the value or the code at that position. |
 | One membership test with two predicates on a single-valued `:int`, `:long`, `:double` or `:ref` column: a lower bound, `>` or `>=`, and an upper bound, `<` or `<=`, each against a number | `(count ?e)` | Counts the values that pass the lower bound, counts the values that the upper bound turns away, and subtracts. Each count is a pass of the first case. |
 
 For example, the first query below is the first case on a number
@@ -198,8 +196,8 @@ asks for the two extremes, which need no `:with`.
 ;; => #{[95000 120000]}
 ```
 
-**Limits.** For these aggregates, a grouping variable runs step by
-step, and so does `count-distinct` on the aggregated value. A `sum`,
+**Limits.** Among these aggregates, a query with a grouping variable
+runs step by step, and so does a `count-distinct` of the value. A `sum`,
 an `avg` or a `count` whose basis lacks the entity is over the
 distinct values and runs step by step. So does an aggregate of a
 `:ref` or a non-numeric attribute, and one of a many-valued attribute

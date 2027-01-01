@@ -353,7 +353,8 @@ rendering.
 
 In this run the saving on each raise repaid the cost of building the
 view after an estimated 11 edits and reads: 6 ms, divided by the
-0.592 ms (from the unrounded timings) that each read of the view saved.
+0.592 ms that each read of the view saved, a figure from the timings
+before they were rounded.
 [The comparison](datascript-benchmarks.md#when-a-maintained-view-pays-off)
 works the same figure out beside its tables.
 
@@ -438,11 +439,11 @@ A window of 2,000 rows that each hold a pulled map costs 0.22 ms, and
 for each. A short window shows none of this: a window of 20 of the
 same rows costs 34 µs as rows and 35 µs as maps under `:keys`.
 
-These two tables are local earlier runs than the timings under
+These two tables are from earlier runs than the timings under
 Measurement conditions. The first was recorded on 29 December 2026 at
 [f145e86](https://github.com/day8/evacol/tree/f145e86) and the second
-on 30 December 2026. For the reproducible browser window suite, run
-`npm run bench:datascript -- --suite ordered`.
+on 30 December 2026. `npm run bench:datascript -- --suite ordered`
+runs the window workloads of the comparison with DataScript.
 
 ## Arrangements shared between live queries { #sharing-live-indexes }
 

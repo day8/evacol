@@ -141,9 +141,9 @@ these two keys.
 * **`:stage-deltas`** is a vector with one number for each step, in
   the order of the steps. Each number counts the changes that left the
   step: the distinct bindings in its output. In the name of the key, a
-  stage is a pipeline step and a delta is a change (post-projection
-  stages such as [pulled columns](maintain-pull.md) and
-  [windows](maintain-windows.md) are not counted here).
+  stage is a step and a delta is a change. What follows the
+  projection, a [pulled column](maintain-pull.md) or a
+  [window](maintain-windows.md), has no number here.
 * **`:output-count`** is the number of result rows that entered or
   left the view. A row that is replaced counts twice, once as the row
   that left and once as the row that entered.

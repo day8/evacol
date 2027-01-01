@@ -29,10 +29,10 @@ no facts yet.
 
 The attribute's `:type` in the [schema](values.md#schema) decides how
 a block stores V. A number goes into a typed array whose width the
-type fixes. A `:boolean` fills a `Uint8Array` of `0`/`1` codes paired
-with a fixed two-entry dictionary `[false true]`. A keyword, an `:any`
-value or a repeated string goes into the block's dictionary once, and
-the V column holds a code for each row.
+type fixes. A keyword, an `:any` value or a repeated string goes into
+the block's dictionary once, and the V column holds a code for each
+row. A boolean is held as a code as well, and the dictionary of its
+block is always `[false true]`.
 
 A **dictionary** is one block's list of its distinct values. A
 **code** is the position of a value in that list, held as an unsigned
@@ -44,7 +44,7 @@ integer in the narrowest typed array that fits.
 | `:ref` | Positive ID in a `Uint32Array` | 4 |
 | `:long` | Safe integer in a `Float64Array` | 8 |
 | `:double` | Finite number in a `Float64Array` | 8 |
-| `:boolean` | `0`/`1` codes in a `Uint8Array` with a fixed two-entry dictionary `[false true]` | 1 |
+| `:boolean` | Code `0` or `1` in a `Uint8Array`, for the dictionary `[false true]` | 1 |
 | `:string`, all distinct in this block | One JavaScript string reference per row | 0 |
 | `:keyword`, `:any`, `:string` with repeats | Unsigned index into a block-local dictionary | 1, 2 or 4 |
 

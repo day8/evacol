@@ -34,9 +34,9 @@ and names of engineers with pay ≥ 100. Ada (ID 1) gets a raise from 120 to 121
    Copy the pay block's V buffer. Ada still has the same set of attributes,
    so the [directory](src/evacol/directory.cljs) stays shared.
 3. `finish` updates join indexes and calls `step-plan` for each view.
-   In `flow/advance`, both pay values pass. Once `flow/settle` drops
-   pay (according to `:retain`, set by `query/prune-bindings`), the
-   two changes cancel. The name lookup has no work.
+   In `flow/advance`, both pay values pass. `flow/settle` then drops
+   pay, which `query/prune-bindings` left out of the step's `:retain`,
+   and the two changes cancel. The name lookup has no work.
 
 The report's `[:work :staff :stage-deltas]` counts changed bindings per stage.
 
