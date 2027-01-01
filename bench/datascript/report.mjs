@@ -292,9 +292,10 @@ function faster({win, ratio}) {
   if (win === 'tie') return 'Equal'
   return `${win === 'ec' ? 'EvaCol' : 'DataScript'} ${Number(ratio.toPrecision(3))}×`
 }
-function table(headers, rows) {
+// The first `text` columns hold words and the rest hold figures.
+function table(headers, rows, text = 1) {
   const line = cells => `| ${cells.join(' | ')} |`
-  return [line(headers), line(headers.map((_, i) => i ? '---:' : '---')), ...rows.map(line)].join('\n')
+  return [line(headers), line(headers.map((_, i) => i < text ? '---' : '---:')), ...rows.map(line)].join('\n')
 }
 function sections(rows, info) {
   const get = (s, op, n = suites[s].at(-1)) => {
@@ -319,6 +320,23 @@ function sections(rows, info) {
   return {
     run: `${info.date} · [EvaCol ${info.commit.slice(0,7)}](https://github.com/day8/evacol/tree/${info.commit}) · DataScript ${info.datascript} · Chromium ${info.chromium}`,
     overview: `Of ${paired} paired cases, EvaCol had the lower median in **${group('ec')}**, DataScript in **${group('ds')}**, and ${group('tie')} tied. Another ${group('single')} measured EvaCol alone.`,
+    // One case for each kind of work, from EvaCol's widest lead to DataScript's.
+    summary: table(['Kind of work', 'Measured case', 'EvaCol', 'DataScript', 'Lower time'],
+      [['A count', 'people', 'salary-count'],
+        ['A count for each group', 'employees', 'count-unindexed-16'],
+        ['Records with the records they refer to', 'nested', 'leader-1024'],
+        ['Several conditions on one entity', 'people', 'q4'],
+        ['A bulk load', 'employees', 'load'],
+        ['Records by ID', 'people', 'pull-40-scattered'],
+        ['A large result', 'people', 'qpred1'],
+        ['A join between entities', 'joins', 'follows'],
+        ['A join with a large result', 'joins', 'all-follows'],
+        ['A recursive closure, built from nothing', 'graphs', 'wide-7x3-build'],
+        ['One person to a transaction', 'writes', 'add-person'],
+        ['One removal to a transaction', 'writes', 'retract-scattered']]
+        .map(([kind, s, op]) => [kind, get(s, op)])
+        .sort(([, x], [, y]) => (y.win === 'ec' ? y.ratio : -y.ratio) - (x.win === 'ec' ? x.ratio : -x.ratio))
+        .map(([kind, r]) => [kind, r.label, ...times(r), faster(r)]), 2),
     people: comparison('people', ['q1', 'q2', 'q3', 'q4', 'q4-early', 'q5-miss', 'q5-hit'], true),
     joins: comparison('joins', Object.keys(labels.joins), true),
     salary: comparison('people', ['salary-count', 'salary-ids', 'qpred1', 'qpred2'], true),

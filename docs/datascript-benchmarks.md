@@ -1,23 +1,40 @@
 # EvaCol and DataScript timed on the same workloads { #evacol-vs-datascript }
 
-**EvaCol was faster on every fresh query, on grouped counts and on
-bulk loads in this run. DataScript was faster at individual inserts
-and removals, and by less than a tenth at building the closure of
-the two larger trees.**
-Counting the salaries above $50,000 among 20,000 people took
-0.01797 ms in EvaCol and 13.6 ms in DataScript. Loading 16,384
-employees in a single transaction took 15.4 ms in EvaCol and 175 ms
-in DataScript. Fetching 1,024 people together with their leaders took
-0.1125 ms in EvaCol and 2.3 ms in DataScript. Creating 1,024 people
-with temporary IDs in one transaction took 2.5 ms in EvaCol and
-46 ms in DataScript. Updating 1,024 people from maps keyed by a
-unique email address took 9 ms in EvaCol and 21.3 ms in DataScript.
-Finding the people with any of 16 surnames among 20,000 took 5.25 ms
-in EvaCol and 8.7 ms in DataScript.
-Adding 1,024 people with one transaction per person took 26.5 ms in
-EvaCol and 21.1 ms in DataScript. The biggest
-differences came from how much of the answer the caller needed and
-whether it could reuse work from a previous query.
+**EvaCol had the lower time on every query, every fetch of records,
+every bulk load and every batched write in this run. DataScript had
+the lower time where each transaction adds or removes one person or
+one fact, and by less than a tenth at building the closure of the two
+larger trees.**
+
+The size of EvaCol's lead follows how much of an answer it can take
+straight from its columns. A count builds no rows, and came back
+hundreds of times sooner. A query on one entity that returns a few
+thousand rows was 3 to 13 times quicker. A join from one entity to
+another was 1.4 to 4 times quicker, and the lead was smallest where
+the result was largest: by then both libraries spend most of their
+time building rows.
+
+The table has one case for each kind of work, at the largest size
+measured, in order from EvaCol's widest lead to DataScript's.
+
+<!-- results:summary -->
+
+| Kind of work | Measured case | EvaCol | DataScript | Lower time |
+| --- | --- | ---: | ---: | ---: |
+| A count | Count salaries above $50,000 | 0.01797 ms | 13.6 ms | EvaCol 757× |
+| A count for each group | Count employees in 16 teams without an index | 0.02969 ms | 20.2 ms | EvaCol 680× |
+| Records with the records they refer to | Fetch 1,024 people, each with their leader | 0.1125 ms | 2.3 ms | EvaCol 20.4× |
+| Several conditions on one entity | Return IDs, surnames and ages for men named Ivan | 0.65 ms | 8.2 ms | EvaCol 12.6× |
+| A bulk load | Load employees in a single transaction | 15.4 ms | 175 ms | EvaCol 11.4× |
+| Records by ID | Fetch 40 scattered IDs | 6.641 µs | 57.81 µs | EvaCol 8.71× |
+| A large result | Return IDs and salaries above $50,000 | 2.8 ms | 9.8 ms | EvaCol 3.5× |
+| A join between entities | Find the people an Ivan follows | 2.8 ms | 7.1 ms | EvaCol 2.54× |
+| A join with a large result | Return every follow with the age of the person followed | 21.2 ms | 30.6 ms | EvaCol 1.44× |
+| A recursive closure, built from nothing | Tree of depth 7, 3 children • build | 62.7 ms | 57.8 ms | DataScript 1.08× |
+| One person to a transaction | Add people, one transaction per person | 26.5 ms | 21.1 ms | DataScript 1.26× |
+| One removal to a transaction | Remove odd IDs individually in scattered order | 20.3 ms | 13 ms | DataScript 1.56× |
+
+<!-- /results:summary -->
 
 Both libraries did the same work on the same data, in one optimised
 ClojureScript build in headless Chromium.

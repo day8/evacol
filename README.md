@@ -3,24 +3,42 @@
 [![Tests](https://github.com/day8/evacol/actions/workflows/test.yml/badge.svg)](https://github.com/day8/evacol/actions/workflows/test.yml)
 
 **EvaCol** is a ClojureScript library that provides an immutable,
-in-memory entity–attribute–value (EAV) database with incrementally maintained
-Datalog views.
+in-memory EAV (entity–attribute–value) database with incrementally
+maintained Datalog views.
 
 > [!WARNING]
-> This is currently just a prototype (with promise)
+> Currently an alpha prototype, but showing considerable promise.
 
 ## What's interesting?
 
-* **Fast queries and bulk loads** via a
+* Implements a
   [~~novel~~](https://day8.github.io/evacol/novel/)
-  columnar index. See the
-  [timings against DataScript](https://day8.github.io/evacol/datascript-benchmarks/).
+  columnar index structure which provides
+  [sizzling speed](https://day8.github.io/evacol/datascript-benchmarks/)
+  and a compact memory representation.
 * **Incrementally maintained Datalog queries.** Drawing on ideas from
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](https://day8.github.io/evacol/views/)
   update as the underlying facts change. While EvaCol is independent
   of re-frame2, it is no coincidence that these views can act as the
   substrate for re-frame2 subscriptions.
+* **A capable substrate** for interesting layers, such as a
+  [rules engine in 30 lines](https://day8.github.io/evacol/rules/)
+  or
+  [re-frame2 subscriptions](https://day8.github.io/evacol/re-frame2/).
+* **Database as a value.** Every transaction returns a new database
+  value that
+  [shares its unchanged blocks](https://day8.github.io/evacol/block-updates/)
+  with the old one.
+* **Familiar DataScript-style API.** Substantially similar, but not
+  identical. The
+  [differences](https://day8.github.io/evacol/datascript/)
+  are listed, and the test suite
+  [cross-checks](https://day8.github.io/evacol/testing/#datascript-cross-checks)
+  query results against DataScript.
+* **Smaller bundle size.** In a small app, EvaCol adds about 30% less
+  gzipped JavaScript than DataScript, or about 13% less with
+  materialised views included.
 
 ## Columnar indexes?
 
@@ -89,13 +107,6 @@ treats the database as an immutable value. The test suite
 a fixed set of query shapes against DataScript, and
 [Differences from DataScript](https://day8.github.io/evacol/datascript/#not-supported)
 lists what has no equivalent here.
-
-## re-frame2
-
-With the optional
-[adapter](https://day8.github.io/evacol/re-frame2/#adapter),
-a Datalog query becomes a re-frame2 subscription that stays current as
-the facts change.
 
 ## Acknowledgments
 
