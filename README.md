@@ -75,7 +75,7 @@ holds the current facts, answers Datalog queries over them and keeps
 the results of named queries current as the facts change. Everything
 else is left to the application. The limits are these.
 
-* **A prototype.** The API is experimental and can change.
+* **An alpha prototype.** The API is experimental and can change.
 * **Memory only.** There is no server, no persistent log and no file
   on disk. A program that wants to keep a database stores the plain
   data returned by
