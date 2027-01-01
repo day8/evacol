@@ -232,7 +232,7 @@
           (mapv
            (fn [branch]
              (let [id (when join? (vswap! ids inc))
-                   local (fn [v] (if (contains? listed v) v (symbol (str (name v) "@" id))))
+                   local (fn [v] (if (contains? listed v) v (symbol (namespace v) (str (name v) "@" id))))
                    steps
                    (if-not join?
                      (compile-branch env bound branch clause)
@@ -494,12 +494,14 @@
             (#{:limit :offset} part) (amount part)))))))
 
 (defn- data-query [query]
-  (if (facts/immutable? query)
-    query
-    (let [copy (realise-form query)]
-      (when-not (facts/immutable? copy)
-        (fail (or (window-fault copy) "Queries and inputs must use immutable finite values") :query))
-      copy)))
+  (let [copy (if (facts/immutable? query) query (realise-form query))]
+    (when-not (or (identical? copy query) (facts/immutable? copy))
+      (fail (or (window-fault copy) "Queries and inputs must use immutable finite values") :query))
+    ;; No reader produces such a name, and it would meet one that is given here.
+    (when-some [v (first (filter #(str/includes? (name %) "@") (live-variables copy)))]
+      (fail (str "A variable cannot be named " v ", since @ marks the names that a rule and an or-join"
+                 " give the variables they keep to themselves") v))
+    copy))
 
 (defn- whole
   "What the :limit or the :offset section, k, asks for: the whole number,

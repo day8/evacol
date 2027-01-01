@@ -173,7 +173,7 @@
           bodies
           (mapv (fn [{:keys [head body]}]
                   (let [id (vswap! ids inc)
-                        own #(symbol (str (name %) "@r" id))
+                        own #(symbol (namespace %) (str (name %) "@r" id))
                         ;; An argument of _ leaves its variable to the rule.
                         given (into {} (remove #(= '_ (val %))) (zipmap head args))
                         body (expand-all env (if (= :or context) (if several? :top :or) :top)

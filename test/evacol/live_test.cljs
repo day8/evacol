@@ -423,6 +423,13 @@
       (is (nil? (team-index last-db)))
       (is (nil? (live/status read!))))))
 
+(deftest a-live-query-keeps-apart-variables-of-one-name-in-two-namespaces
+  (let [query '[:find ?e :where (or-join [?e] (and [?e :team a/?x] [?e :salary b/?x]))]
+        handler (live/query [] query)
+        [read! close!] (reaction #(handler % [:both]))]
+    (is (= #{[1] [2] [3]} (read! (example))))
+    (close!)))
+
 (deftest a-live-query-follows-a-recursive-pull-of-some-hundred-levels
   (let [db (d/db-with (d/empty-db {:name {:type :string} :leader {:type :ref}})
                       (mapv (fn [i] (cond-> {:db/id i :name (str "p" i)} (< i 300) (assoc :leader (inc i))))

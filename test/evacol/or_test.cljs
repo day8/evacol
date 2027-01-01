@@ -284,6 +284,34 @@
                            [[:db/retract 8 :friend 9]] [{:db/id 61 :name "new" :level 1 :boss 9 :friend [9 1]}]
                            [[:db/add 9 :level 2]] [[:db/add 7 :boss 3]]])))
 
+(deftest variables-of-one-name-in-two-namespaces-are-two-variables
+  ;; As in a plain query, so among the variables that an or-join or a rule
+  ;; keeps to itself.
+  (let [db (d/db-with (d/empty-db {:a {:type :int} :b {:type :int}}) [{:db/id 1 :a 10 :b 20}])
+        joined '[:find ?e :where (or-join [?e] (and [?e :a ns1/?x] [?e :b ns2/?x]))]
+        ruled '[:find ?e :in $ % :where (r ?e)]
+        rules '[[(r ?e) [?e :a ns1/?x] [?e :b ns2/?x]]]]
+    (is (= #{[1]} (d/q '[:find ?e :where [?e :a ns1/?x] [?e :b ns2/?x]] db)))
+    (is (= #{[1]} (d/q joined db) (d/view (d/materialise db :v joined) :v)))
+    (is (= #{[1]} (d/q ruled db rules) (d/view (d/materialise db :v ruled rules) :v)))
+    (is (= #{} (d/q '[:find ?e :where (or-join [?e] (and [?e :a ns1/?x] [?e :b ns1/?x]))] db)))))
+
+(deftest a-variable-with-an-at-sign-in-its-name-is-refused
+  ;; No reader produces such a name. An or-join and a rule give one to each
+  ;; variable that they keep to themselves, and a variable that a program
+  ;; named the same would meet it.
+  (let [refused #(str "A variable cannot be named " % ", since @ marks the names that a rule and an"
+                      " or-join give the variables they keep to themselves")
+        local (symbol "?x@1")
+        of-rule (symbol "ns" "?x@r1")
+        ruled '[:find ?e :in $ % :where (r ?e)]
+        beside [:find '?e :where ['?e :level local] '(or-join [?e] (and [?e :boss ?b] [?b :level ?x]))]]
+    (is (= (refused local) (message #(d/q beside db)) (message #(d/materialise db :v beside))))
+    (is (= (refused local) (message #(d/q [:find '?e :in '$ local :where ['?e :level local]] db 5))))
+    (is (= (refused of-rule) (message #(d/q [:find of-rule :where ['?e :level of-rule]] db))))
+    (is (= (refused of-rule)
+           (message (fn [] (d/q ruled db [['(r ?e) ['?e :level of-rule]]])))))))
+
 (deftest a-branch-checks-its-operands-when-a-match-reaches-it
   (is (= "Expected numeric operands"
          (message #(d/q '[:find ?e :where [?e :name ?n] (or [?e :dept :legal] [(> ?n 3)])] db))))
