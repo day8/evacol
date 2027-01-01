@@ -225,7 +225,12 @@ the variant, and it reads the view that `approve` already has.
 ```
 
 `:undo` states what to take back. The engine does not work it out,
-because it keeps no record of which facts an action added.
+because it keeps no record of which facts an action added. Nor does it
+check what `:undo` returns: the name says what the function is for,
+and the rule decides the operations. From
+[the session](rules-session.md#present) on, the engine asks `:undo`
+only for a match that acted, because one that never acted has nothing
+to take back.
 [Facts that a rule infers](rules-inferred.md) are the ones that the
 engine withdraws by itself.
 
