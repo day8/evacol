@@ -144,12 +144,10 @@ page by itself.
 ## `:effect` describes work, and `fire` returns the descriptions { #effects }
 
 **`:effect`** is a function of the database and a match, as `:then`
-is. Unlike `:then`, `:undo` and `:infer` (which return collections of
-operations or facts), `:effect` returns a single value describing work
-to be done — or `nil` for no effect, since `act` gathers them with
-`keep` — in whatever form the caller will understand. `reorder` now
-has one. Its `:then` records the order in the database, and its
-`:effect` asks for a purchase.
+is. It returns one value that describes work to be done, in whatever
+form the caller will understand, or `nil` to ask for nothing.
+`reorder` now has one. Its `:then` records the order in the database,
+and its `:effect` asks for a purchase.
 
 ```clojure
 (def reorder
@@ -240,11 +238,9 @@ asked for where the sale above asked for two.
 ```
 
 A call of `fire` that throws returns no session, and so no effects.
-Nothing has been sent that the facts do not record. `:undo` does not
-emit effects directly; when cancelling a match requires compensating
-external work, `:undo` can assert a state fact (such as
-`:cancel-requested`) and another rule's `:effect` can describe the
-cancellation.
+Nothing has been sent that the facts do not record. A match that goes
+asks for nothing: its `:undo` returns operations, and the engine
+gathers no effect from it.
 
 ## The caller performs the effects { #perform }
 

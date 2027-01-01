@@ -143,13 +143,21 @@ the result of the rule's query.
 
 | Entry | What it is |
 | --- | --- |
-| `:name` | A keyword. It names the rule and its view (cannot be `:db/id`, a schema attribute or another rule's name). |
-| `:query` | The condition, as a plain relation [query](queries.md#query-shape) with no `:in`, `:find` forms or return maps, and with comparable row values (no maps, sets, pulled columns or mixed types in one column). Each row of its result is a match. |
+| `:name` | A keyword. It names the rule and its view. |
+| `:query` | The condition, as a [query](queries.md#query-shape). Each row of its result is a match. |
 | [`:then`](rules.md#rules) | Returns transaction operations, applied when the match acts. What they add stays. |
 | [`:undo`](rules-acting.md#undo) | Returns operations, applied when the row of a match that acted leaves the view. |
 | [`:priority`](rules-priority.md#priority) | A number, `0` if absent. The waiting matches of the highest priority act first. |
 | [`:infer`](rules-inferred.md#infer) | Returns facts `[e a v]` that hold while the match does. The engine adds and withdraws them. |
 | [`:effect`](rules-effects.md#effects) | Returns a description of work for the caller. |
+
+A rule's name is the name of a view, so it cannot be `:db/id`, the
+name of an attribute or that of another rule. Its query takes no
+input and is in the [relation form](query-forms.md#find-forms),
+without `:keys`, `:strs` or `:syms`, since the engine takes each row
+of `:view-changes` as a match. The engine
+[sorts the rows](rules-session.md#order), so no column holds a map or
+a set, or a number in one row and a string in another.
 
 A session is a map as well, and `fire` returns a new one.
 
@@ -162,7 +170,7 @@ A session is a map as well, and `fire` returns a new one.
 | `:inferred` | For each match that inferred facts, those facts. |
 | `:support` | For each inferred fact, the number of matches that support it. |
 | `:effects` | What the matches that acted in the last `fire` asked the caller to do. |
-| `:log` | What became of each match in the last `fire`, and what it asked for (plus any `:cancelled` or `:gone` entries appended by a later `remove-rule`). |
+| `:log` | What became of each match in the last `fire`, and what it asked for. |
 
 ## One sale through every part { #run }
 
@@ -259,11 +267,6 @@ and the order gave `approve` and `on-order` a match each.
 (why settled [102 :status :on-order])   ;; => ([:on-order [102 104]])
 ```
 
-Here `:status` holds both the manual `:discontinued` value on the
-washers and the inferred `:on-order` value on the nuts; that avoids
-clashing only because `retire` prevented `on-order` from matching the
-washers (see the second caveat under [what the engine leaves out](#limits)).
-
 The nuts arrive. The delivery removes the order and raises the stock
 in one transaction, and no rule acts. The two matches that rested on
 the order are gone, and the status that one of them inferred is
@@ -300,10 +303,13 @@ each costs lines for a promise that it would half keep.
   it is about six lines and a query for each inferred fact, and it
   would spare only a fact that was asserted before a rule inferred it.
   Asserting a fact that the database already holds changes nothing,
-  so the engine could not see a later one. Likewise, overwriting a
-  single-valued inferred attribute by hand or from a second rule leaves
-  `:support` tracking the earlier value until its match goes. An
-  attribute that rules infer is best left to the rules.
+  so the engine could not see a later one. Nor does it see a
+  transaction, or a second rule, that replaces the value of an
+  inferred single-valued attribute: `:support` goes on counting the
+  earlier fact until its match goes. An attribute that rules infer is
+  best left to the rules. The sale above asserts `:status` for the
+  washers all the same, and does no harm only because `retire` keeps
+  `on-order` from matching them.
 * **Time and events.** EvaCol has no clock. A rule cannot wait, or
   match on the absence of a fact for an interval, unless the caller
   adds the time as facts.

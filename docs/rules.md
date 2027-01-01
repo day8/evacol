@@ -16,7 +16,7 @@ the job, in 24 lines. The next two bring it to
 [the 30 lines](rules-settling.md#engine), which can take back what a
 rule did and stop rules that never settle. The last has
 [an engine of 102 lines](rules-whole.md) with sessions, priorities,
-inferred facts, effects, a log and adding or removing rules at runtime.
+inferred facts, effects, a log, and rules that come and go.
 
 The rules here pair a condition with an action. A Datalog
 [rule](query-rules.md#rules), which names a group of clauses for a query
@@ -161,10 +161,9 @@ views make possible and is not part of the library.
 A rule is a map with three entries.
 
 * **`:name`** is a keyword. It becomes the name of the rule's view, so
-  it cannot be `:db/id`, a schema attribute or another rule's name.
-* **`:query`** is the condition, written as a plain relation
-  [query](queries.md#query-shape) with no `:in` inputs and no `:find`
-  form or return maps. A match is one row of its result,
+  no attribute and no other rule can have it.
+* **`:query`** is the condition, written as a
+  [query](queries.md#query-shape). A match is one row of its result,
   such as `[102 50]` for the first rule below: item 102 and its
   minimum of 50. A match rests on several facts at once, here a stock,
   a minimum and the absence of an order, and is not one of them.

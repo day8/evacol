@@ -174,16 +174,9 @@ round 2 that match infers the status of the washers.
 (:inferred placed)        ;; => {[:on-order [103 104]] [[103 :status :on-order]]}
 ```
 
-One query defines this fact, and for a single-query conclusion a
+One query defines this fact, and for such a fact a
 [derived attribute](derive.md) does the same without a loop. `:infer`
-comes into its own when several rules contribute to one attribute,
-when a rule uses ClojureScript logic or emits facts across several
-attributes, when it draws conclusions beside its other work, or when
-you want `why` to explain which rule matches support a fact. Note
-that `:support` tracks exact `[e a v]` facts: if a second rule or
-manual edit overwrites a single-valued inferred attribute with a
-different value, `:support` still counts the earlier fact until its
-supporting match leaves.
+is for a conclusion that a rule draws beside its other work.
 
 ## A fact goes with its last supporter { #support }
 
