@@ -46,15 +46,18 @@ For example, four users follow one another as shown. An arrow means
 
 (def network
   (-> (d/empty-db {:follows {:type :ref :many? true}})
+      ;; One fact for each arrow of the figure.
       (d/db-with [[:db/add 1 :follows 2]
                   [:db/add 1 :follows 3]
                   [:db/add 2 :follows 4]
                   [:db/add 3 :follows 4]])
+      ;; :reachable holds every user that a path of :follows leads to.
       (d/closure :reachable :follows)))
 
 (d/pull network '[*] 1)
 ;; => {:db/id 1 :follows #{2 3} :reachable #{2 3 4}}
 
+;; The closure as a view: one row for each reachable pair.
 (d/view network :reachable)
 ;; => #{[1 2] [1 3] [1 4] [2 4] [3 4]}
 ```
@@ -69,6 +72,7 @@ The source attribute can hold one reference for each entity or many.
 An attribute of any other type is refused.
 
 ```clojure
+;; :salary holds integers, and a closure follows references.
 (try (d/closure (d/empty-db {:salary {:type :int}}) :chain :salary)
      (catch :default e (ex-message e)))
 ;; => "Closure needs a reference attribute"
@@ -82,6 +86,7 @@ it. Because it is a reference, it has a
 pairs answer the question from the other end.
 
 ```clojure
+;; The same pairs from the other end: each user who reaches user 4.
 (d/q '[:find ?start :where [?start :reachable 4]] network)
 ;; => #{[1] [2] [3]}
 ```
@@ -105,10 +110,13 @@ then on the cycle `3 → 4 → 3`. Users 1 and 2 lead into the cycle and
 are not on it.
 
 ```clojure
+;; User 4 follows user 3 back, which puts 3 and 4 on a cycle.
 (def mutual (d/db-with network [[:db/add 4 :follows 3]]))
 
+;; The users who reach themselves.
 (d/q '[:find ?x :where [?x :reachable ?x]] mutual) ;; => #{[3] [4]}
 (d/pull mutual '[*] 3) ;; => {:db/id 3 :follows #{4} :reachable #{3 4}}
+;; User 1 leads into the cycle and is not on it.
 (:reachable (d/pull mutual '[*] 1)) ;; => #{2 3 4}
 ```
 
@@ -119,6 +127,7 @@ A query that wants only the other entities excludes the start with a
 predicate. The query below takes the start as an input.
 
 ```clojure
+;; Each entity that ?start reaches, apart from ?start itself.
 (def others
   '[:find ?end
     :in $ ?start
@@ -159,6 +168,7 @@ Removing one link leaves a chain with six pairs, and all four entities
 are walked to establish that.
 
 ```clojure
+;; A ring of four entities: 1 to 2 to 3 to 4, and back to 1.
 (def ring
   (-> (d/empty-db {:next {:type :ref}})
       (d/db-with [[:db/add 1 :next 2]
@@ -167,10 +177,13 @@ are walked to establish that.
                   [:db/add 4 :next 1]])
       (d/closure :onward :next)))
 
+;; Every entity reaches all four, itself included.
 (count (d/view ring :onward)) ;; => 16
 
+;; One link is removed, which leaves the chain 1 to 2 to 3 to 4.
 (def cut (d/with ring [[:db/retract 4 :next 1]]))
 
+;; All four entities were walked afresh, and six pairs remain.
 (get-in cut [:work :onward]) ;; => {:roots-visited 4 :roots-recomputed 4}
 (count (d/view (:db-after cut) :onward)) ;; => 6
 ```

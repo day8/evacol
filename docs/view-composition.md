@@ -15,6 +15,7 @@ Bob.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -23,6 +24,7 @@ Bob.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Each engineer who earns at least $100,000, as an ID and a name.
 (def seniors
   '[:find ?e ?name
     :where
@@ -31,6 +33,7 @@ Bob.
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; The view :seniors, and then Bob's two raises of $10,000.
 (def db0 (d/materialise db :seniors seniors))
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 (def db2 (d/db-with db1 [{:db/id 102 :salary 115000}]))
@@ -51,10 +54,13 @@ for the row of entity 102. The third joins the rows of the view to a
 pattern, and returns the salaries, which the view does not hold.
 
 ```clojure
+;; The names in :seniors. The wildcard ignores the column of IDs.
 (d/q '[:find ?name :where [(:view :seniors) _ ?name]] db2)
 ;; => #{["Maya"] ["Bob"]}
+;; The row of entity 102. A constant keeps the rows that hold it.
 (d/q '[:find ?name :where [(:view :seniors) 102 ?name]] db2)
 ;; => #{["Bob"]}
+;; The view clause joined to a pattern, which supplies the salary.
 (d/q '[:find ?name ?pay :where [(:view :seniors) ?e ?name] [?e :salary ?pay]] db2)
 ;; => #{["Maya" 120000] ["Bob" 115000]}
 ```
@@ -87,16 +93,20 @@ For example, `:headcount` counts the rows of `:seniors` with the
 row from `:seniors`, and the count follows in the same transaction.
 
 ```clojure
+;; :headcount counts the rows of :seniors, so it depends on that view.
 (def counted
   (d/materialise db2 :headcount
     '[:find (count ?e) :where [(:view :seniors) ?e _]]))
 
 (d/view counted :headcount) ;; => #{[2]}
 
+;; Bob moves to Sales, which takes his row out of :seniors.
 (def moved (d/with counted [{:db/id 102 :dept :sales}]))
 
+;; The one transaction changed both views.
 (:view-changes moved)
 ;; => {:seniors {[102 "Bob"] -1} :headcount {[2] -1 [1] 1}}
+;; The count after the move, and the count in the earlier database.
 (d/view (:db-after moved) :headcount) ;; => #{[1]}
 (d/view counted :headcount)           ;; => #{[2]}
 ```
@@ -131,14 +141,17 @@ For example, `:seniors` can't be dropped from `counted` while
 `:headcount` reads it. Dropping the two in the other order succeeds.
 
 ```clojure
+;; :headcount reads :seniors, so :seniors can't be dropped first.
 (try (d/drop-view counted :seniors)
      (catch :default e [(ex-message e) (ex-data e)]))
 ;; => ["View still has dependents" {:view :seniors :dependents [:headcount]}]
 
+;; The dependent view is dropped first, and then the view it read.
 (def bare (-> counted (d/drop-view :headcount) (d/drop-view :seniors)))
 
 (try (d/view bare :seniors) (catch :default e (ex-message e)))
 ;; => "Unknown view"
+;; The facts remain, and the earlier database keeps its views.
 (d/q seniors bare)          ;; => #{[101 "Maya"] [102 "Bob"]}
 (d/view counted :headcount) ;; => #{[2]}
 ```

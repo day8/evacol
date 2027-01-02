@@ -18,6 +18,7 @@ Maya, and Nora reports to Bob.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table, with :manager. Bob reports to Maya, and Nora to Bob.
 (def staff
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
@@ -27,6 +28,7 @@ Maya, and Nora reports to Bob.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000 :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales :salary 105000 :manager 102}])))
 
+;; The message of the error that a call throws.
 (defn message [f] (try (f) (catch :default error (ex-message error))))
 ```
 
@@ -106,12 +108,15 @@ the account of how a view keeps that part current.
   `d/restore`.
 
 ```clojure
+;; The collection form: the engineers' names as a vector.
 (def named
   (d/materialise staff :names
     '[:find [?name ...] :where [?e :dept :engineering] [?e :name ?name]]))
 
+;; d/explain names the form and counts the rows behind it.
 (select-keys (d/explain named :names) [:form :rows]) ;; => {:form :collection :rows 2}
 
+;; The scalar form with no row: nobody is in the department :legal.
 (d/view (d/materialise staff :lawyer '[:find ?name . :where [?e :dept :legal] [?e :name ?name]])
         :lawyer)
 ;; => nil
@@ -172,6 +177,7 @@ where there is none. Nora has a manager when the view is registered.
     '[:find (pull ?m [:name]) :where [?e :dept :sales] [(get-else $ ?e :manager 0) ?m]]))
 
 (d/view bosses :bosses) ;; => #{[{:db/id 102 :name "Bob"}]}
+;; Retracting Nora's manager would put 0 in the pulled position.
 (message (fn [] (d/db-with bosses [[:db/retract 103 :manager]])))
 ;; => "Updating view :bosses failed. A pulled variable must be bound to entity IDs"
 ```
@@ -216,7 +222,7 @@ The limit of the view below arrives as an input.
       :where [?e :name ?name] [?e :salary ?pay]
       :order-by [?pay :desc]
       :limit ?n]
-    2))
+    2))  ;; The value of ?n.
 
 (d/view paged :page) ;; => [[120000 "Maya"] [105000 "Nora"]]
 ```
@@ -241,6 +247,7 @@ registered first and listed last.
       (d/materialise :ids '[:find ?e :where [?e :dept :engineering]])
       (d/materialise :headcount '[:find (count ?e) :where [(:view :ids) ?e]])))
 
+;; The names of the views, in the order of the snapshot's definitions.
 (mapv second (:definitions (d/snapshot registered))) ;; => [:ids :headcount :cards]
 ```
 
@@ -271,19 +278,23 @@ brought up to date and its result stays as it was. The third changes
 a salary, which the view does not read.
 
 ```clojure
+;; The engineers, as an ID and a name. The view reads :dept and :name.
 (def watched
   (d/materialise staff :engineers
     '[:find ?e ?name
       :where [?e :dept :engineering]
              [?e :name ?name]]))
 
+;; Nora moves to Engineering, and the result changes.
 (def report (d/with watched [{:db/id 103 :dept :engineering}]))
 
 (:view-changes report) ;; => {:engineers {[103 "Nora"] 1}}
 (:work report) ;; => {:engineers {:stage-deltas [1 1] :output-count 1}}
 
+;; A new name for Nora in Sales: work is done, and no row changes.
 (select-keys (d/with watched [{:db/id 103 :name "Nora B."}]) [:view-changes :work])
 ;; => {:view-changes {} :work {:engineers {:stage-deltas [0 0] :output-count 0}}}
+;; A salary, which the view does not read: no entry under :work.
 (select-keys (d/with watched [{:db/id 103 :salary 110000}]) [:view-changes :work])
 ;; => {:view-changes {} :work {}}
 ```
@@ -307,8 +318,10 @@ changes.
 ```clojure
 (def early
   (-> (d/empty-db {:name {:type :string} :dept {:type :keyword}})
+      ;; The view is registered while the database is empty.
       (d/materialise :engineers
         '[:find ?name :where [?e :dept :engineering] [?e :name ?name]])
+      ;; The first facts arrive afterwards, and the view follows the load.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering}
                   {:db/id 103 :name "Nora" :dept :sales}])))
 
@@ -338,16 +351,20 @@ result from the facts. A large join or a transitive closure can
 produce a large result from a small definition.
 
 ```clojure
+;; The entry of :page: its query as given, and its input in a vector.
 (first (:definitions (d/snapshot paged)))
 ;; => [:materialise :page [:find ?pay ?name :in $ ?n :where [?e :name ?name] [?e :salary ?pay] :order-by [?pay :desc] :limit ?n] [2]]
 
+;; A collection input that is given as a lazy sequence.
 (def some-names
   (d/materialise staff :some
     '[:find ?name :in $ [?e ...] :where [?e :name ?name]]
     (map inc [100 101])))
 
+;; The entry keeps the input as the vector it was copied into.
 (peek (first (:definitions (d/snapshot some-names)))) ;; => [[101 102]]
 
+;; d/restore registers each definition and computes its result again.
 (d/view (d/restore (d/snapshot registered)) :headcount) ;; => #{[2]}
 ```
 
@@ -433,6 +450,7 @@ overflow` needs 1,553 entities, and the last message needs a chain of
 some thousands of entities.
 
 ```clojure
+;; Each call is refused, and message returns the text of its error.
 (message (fn [] (d/materialise registered :ids '[:find ?e :where [?e :dept :sales]])))
 ;; => "Invalid or duplicate view name"
 (message (fn [] (d/derive staff :_manager {:type :ref} '[:find ?e ?m :where [?e :manager ?m]])))

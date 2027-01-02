@@ -34,6 +34,7 @@ earn at least $100,000, and `:office-counts` counts the employees in
 each office.
 
 ```edn
+;; :seniors: each engineer who earns at least $100,000.
 [:find ?e ?name
  :where
  [?e :dept :engineering]
@@ -41,6 +42,7 @@ each office.
  [(>= ?s 100000)]
  [?e :name ?name]]
 
+;; :office-counts: each office with the number of its employees.
 [:find ?city (count ?e) :where [?e :office ?city]]
 ```
 

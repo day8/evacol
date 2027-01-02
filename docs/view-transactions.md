@@ -15,6 +15,7 @@ The examples use the three employees of the staff table and the view
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -23,6 +24,7 @@ The examples use the three employees of the staff table and the view
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Each engineer who earns at least $100,000, as an ID and a name.
 (def seniors
   '[:find ?e ?name
     :where
@@ -31,6 +33,7 @@ The examples use the three employees of the staff table and the view
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; The query is registered as the view :seniors.
 (def db0 (d/materialise db :seniors seniors))
 ```
 
@@ -52,6 +55,7 @@ and neither of those changed. **The database changed twice and the
 result changed once.**
 
 ```clojure
+;; Bob gets two raises. The first takes him past the threshold.
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 (def db2 (d/db-with db1 [{:db/id 102 :salary 115000}]))
 
@@ -59,9 +63,11 @@ result changed once.**
 (d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 (d/view db2 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 
+;; The first raise built a new set. The second returned the same one.
 (identical? (d/view db0 :seniors) (d/view db1 :seniors)) ;; => false
 (identical? (d/view db1 :seniors) (d/view db2 :seniors)) ;; => true
 
+;; Bob's salary did change in db2, and the view equals a fresh query.
 (d/q '[:find ?pay :where [102 :salary ?pay]] db2) ;; => #{[115000]}
 (= (d/view db2 :seniors) (d/q seniors db2))       ;; => true
 ```
@@ -86,6 +92,7 @@ result and `-1` for a row that left. A view that no row entered or
 left is absent.
 
 ```clojure
+;; Bob's first raise adds his row. His second changes no row.
 (:view-changes (d/with db0 [{:db/id 102 :salary 105000}]))
 ;; => {:seniors {[102 "Bob"] 1}}
 (:view-changes (d/with db1 [{:db/id 102 :salary 115000}]))
@@ -106,6 +113,7 @@ same engineers. `with-pay` has both views, and Bob's second raise
 reaches both.
 
 ```clojure
+;; The same engineers as a name and a salary, so the salary is in the row.
 (def with-pay
   (d/materialise db1 :senior-pay
     '[:find ?name ?pay
@@ -115,10 +123,12 @@ reaches both.
       [(>= ?pay 100000)]
       [?e :name ?name]]))
 
+;; Bob's second raise, on the database with both views.
 (def second-raise (d/with with-pay [{:db/id 102 :salary 115000}]))
 
 (:view-changes second-raise)
 ;; => {:senior-pay {["Bob" 105000] -1 ["Bob" 115000] 1}}
+;; The result of :senior-pay before the raise and after it.
 (identical? (d/view with-pay :senior-pay)
             (d/view (:db-after second-raise) :senior-pay))
 ;; => false
@@ -145,12 +155,14 @@ both a number and a string. The view's
 number on each side.
 
 ```clojure
+;; :level is an :any attribute, so it takes a number or a string.
 (def levels
   (-> (d/empty-db {:name {:type :string} :level {:type :any}})
       (d/db-with [{:db/id 101 :name "Maya" :level 3}
                   {:db/id 102 :name "Bob"  :level 2}
                   {:db/id 103 :name "Nora"}])))
 
+;; Each name with a level of 3 or more. The predicate needs numbers.
 (def graded
   (d/materialise levels :senior
     '[:find ?name
@@ -160,13 +172,16 @@ number on each side.
 
 (d/view graded :senior) ;; => #{["Maya"]}
 
+;; With no view, a string for :level is accepted.
 (d/pull (d/db-with levels [{:db/id 103 :level "principal"}]) [:level] 103)
 ;; => {:db/id 103 :level "principal"}
 
+;; With the view, the same transaction is refused.
 (try (d/db-with graded [{:db/id 103 :level "principal"}])
      (catch :default error [(ex-message error) (:view (ex-data error))]))
 ;; => ["Updating view :senior failed. Expected numeric operands" :senior]
 
+;; graded is unchanged, and takes a transaction its view can follow.
 (d/view (d/db-with graded [{:db/id 103 :level 4}]) :senior)
 ;; => #{["Maya"] ["Nora"]}
 ```
