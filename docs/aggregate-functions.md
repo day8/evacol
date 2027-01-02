@@ -19,10 +19,12 @@ employee who earns the same as Nora in the same department, and
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values.
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
                    :salary {:type :int}
                    :skill  {:type :keyword :many? true}})
+      ;; Four employees. Nora and Tess earn the same in the same department.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000 :skill [:sql]}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :skill [:sql :python]}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}
@@ -47,6 +49,7 @@ means the distinct rows of one group over the basis.
 The query below uses five of the six on each department.
 
 ```clojure
+;; Five of the six functions, on the salaries of each department.
 (d/q '[:find ?dept (count ?e) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay)
        :where [?e :dept ?dept] [?e :salary ?pay]]
      db)
@@ -57,6 +60,7 @@ The query below uses five of the six on each department.
 `max` do not put strings or keywords in order.
 
 ```clojure
+;; max takes numbers, and a name is a string.
 (try
   (d/q '[:find (max ?name) :where [?e :name ?name]] db)
   (catch :default error (ex-message error)))
@@ -77,6 +81,7 @@ different ones. In the query below Sales has two rows and one distinct
 salary.
 
 ```clojure
+;; Sales has two rows and one distinct salary.
 (d/q '[:find ?dept (count ?pay) (count-distinct ?pay)
        :with ?e
        :where [?e :dept ?dept] [?e :salary ?pay]]
@@ -92,11 +97,13 @@ salary, are one row in the first and two in the second. The count,
 the sum and the average change, and the other three values do not.
 
 ```clojure
+;; Without ?e in the basis, Nora and Tess are one row.
 (d/q '[:find (count ?pay) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
        :where [?e :salary ?pay]]
      db)
 ;; => #{[3 320000 106666.66666666667 95000 120000 3]}
 
+;; With it, they are two. The count, the sum and the average change.
 (d/q '[:find (count ?pay) (sum ?pay) (avg ?pay) (min ?pay) (max ?pay) (count-distinct ?pay)
        :with ?e
        :where [?e :salary ?pay]]
@@ -112,6 +119,7 @@ This holds for a query with no group key as well. A count over no
 matches is `#{}`. It is not a row holding zero.
 
 ```clojure
+;; Nobody is in :legal: no group, and so no row.
 (d/q '[:find (count ?e) :where [?e :dept :legal]] db) ;; => #{}
 ```
 
@@ -120,6 +128,7 @@ in Sales earns 110000 or more, so Sales has no row. It does not appear
 with a count of zero.
 
 ```clojure
+;; Nobody in Sales earns 110,000 or more, so Sales has no row.
 (d/q '[:find ?dept (count ?e)
        :in $ ?minimum
        :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)]]
@@ -145,15 +154,18 @@ a number after every addition. The difference shows even for 0.1, 0.2
 and 0.3, stored below as three readings of type `:double`.
 
 ```clojure
+;; Three readings of type :double.
 (def readings
   (d/db-with (d/empty-db {:reading {:type :double}})
              [{:db/id 1 :reading 0.1}
               {:db/id 2 :reading 0.2}
               {:db/id 3 :reading 0.3}]))
 
+;; The query adds the readings exactly and rounds once.
 (d/q '[:find (sum ?x) (avg ?x) :with ?e :where [?e :reading ?x]] readings)
 ;; => #{[0.6 0.2]}
 
+;; JavaScript rounds after every addition.
 (+ 0.1 0.2 0.3) ;; => 0.6000000000000001
 (/ 0.6 3)       ;; => 0.19999999999999998
 ```

@@ -19,10 +19,12 @@ employee who earns the same as Nora in the same department, and
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values.
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
                    :salary {:type :int}
                    :skill  {:type :keyword :many? true}})
+      ;; Four employees. Nora and Tess earn the same in the same department.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000 :skill [:sql]}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :skill [:sql :python]}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}
@@ -49,9 +51,11 @@ The first query below counts the employees of each department. The
 second has no group key and counts them all.
 
 ```clojure
+;; The number of employees in each department.
 (d/q '[:find ?dept (count ?e) :where [?e :dept ?dept]] db)
 ;; => #{[:engineering 2] [:sales 2]}
 
+;; No group key: one group, and one row.
 (d/q '[:find (count ?e) :where [?e :dept _]] db)
 ;; => #{[4]}
 ```
@@ -77,9 +81,11 @@ query for department and salary returns one row for the two of them.
 With `?e` in `:find` it returns two.
 
 ```clojure
+;; Nora and Tess give one row: the same department and the same salary.
 (d/q '[:find ?dept ?pay :where [?e :dept ?dept] [?e :salary ?pay]] db)
 ;; => #{[:engineering 120000] [:engineering 95000] [:sales 105000]}
 
+;; With ?e in :find, they are two rows.
 (d/q '[:find ?dept ?pay ?e :where [?e :dept ?dept] [?e :salary ?pay]] db)
 ;; => #{[:engineering 120000 101] [:engineering 95000 102] [:sales 105000 103] [:sales 105000 107]}
 ```
@@ -90,6 +96,7 @@ comes out as 105000 when the true figure is 210000. Engineering is
 right only because Maya and Bob earn different amounts.
 
 ```clojure
+;; The basis is ?dept and ?pay, so Sales adds one row of 105000.
 (d/q '[:find ?dept (sum ?pay) :where [?e :dept ?dept] [?e :salary ?pay]] db)
 ;; => #{[:engineering 215000] [:sales 105000]}
 ```
@@ -99,6 +106,7 @@ the query. A `(count ?e)` beside the sum puts `?e` in the basis, and
 the sum is then correct.
 
 ```clojure
+;; (count ?e) puts ?e in the basis, and the sum is right.
 (d/q '[:find ?dept (count ?e) (sum ?pay)
        :where [?e :dept ?dept] [?e :salary ?pay]]
      db)
@@ -110,6 +118,7 @@ An average can hide the fault. One row of 105000 and two rows of
 the sum beside it is wrong.
 
 ```clojure
+;; The sum for Sales is wrong, and the average beside it is right.
 (d/q '[:find ?dept (sum ?pay) (avg ?pay)
        :where [?e :dept ?dept] [?e :salary ?pay]]
      db)
@@ -123,6 +132,7 @@ rows. The query below is given Engineering twice and counts its two
 employees once each.
 
 ```clojure
+;; Engineering is given twice and counted once.
 (d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
      db [:engineering :sales :engineering])
 ;; => #{[:engineering 2] [:sales 2]}
@@ -142,7 +152,7 @@ for Sales is 210000.
 
 ```clojure
 (d/q '[:find ?dept (sum ?pay) (avg ?pay)
-       :with ?e
+       :with ?e  ;; Keeps each employee a row of their own.
        :where [?e :dept ?dept] [?e :salary ?pay]]
      db)
 ;; => #{[:engineering 215000 107500] [:sales 210000 105000]}
@@ -154,6 +164,7 @@ has no aggregate, `:with` changes nothing. The result is the set of
 `:find` rows, as it would be without it.
 
 ```clojure
+;; No aggregate, so :with changes nothing.
 (d/q '[:find ?dept :with ?e :where [?e :dept ?dept]] db)
 ;; => #{[:engineering] [:sales]}
 ```
@@ -165,6 +176,8 @@ fact. The query below counts over `:skill`, where Bob has two values,
 and uses a fourth function, `count-distinct`.
 
 ```clojure
+;; The basis is ?e and ?skill: a row for each :skill fact. The result is
+;; the number of those facts and the number of employees who hold them.
 (d/q '[:find (count ?e) (count-distinct ?e)
        :with ?skill
        :where [?e :skill ?skill]]
@@ -182,12 +195,14 @@ the employees who have a skill. With `?skill` in the basis Bob is two
 rows and his 95000 is added twice. With `?e` alone he is one.
 
 ```clojure
+;; With ?skill in the basis, Bob is two rows and his salary is added twice.
 (d/q '[:find (sum ?pay)
        :with ?e ?skill
        :where [?e :salary ?pay] [?e :skill ?skill]]
      db)
 ;; => #{[310000]}
 
+;; With ?e alone, he is one row.
 (d/q '[:find (sum ?pay)
        :with ?e
        :where [?e :salary ?pay] [?e :skill ?skill]]

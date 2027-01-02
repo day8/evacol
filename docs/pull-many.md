@@ -17,15 +17,18 @@ reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; The three employees of the staff table.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob reports to Maya, and Nora reports to Bob.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -47,6 +50,7 @@ The request below repeats `102` and includes `999`, which no entity
 has.
 
 ```clojure
+;; 102 is asked for twice, and no entity has the ID 999.
 (d/pull-many db [:name] [102 999 101 102])
 ;; => [{:db/id 102 :name "Bob"} nil {:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"}]
 ```
@@ -60,12 +64,14 @@ nobody else has. It names Maya by her address, Bob by his ID, and then
 an address that nobody has.
 
 ```clojure
+;; A second database, in which :email is unique.
 (def contacts
   (-> (d/empty-db {:name  {:type :string}
                    :email {:type :string :unique? true}})
       (d/db-with [{:db/id 101 :name "Maya" :email "maya@example.com"}
                   {:db/id 102 :name "Bob"  :email "bob@example.com"}])))
 
+;; Maya by her address, Bob by his ID, and an address that nobody has.
 (d/pull-many contacts [:name] [[:email "maya@example.com"] 102 [:email "zed@example.com"]])
 ;; => [{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"} nil]
 ```
@@ -90,9 +96,12 @@ by name, keeps the first two IDs as the visible window and pulls
 those.
 
 ```clojure
+;; Every employee with their name, as a set of rows.
 (def named (d/q '[:find ?e ?name :where [?e :name ?name]] db))
 named ;; => #{[101 "Maya"] [102 "Bob"] [103 "Nora"]}
 
+;; The rows sorted by name, and the IDs of the first two: the window.
+;; Maps are built for the window alone.
 (def window (take 2 (map first (sort-by second named))))
 window ;; => (102 101)
 (d/pull-many db [:name :salary] window)
@@ -127,8 +136,10 @@ In the database below, Bob and Nora both report to Maya. The pull asks
 for the two of them with their manager.
 
 ```clojure
+;; Now Bob and Nora both report to Maya.
 (def flat-team (d/db-with staff [[:db/add 103 :manager 101]]))
 
+;; Each of the two with their manager. The results share one map for Maya.
 (def reports (d/pull-many flat-team [:name {:manager [:name]}] [102 103]))
 reports
 ;; => [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}} {:db/id 103 :name "Nora" :manager {:db/id 101 :name "Maya"}}]
@@ -151,9 +162,11 @@ takes the place of the one `d/pull-many` call, and each builds a map
 for Maya.
 
 ```clojure
+;; A d/pull for each ID, in place of the one d/pull-many call.
 (def one-by-one
   (mapv (fn [id] (d/pull flat-team [:name {:manager [:name]}] id)) [102 103]))
 
+;; The maps are equal, and each d/pull built a map of its own for Maya.
 (= reports one-by-one) ;; => true
 (identical? (:manager (first one-by-one)) (:manager (second one-by-one))) ;; => false
 ```

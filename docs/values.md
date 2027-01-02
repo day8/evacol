@@ -18,9 +18,11 @@ The examples use the three employees of the staff table from
 (require '[evacol.core :as d])
 
 (def db
+  ;; A schema of three attributes.
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
                    :salary {:type :int}})
+      ;; The three employees of the staff table.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -75,14 +77,17 @@ One gives Bob a raise and the other moves him to Sales. The query
 `bob` asks for the department and the salary of entity `102`.
 
 ```clojure
+;; Two branches of db: a raise for Bob, and a move to Sales.
 (def raised (d/db-with db [{:db/id 102 :salary 105000}]))
 (def moved  (d/db-with db [{:db/id 102 :dept :sales}]))
 
 (vec (d/datoms raised :salary)) ;; => [[101 120000] [102 105000] [103 105000]]
 (vec (d/datoms moved :dept))    ;; => [[101 :engineering] [102 :sales] [103 :sales]]
 
+;; Bob's department and salary.
 (def bob '[:find ?dept ?pay :where [102 :dept ?dept] [102 :salary ?pay]])
 
+;; The same query against each branch, and against db, which is unchanged.
 (d/q bob raised) ;; => #{[:engineering 105000]}
 (d/q bob moved)  ;; => #{[:sales 95000]}
 (d/q bob db)     ;; => #{[:engineering 95000]}
@@ -153,6 +158,7 @@ the staff table and four more.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table, under this schema.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
@@ -169,15 +175,19 @@ The three calls below each break one rule of the schema.
 throws.
 
 ```clojure
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 
+;; :indexed is not an option.
 (error-message #(d/empty-db {:name {:type :string :indexed true}}))
 ;; => "Invalid attribute specification"
 
+;; :nickname is not in the schema.
 (error-message #(d/db-with staff [[:db/add 102 :nickname "Bobby"]]))
 ;; => "Unknown attribute"
 
+;; "high" is not an :int.
 (error-message #(d/db-with staff [[:db/add 102 :salary "high"]]))
 ;; => "Value does not match the attribute type"
 ```
@@ -207,9 +217,11 @@ For example, the first call below uses an ID outside the range, and
 the transaction after it makes entity `999` Nora's manager.
 
 ```clojure
+;; 0 is outside the range of an entity ID.
 (error-message #(d/db-with staff [{:db/id 0 :name "Zed"}]))
 ;; => "Entity IDs must be positive uint32 integers"
 
+;; Entity 999 becomes Nora's manager. It has no facts of its own.
 (def dangling (d/db-with staff [[:db/add 103 :manager 999]]))
 
 (vec (d/datoms dangling :manager)) ;; => [[103 999]]
@@ -234,9 +246,11 @@ For example, `saved` below is a snapshot of `staff`, and `restored` is
 a database built from it.
 
 ```clojure
+;; A snapshot of staff, and a database built from the snapshot.
 (def saved (d/snapshot staff))
 (def restored (d/restore saved))
 
+;; The salaries in the snapshot, and in the restored database.
 (get-in saved [:facts :salary]) ;; => [[101 120000] [102 95000] [103 105000]]
 (vec (d/datoms restored :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 (= saved (d/snapshot restored)) ;; => true

@@ -19,15 +19,18 @@ reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; The three employees of the staff table.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob reports to Maya, and Nora reports to Bob.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -46,6 +49,7 @@ a map is a **nested pattern**.
 name of his manager.
 
 ```clojure
+;; Bob's name, and the name of his manager.
 (d/pull staff [:name {:manager [:name]}] 102)
 ;; => {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}
 ```
@@ -70,6 +74,8 @@ The pulls below go two references deep, combine the wildcard with a
 map, and ask for the manager of Maya, who has none.
 
 ```clojure
+;; Nora, two references deep. Bob, with the wildcard and a map. Maya, who
+;; has no manager.
 (d/pull staff [:name {:manager [:name {:manager [:name]}]}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
 (d/pull staff '[* {:manager [:name]}] 102)
@@ -86,6 +92,7 @@ A map whose key is not a reference throws, whichever entity is asked
 for. `:name` is a string, so it can't be followed.
 
 ```clojure
+;; :name holds a string, so it cannot be followed.
 (try (d/pull staff [{:name [:name]}] 102)
      (catch :default error (ex-message error)))
 ;; => "A nested pull needs a reference attribute"
@@ -111,6 +118,8 @@ members. Two of them have a name and the third, `104`, has no facts at
 all.
 
 ```clojure
+;; :members is a many-valued reference. The team 201 has three members,
+;; and member 104 has no facts.
 (def teams
   (-> (d/empty-db {:name    {:type :string}
                    :members {:type :ref :many? true}})
@@ -118,6 +127,7 @@ all.
                   {:db/id 102 :name "Bob"}
                   {:db/id 201 :name "Platform" :members [101 102 104]}])))
 
+;; The team with its members, and then member 104 on its own.
 (d/pull teams [:name {:members [:name]}] 201)
 ;; => {:db/id 201 :name "Platform" :members #{{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"} {:db/id 104}}}
 (d/pull teams [:name] 104) ;; => nil
@@ -155,6 +165,8 @@ The pulls below ask who reports to each of the three employees. The
 last writes the underscore before `:name`.
 
 ```clojure
+;; Who reports to Maya, as IDs, and to Bob, as maps. Nobody reports to Nora.
+;; The last pull writes the underscore before :name, which is no reference.
 (d/pull staff [:name :_manager] 101)
 ;; => {:db/id 101 :name "Maya" :_manager #{102}}
 (d/pull staff [:name {:_manager [:name]}] 102)
@@ -183,6 +195,8 @@ Below, the wildcard says nothing of who reports to Maya until
 and is read backwards in the same way.
 
 ```clojure
+;; Maya with the wildcard alone, and with :_manager beside it. Then
+;; :members read backwards: for Maya, and for 104, which has no facts.
 (d/pull staff '[*] 101)
 ;; => {:db/id 101 :name "Maya" :dept :engineering :salary 120000}
 (d/pull staff '[* :_manager] 101)
@@ -196,6 +210,7 @@ The two directions combine. The pull below goes forwards from Nora to
 her manager and then backwards to everyone who reports to him.
 
 ```clojure
+;; From Nora to her manager, then backwards to all who report to him.
 (d/pull staff [:name {:manager [:name {:_manager [:name]}]}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}}
 ```

@@ -16,10 +16,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -33,6 +35,7 @@ rows: each distinct row appears once, and each has one entry for each
 term of `:find`.
 
 ```clojure
+;; The two highest salaries, highest first.
 (d/q '[:find ?pay ?name
        :where [?e :name ?name] [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -55,6 +58,7 @@ the order, and each later one decides between rows that the order
 terms before it leave level.
 
 ```clojure
+;; By department, lowest first, and then by name, highest first.
 (d/q '[:find ?dept ?name
        :where [?e :dept ?dept] [?e :name ?name]
        :order-by ?dept [?name :desc]]
@@ -72,6 +76,7 @@ An aggregate is ordered by its value for each group, so a query can
 return the largest groups.
 
 ```clojure
+;; The department with the most employees.
 (d/q '[:find ?dept (count ?e)
        :where [?e :dept ?dept]
        :order-by [(count ?e) :desc]
@@ -92,6 +97,7 @@ the maps of entities, put the variable that orders them in `:find`
 beside the pull.
 
 ```clojure
+;; ?pay stands in :find beside the pull, so that it can order the maps.
 (d/q '[:find ?pay (pull ?e [:name])
        :where [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -115,6 +121,7 @@ The query below orders by department alone, highest first. Bob and
 Maya are level, and their names place them.
 
 ```clojure
+;; Bob and Maya are level on department, so their names place them.
 (d/q '[:find ?dept ?name
        :where [?e :dept ?dept] [?e :name ?name]
        :order-by [?dept :desc]]
@@ -136,6 +143,7 @@ the order that places level rows: the terms of `:find` from the
 left, lowest first.
 
 ```clojure
+;; No :order-by: the names are in order, lowest first.
 (d/q '[:find ?name :where [_ :name ?name] :limit 2] db)
 ;; => [["Bob"] ["Maya"]]
 (d/q '[:find ?name :where [_ :name ?name] :offset 2] db)
@@ -147,6 +155,7 @@ the answer for a limit of zero, for an offset at or past the number of
 rows, and for a query that matches nothing.
 
 ```clojure
+;; An offset at the number of rows leaves an empty window.
 (d/q '[:find ?name :where [_ :name ?name] :order-by ?name :offset 3] db) ;; => []
 ```
 
@@ -155,6 +164,7 @@ A limit or an offset can be an
 One query then answers every page.
 
 ```clojure
+;; One page of names. The size of a page and its start are inputs.
 (def page
   '[:find ?name
     :in $ ?size ?from
@@ -163,6 +173,7 @@ One query then answers every page.
     :limit ?size
     :offset ?from])
 
+;; The first page of two names, and the second.
 (d/q page db 2 0) ;; => [["Bob"] ["Maya"]]
 (d/q page db 2 2) ;; => [["Nora"]]
 ```
@@ -183,6 +194,7 @@ window.
 | Scalar | The first value of the window | `nil` |
 
 ```clojure
+;; The relation form with :keys: a vector of maps in order.
 (d/q '[:find ?name ?pay :keys name pay
        :where [?e :name ?name] [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -190,6 +202,7 @@ window.
      db)
 ;; => [{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}]
 
+;; The collection form: a vector of values in order.
 (d/q '[:find [?name ...] :where [?e :name ?name] :order-by [?name :desc]] db)
 ;; => ["Nora" "Maya" "Bob"]
 ```
@@ -202,11 +215,13 @@ second. Each takes one row, so a limit above one changes nothing, and
 a limit of zero gives `nil`.
 
 ```clojure
+;; The tuple form: the first row of the order.
 (def best-paid
   '[:find [?name ?pay]
     :where [?e :name ?name] [?e :salary ?pay]
     :order-by [?pay :desc]])
 
+;; The best-paid employee, and with :offset 1 the second.
 (d/q best-paid db)                     ;; => ["Maya" 120000]
 (d/q (into best-paid [:offset 1]) db) ;; => ["Nora" 105000]
 ```
@@ -221,6 +236,7 @@ maps in the order of a value, name the value in `:find` beside the
 pull and take rows, or maps of rows.
 
 ```clojure
+;; Rows as maps, in the order of ?pay, which stands beside the pull.
 (d/q '[:find ?pay (pull ?e [:name]) :keys pay person
        :where [?e :salary ?pay]
        :order-by [?pay :desc]

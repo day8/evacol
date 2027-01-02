@@ -18,6 +18,7 @@ returns the message of the exception that a call throws.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -27,12 +28,14 @@ returns the message of the exception that a call throws.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
      {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
      {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
 
+;; The same employees with email addresses, skills and managers.
 (def team
   (d/db-with staff
     [{:db/id 101 :email "maya@example.com" :skill [:sql]}
@@ -41,6 +44,7 @@ returns the message of the exception that a call throws.
      [:db/add 103 :manager 102]
      [:db/add 103 :active false]]))
 
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 ```
@@ -69,17 +73,22 @@ It gives Bob a salary, makes Maya the manager of Nora and takes one of
 Bob's skills away. The last call uses `:name`, which is not unique.
 
 ```clojure
+;; Three edits that name employees by email: a salary for Bob, Maya as
+;; Nora's manager, and :python taken from Bob.
 (def renamed
   (d/with team [{:db/id [:email "bob@example.com"] :salary 99000}
                 [:db/add [:email "nora@example.com"] :manager [:email "maya@example.com"]]
                 [:db/retract [:email "bob@example.com"] :skill :python]]))
 
+;; The changes are recorded under the entity IDs.
 (:changes renamed)
 ;; => {:salary {[102 95000] -1 [102 99000] 1} :manager {[103 102] -1 [103 101] 1} :skill {[102 :python] -1}}
 
+;; Outside a transaction, d/entid resolves a lookup ref.
 (d/entid team [:email "bob@example.com"]) ;; => 102
 (d/entid team [:email "zed@example.com"]) ;; => nil
 
+;; :name is not a unique attribute.
 (error-message #(d/db-with team [[:db/add [:name "Bob"] :salary 1]]))
 ;; => "A lookup ref needs a unique attribute"
 ```
@@ -114,17 +123,21 @@ and the third retracts it. In the fourth, Nora is given Bob's address
 before the lookup ref asks whose it is.
 
 ```clojure
+;; The first edit creates Rae, and the second names her by her address.
 (get-in (d/with team [{:name "Rae" :email "rae@example.com"}
                       [:db/add [:email "rae@example.com"] :dept :sales]])
         [:changes :dept])
 ;; => {[104 :sales] 1}
 
+;; Nobody has this address, so an addition to its entity throws.
 (error-message #(d/db-with team [[:db/add [:email "zed@example.com"] :salary 1]]))
 ;; => "A lookup ref names no entity"
 
+;; A retraction of that entity changes nothing.
 (identical? team (d/db-with team [[:db/retractEntity [:email "zed@example.com"]]]))
 ;; => true
 
+;; Nora is given Bob's address, so two entities hold it when it is looked up.
 (error-message #(d/db-with team [[:db/add 103 :email "bob@example.com"]
                                  [:db/add [:email "bob@example.com"] :salary 1]
                                  [:db/add 102 :email "rob@example.com"]]))
@@ -175,16 +188,19 @@ holds three records keyed by email. Bob and Maya exist, and Rae does
 not.
 
 ```clojure
+;; Maya and Bob, under the schema of team with :email made an upsert attribute.
 (def directory
   (d/db-with (d/empty-db (assoc-in schema [:email :upsert?] true))
              [{:db/id 101 :name "Maya" :email "maya@example.com" :dept :engineering}
               {:db/id 102 :name "Bob" :email "bob@example.com" :dept :engineering}]))
 
+;; Three records keyed by email. Bob and Maya exist, and Rae does not.
 (def synced
   (d/with directory [{:email "bob@example.com" :dept :sales :skill [:sql]}
                      {:db/id -1 :email "rae@example.com" :name "Rae" :manager -2}
                      {:db/id -2 :email "maya@example.com" :active true}]))
 
+;; -1 is the new entity 103, and -2 turned out to be Maya, entity 101.
 (:tempids synced) ;; => {-1 103 -2 101}
 (select-keys (:changes synced) [:dept :name :manager])
 ;; => {:dept {[102 :engineering] -1 [102 :sales] 1} :name {[103 "Rae"] 1} :manager {[103 101] 1}}
@@ -218,13 +234,16 @@ temporary ID carries the addresses of two people. The third is applied
 to `team`, whose `:email` is unique and does not upsert.
 
 ```clojure
+;; Bob, named by his ID, is given the address that Maya holds.
 (error-message #(d/with directory [{:db/id 102 :email "maya@example.com"}]))
 ;; => "Unique value already in use"
 
+;; One temporary ID carries the addresses of two people.
 (error-message #(d/with directory [{:db/id -1 :email "bob@example.com"}
                                    {:db/id -1 :email "maya@example.com"}]))
 ;; => "Upsert values name two entities"
 
+;; In team, :email is unique and does not upsert.
 (error-message #(d/db-with team [{:email "bob@example.com" :dept :sales}]))
 ;; => "Unique value already in use"
 ```

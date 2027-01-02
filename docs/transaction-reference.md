@@ -37,6 +37,7 @@ returns the message of the exception that a call throws.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -46,12 +47,14 @@ returns the message of the exception that a call throws.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
      {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
      {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
 
+;; The same employees with email addresses, skills and managers.
 (def team
   (d/db-with staff
     [{:db/id 101 :email "maya@example.com" :skill [:sql]}
@@ -60,11 +63,13 @@ returns the message of the exception that a call throws.
      [:db/add 103 :manager 102]
      [:db/add 103 :active false]]))
 
+;; Maya and Bob, under the schema of team with :email made an upsert attribute.
 (def directory
   (d/db-with (d/empty-db (assoc-in schema [:email :upsert?] true))
              [{:db/id 101 :name "Maya" :email "maya@example.com" :dept :engineering}
               {:db/id 102 :name "Bob" :email "bob@example.com" :dept :engineering}]))
 
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 ```
@@ -106,12 +111,15 @@ The three calls below give a transaction that is no sequence, a vector
 that matches no form, and an edit that is neither a map nor a vector.
 
 ```clojure
+;; A map where a sequence of edits belongs.
 (error-message #(d/db-with team {:db/id 102 :salary 99000}))
 ;; => "Expected a sequence of operations"
 
+;; A :db/add with no value, which matches no form.
 (error-message #(d/db-with team [[:db/add 102 :salary]]))
 ;; => "Invalid transaction operation"
 
+;; The brackets of the transaction are missing.
 (error-message #(d/db-with team [:db/retractEntity 102]))
 ;; => "Expected a vector operation or entity map"
 ```
@@ -134,9 +142,11 @@ attribute in either of those. Three uses throw.
 | A number where the entity goes that is neither an entity ID nor a negative safe integer: zero, a fraction, or a number above 4,294,967,295. A string and `nil` get the same message, since only a map may leave the ID out. | `Entity IDs must be positive uint32 integers` |
 
 ```clojure
+;; A temporary ID as the entity of a retraction.
 (error-message #(d/with team [[:db/retractEntity -1]]))
 ;; => "A temporary ID cannot be retracted"
 
+;; A fraction where the entity goes.
 (error-message #(d/with team [{:db/id -1.5 :name "Tia"}]))
 ;; => "Entity IDs must be positive uint32 integers"
 ```
@@ -196,11 +206,13 @@ and was not resolved, so the address resolves it to Bob, entity 102,
 and `-2` goes with it.
 
 ```clojure
+;; -1 creates Rae, her address resolves -2 to her, and -2 then carries Bob's.
 (error-message #(d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
                                    {:db/id -2 :email "rae@example.com" :dept :sales}
                                    [:db/add -2 :email "bob@example.com"]]))
 ;; => "Upsert values name two entities"
 
+;; Here -1 carries Bob's address, so -1 and -2 both come to stand for Bob.
 (:tempids (d/with directory [{:db/id -1 :email "rae@example.com" :name "Rae"}
                              {:db/id -2 :email "rae@example.com" :dept :sales}
                              [:db/add -1 :email "bob@example.com"]]))
@@ -342,15 +354,20 @@ gives the sorted map inside a vector, and the data of its error holds
 the map to make plain.
 
 ```clojure
+;; A database with one :any attribute, and a sorted map.
 (def notes (d/empty-db {:note {:type :any}}))
 (def by-key (sorted-map :b 2 :a 1))
 
+;; The sorted map as the value itself.
 (error-message #(d/db-with notes [[:db/add 1 :note by-key]]))
 ;; => "A sorted map cannot be stored, so make it a plain map with (into {} m)"
 
+;; The same entries in a plain map.
 (vec (d/datoms (d/db-with notes [[:db/add 1 :note (into {} by-key)]]) :note))
 ;; => [[1 {:a 1 :b 2}]]
 
+;; The sorted map inside a vector. The error's data holds it under :sorted,
+;; and the vector is stored once that map is made plain.
 (def found
   (try (d/db-with notes [[:db/add 1 :note [:x by-key]]])
        (catch :default error (:sorted (ex-data error)))))

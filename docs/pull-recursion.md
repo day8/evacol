@@ -17,15 +17,18 @@ reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; The three employees of the staff table.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob reports to Maya, and Nora reports to Bob.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -43,6 +46,7 @@ quoted. The pull below follows `:manager` from Nora to the top of the
 chain.
 
 ```clojure
+;; From Nora up the chain of managers, as far as it leads.
 (d/pull staff '[:name {:manager ...}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
 ```
@@ -57,6 +61,7 @@ with the entities that report to it: the whole tree below. The pull
 below returns everyone under Maya.
 
 ```clojure
+;; Everyone under Maya: each entity with those who report to it.
 (d/pull staff '[:name {:_manager ...}] 101)
 ;; => {:db/id 101 :name "Maya" :_manager #{{:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}}}
 ```
@@ -71,6 +76,7 @@ The first pull below follows `:manager` from Nora for one level, and
 the second for two.
 
 ```clojure
+;; One level expands Bob and leaves Maya as her ID. Two levels reach Maya.
 (d/pull staff [:name {:manager 1}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101}}}
 (d/pull staff [:name {:manager 2}] 103)
@@ -101,8 +107,10 @@ The database below closes the chain into a cycle by making Nora the
 manager of Maya.
 
 ```clojure
+;; Nora becomes Maya's manager, which closes the chain into a cycle.
 (def circular (d/db-with staff [[:db/add 101 :manager 103]]))
 
+;; The pull stops where the path comes back to Nora.
 (d/pull circular '[:name {:manager ...}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya" :manager {:db/id 103}}}}
 ```

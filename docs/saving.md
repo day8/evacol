@@ -19,6 +19,7 @@ row first.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -28,6 +29,7 @@ row first.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees as rows of ID, name, department and salary.
 (def rows
   [[103 "Nora" :sales       105000]
    [101 "Maya" :engineering 120000]
@@ -62,6 +64,7 @@ by two `:db/add` edits. `d/db-with` loads it into an empty database,
 and `d/with` applies it to another by the ordinary path.
 
 ```clojure
+;; A lazy sequence: an entity map for each row, then two :db/add edits.
 (def batch
   (concat
     (for [[id name dept salary] rows]
@@ -69,6 +72,7 @@ and `d/with` applies it to another by the ordinary path.
     [[:db/add 102 :manager 101]
      [:db/add 103 :manager 102]]))
 
+;; d/db-with gives the batch to the loader. d/with takes the ordinary path.
 (def loaded (d/db-with (d/empty-db schema) batch))
 (def edited (:db-after (d/with (d/empty-db schema) batch)))
 
@@ -115,6 +119,7 @@ database keeps current. The reference describes
 The smallest example is a database with one attribute and one fact.
 
 ```clojure
+;; The five keys of a snapshot, for one attribute and one fact.
 (d/snapshot (d/db-with (d/empty-db {:salary {:type :int}})
                        [{:db/id 102 :salary 95000}]))
 ;; => {:format :evacol/v1 :max-id 102 :schema {:salary {:type :int}} :facts {:salary [[102 95000]]} :definitions []}
@@ -127,10 +132,12 @@ the entity with the highest ID.
 ```clojure
 (def snap (d/snapshot loaded))
 
+;; The pairs of an attribute, and the empty vector of :skill.
 (get-in snap [:facts :dept])
 ;; => [[101 :engineering] [102 :engineering] [103 :sales]]
 (get-in snap [:facts :skill]) ;; => []
 
+;; Bob gets two skills and Maya one, with Maya's added last.
 (def skilled
   (d/db-with loaded [{:db/id 102 :skill [:sql :design]}
                      [:db/add 101 :skill :clojure]]))
@@ -138,6 +145,7 @@ the entity with the highest ID.
 (get-in (d/snapshot skilled) [:facts :skill])
 ;; => [[101 :clojure] [102 :sql] [102 :design]]
 
+;; Nora, the entity with the highest ID, is retracted.
 (def trimmed (d/db-with loaded [[:db/retractEntity 103]]))
 
 (get-in (d/snapshot trimmed) [:facts :name]) ;; => [[101 "Maya"] [102 "Bob"]]
@@ -171,14 +179,17 @@ attribute must itself be readable EDN to survive that journey.
 ```clojure
 (require '[cljs.reader :as reader])
 
+;; The snapshot goes to EDN text and back, and a database is built from it.
 (def text (pr-str snap))
 (def recovered (d/restore (reader/read-string text)))
 
+;; The same snapshot and the same facts, and yet the two databases are not =.
 (= snap (d/snapshot recovered)) ;; => true
 (vec (d/datoms recovered :salary))
 ;; => [[101 120000] [102 95000] [103 105000]]
 (= recovered loaded) ;; => false
 
+;; A database restored from trimmed goes on from trimmed's mark of 103.
 (def revived (d/restore (d/snapshot trimmed)))
 
 (get-in (d/with revived [{:name "Omar"}]) [:changes :name])
@@ -217,16 +228,20 @@ and `in-turn` give Bob the same two skills, the first in one
 transaction and the second in two.
 
 ```clojure
+;; The facts of a database, with each vector of pairs as a set.
 (defn facts-of [db]
   (update-vals (:facts (d/snapshot db)) set))
 
+;; Bob gets two skills in one transaction.
 (def together (d/db-with loaded [{:db/id 102 :skill [:sql :design]}]))
 
+;; Bob gets the same two skills in two transactions.
 (def in-turn
   (-> loaded
       (d/db-with [[:db/add 102 :skill :sql]])
       (d/db-with [[:db/add 102 :skill :design]])))
 
+;; The snapshots hold Bob's skills in different orders, and the same facts.
 (get-in (d/snapshot together) [:facts :skill]) ;; => [[102 :sql] [102 :design]]
 (get-in (d/snapshot in-turn) [:facts :skill]) ;; => [[102 :design] [102 :sql]]
 (= (d/snapshot together) (d/snapshot in-turn)) ;; => false

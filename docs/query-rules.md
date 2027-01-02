@@ -20,10 +20,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -43,10 +45,12 @@ each variable of its head. The query below calls `well-paid` with the
 argument `?e`.
 
 ```clojure
+;; Two rules. Each is a head, and then the clauses of its body.
 (def rules
   '[[(well-paid ?p) [?p :salary ?pay] [(>= ?pay 100000)]]
     [(reports-to ?p ?boss) [?p :manager ?boss]]])
 
+;; The names of the well-paid. % in :in marks where the rules are passed.
 (d/q '[:find ?name :in $ % :where (well-paid ?e) [?e :name ?name]] db rules)
 ;; => #{["Maya"] ["Nora"]}
 ```
@@ -57,9 +61,11 @@ rest of the query, as a variable in a pattern does. A constant fixes
 the position, and `_` leaves it open.
 
 ```clojure
+;; A constant as an argument: who reports to Maya, entity 101.
 (d/q '[:find ?name :in $ % :where (reports-to ?e 101) [?e :name ?name]] db rules)
 ;; => #{["Bob"]}
 
+;; _ leaves the position open: how many report to anybody.
 (d/q '[:find (count ?e) :in $ % :where (reports-to ?e _)] db rules)
 ;; => #{[2]}
 ```
@@ -78,6 +84,7 @@ another call, and the query cannot read it. The query below uses
 inside the rule is undisturbed.
 
 ```clojure
+;; Here ?pay is the department. The ?pay of well-paid is the rule's own.
 (d/q '[:find ?name ?pay
        :in $ %
        :where [?e :name ?name] [?e :dept ?pay] (well-paid ?e)]
@@ -101,15 +108,18 @@ A rule can also call another rule. `senior-boss` pairs each person
 with their manager when the manager is senior.
 
 ```clojure
+;; senior has two definitions, and senior-boss calls two other rules.
 (def more-rules
   '[[(senior ?p) [?p :salary ?pay] [(>= ?pay 110000)]]
     [(senior ?p) [?r :manager ?p]]
     [(reports-to ?p ?boss) [?p :manager ?boss]]
     [(senior-boss ?p ?boss) (reports-to ?p ?boss) (senior ?boss)]])
 
+;; Maya qualifies by both definitions, and Bob by the second.
 (d/q '[:find ?name :in $ % :where (senior ?e) [?e :name ?name]] db more-rules)
 ;; => #{["Maya"] ["Bob"]}
 
+;; Each person whose manager is senior, with the manager's name.
 (d/q '[:find ?name ?boss-name
        :in $ %
        :where (senior-boss ?e ?b) [?e :name ?name] [?b :name ?boss-name]]
@@ -122,6 +132,7 @@ an `or` or an `or-join`, in an `(and …)` group and in the body of a
 rule.
 
 ```clojure
+;; A call as a branch of an or.
 (d/q '[:find ?name
        :in $ %
        :where [?e :name ?name] (or (senior ?e) [?e :dept :sales])]
@@ -143,6 +154,7 @@ query that calls such a rule is rejected, and the message names the
 path.
 
 ```clojure
+;; The second definition of above calls above.
 (try
   (d/q '[:find ?boss :in $ % :where (above 103 ?boss)]
        db

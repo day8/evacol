@@ -19,6 +19,7 @@ the message of the exception that a call throws.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -28,12 +29,14 @@ the message of the exception that a call throws.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
      {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
      {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
 
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 ```
@@ -88,8 +91,10 @@ managers to the three employees, using both forms.
 ```clojure
 (def team
   (d/db-with staff
+    ;; Two entity maps. Each asserts several facts about one entity.
     [{:db/id 101 :email "maya@example.com" :skill [:sql]}
      {:db/id 102 :email "bob@example.com" :skill [:sql :python] :manager 101}
+     ;; Three :db/add edits. Each asserts one fact.
      [:db/add 103 :email "nora@example.com"]
      [:db/add 103 :manager 102]
      [:db/add 103 :active false]]))
@@ -107,6 +112,7 @@ mentioned `:name`, and the three names are as they were.
 A many-valued attribute given a bare value in a map throws.
 
 ```clojure
+;; :skill is many-valued, and :sql is a bare value.
 (error-message #(d/db-with team [{:db/id 103 :skill :sql}]))
 ;; => "Many-valued map entries require a collection"
 ```
@@ -129,6 +135,7 @@ For example, the map below asserts a salary and two skills for Bob,
 who already has one salary and the skills `:sql` and `:python`.
 
 ```clojure
+;; A new salary and two skills for Bob, who has :sql and :python.
 (def promoted (d/db-with team [{:db/id 102 :salary 99000 :skill [:rust :sql]}]))
 
 (vec (d/datoms promoted :salary))
@@ -159,12 +166,15 @@ The first two forms are shown below on Bob's skills. `replaced`
 combines a retraction with an entity map to give him a new set.
 
 ```clojure
+;; One value is retracted: Bob loses :python.
 (def fewer (d/db-with team [[:db/retract 102 :skill :python]]))
 (set (d/datoms fewer :skill)) ;; => #{[101 :sql] [102 :sql]}
 
+;; The attribute is retracted: Bob loses every skill.
 (def cleared (d/db-with team [[:db/retract 102 :skill]]))
 (set (d/datoms cleared :skill)) ;; => #{[101 :sql]}
 
+;; A retraction and then an entity map: Bob's skills become :rust alone.
 (def replaced
   (d/db-with team [[:db/retract 102 :skill]
                    {:db/id 102 :skill [:rust]}]))
@@ -175,6 +185,7 @@ combines a retraction with an entity map to give him a new set.
 his own, and Nora's `:manager` fact refers to him.
 
 ```clojure
+;; Bob is removed: every fact about entity 102, and every reference to it.
 (def departed (d/db-with team [[:db/retractEntity 102]]))
 
 (vec (d/datoms departed :name))    ;; => [[101 "Maya"] [103 "Nora"]]
@@ -204,14 +215,17 @@ is `false`. The transaction below marks Maya as active and sets Bob's
 salary to zero.
 
 ```clojure
+;; Maya is marked as active, and Bob's salary is set to zero.
 (def flagged (d/db-with team [{:db/id 101 :active true}
                               {:db/id 102 :salary 0}]))
 
+;; Who has an :active fact, and its value.
 (d/q '[:find ?e ?active :where [?e :active ?active]] flagged)
 ;; => #{[101 true] [103 false]}
 (vec (d/datoms flagged :salary))
 ;; => [[101 120000] [102 0] [103 105000]]
 
+;; nil is not a value, so it cannot be asserted.
 (error-message #(d/db-with team [[:db/add 102 :active nil]]))
 ;; => "Value does not match the attribute type"
 ```
