@@ -56,7 +56,7 @@ all four attributes, and each entity map carries its own ID.
                    :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-;; Each of these four has a result of another shape in DataScript.
+;; DataScript returns another value for each of these four calls.
 (d/pull team [:name] 101)     ;; => {:db/id 101 :name "Maya"}
 (d/pull team [:manager] 102)  ;; => {:db/id 102 :manager 101}
 (d/pull team '[*] 999)        ;; => nil

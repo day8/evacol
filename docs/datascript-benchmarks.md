@@ -810,14 +810,14 @@ uses the same inputs.
                                 :pay  {:type :int}}) rows))
 (def ref-db (ds/db-with (ds/empty-db {:dept {:db/index true}}) rows))
 
-;; Each engineer on a pay of at least 100,000.
+;; Each engineer on a pay of at least $100,000.
 (def eligible
   '[:find ?e
     :where [?e :dept "Eng"]
            [?e :pay ?p]
            [(>= ?p 100000)]])
 
-;; The raise takes employee 1, an engineer, past 100,000.
+;; The raise takes employee 1, an engineer, past $100,000.
 (def edit [[:db/add 1 :pay 110000]])
 
 (count (d/q eligible db))                          ;; => 2457

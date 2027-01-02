@@ -116,7 +116,7 @@ view. It built a new vector for `:names` and a new set for `:roster`,
 in which Maya's map is the map it was.
 
 ```clojure
-;; Nora is in Sales, so her new name changes no row of either view.
+;; Nora is in Sales, so her new name changes no row of :names.
 (def nora (d/db-with hired [{:db/id 103 :name "Nora B"}]))
 
 (identical? (d/view hired :names) (d/view nora :names))  ;; => true
