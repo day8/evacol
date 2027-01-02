@@ -48,6 +48,7 @@ with a keyword written `::earners` here typed `::team/earners`.
             [evacol.core :as d]
             [evacol.live :as live]))
 
+;; The project's database: Maya and Eli, both engineers.
 (defn initial-snapshot []
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -86,8 +87,10 @@ The examples wrap re-frame2's plain-atom adapter, from the namespace
 `re-frame.substrate.plain-atom`, which needs no user interface.
 
 ```cljs
+;; The wrapped adapter is installed once, when the application starts.
 (rf/init! (live/adapter plain/adapter))
 
+;; The frame, started with the event ::start. opts names it in each call.
 (def frame (rf/make-frame {:initial-events [[::start]]}))
 (def opts {:frame frame})
 ```
@@ -111,8 +114,10 @@ For example, the integration project registers a subscription for the
 IDs of everyone who earns at least a given amount.
 
 ```cljs
+;; A subscription for the ID of everyone who earns at least ?minimum.
 (rf/reg-sub ::earners
   {:sensitive [[]]}
+  ;; The path of the database value in app-db, and then the query.
   (live/query [::team :current]
               '[:find ?e :in $ ?minimum
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
@@ -135,6 +140,7 @@ the reaction, and `@` reads the reaction's value. The first read
 builds the view from the facts in the database at that moment.
 
 ```cljs
+;; ?minimum is 100000. The first read builds the view.
 (def earners (rf/subscribe [::earners 100000] opts))
 
 @earners ;; => #{[102]}
@@ -150,6 +156,7 @@ applies a transaction to the database, which that project keeps at
 `:team`.
 
 ```cljs
+;; The handler applies a transaction and stores the database that results.
 (rf/reg-event ::move (fn [{:keys [db]} [_ tx]] {:db (update db :team d/db-with tx)}))
 ```
 
@@ -162,10 +169,12 @@ replaced beside the new one, which is how the project
 [undoes an edit](live-lifetime.md#missed-edits).
 
 ```cljs
+;; The next app-db for a batch of edits, each an ID and a salary.
 (defn- apply-pay [db edits]
   (let [current (get-in db [::team :current])
         tx (mapv (fn [[id salary]] {:db/id id :salary salary}) edits)
         updated (d/db-with current tx)]
+    ;; Edits that change nothing leave app-db as it was.
     (if (identical? updated current)
       db
       (assoc db ::team {:current updated :previous current}))))
@@ -180,6 +189,7 @@ reaction. `:builds` is the number of times its view was built from the
 facts, and `:advances` is the number of times the view was advanced.
 
 ```cljs
+;; Maya is given $105,000, which takes her past the threshold.
 (rf/dispatch-sync [::pay {:edits [[101 105000]]}] opts)
 
 @earners ;; => #{[101] [102]}
@@ -203,13 +213,16 @@ result, and a subscription vector with another argument is a separate
 live query with a result of its own.
 
 ```cljs
+;; A second subscriber to the same vector, and one with another argument.
 (def again (rf/subscribe [::earners 100000] opts))
 (def high  (rf/subscribe [::earners 110000] opts))
 
+;; The same vector gives the same reaction, and nothing more is built.
 (identical? earners again) ;; => true
 (select-keys (live/status again) [:builds :advances])
 ;; => {:builds 1 :advances 1}
 
+;; Another argument is another live query, with a view of its own.
 @high ;; => #{[102]}
 (select-keys (live/status high) [:builds :advances])
 ;; => {:builds 1 :advances 0}

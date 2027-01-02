@@ -35,6 +35,7 @@ with a keyword written `::earner-count` here typed `::team/earner-count`.
             [evacol.core :as d]
             [evacol.live :as live]))
 
+;; The project's database: Maya and Eli, both engineers.
 (defn initial-snapshot []
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -42,6 +43,7 @@ with a keyword written `::earner-count` here typed `::team/earner-count`.
       (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
                   {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])))
 
+;; The frame, started with the event ::start. opts names it in each call.
 (def frame (rf/make-frame {:initial-events [[::start]]}))
 (def opts {:frame frame})
 ```
@@ -57,6 +59,7 @@ scalar form, and maps where the query has `:keys`, `:strs` or
 has no row to take apart.
 
 ```cljs
+;; The scalar form: the number of people who earn at least ?minimum.
 (rf/reg-sub ::earner-count
   {:sensitive [[]]}
   (live/query [::team :current]
@@ -108,15 +111,18 @@ vector, and a handler that calls it with the rules appended keeps the
 subscription vector short.
 
 ```cljs
+;; Two rules: an engineer, and a person paid at least ?minimum.
 (def rules
   '[[(engineer ?e) [?e :dept :engineering]]
     [(well-paid ?e ?minimum) [?e :salary ?pay] [(>= ?pay ?minimum)]]])
 
+;; The live query takes the rules as its last input, %.
 (def well-paid-engineers
   (live/query [::team :current]
               '[:find [?name ...] :in $ ?minimum %
                 :where (engineer ?e) (well-paid ?e ?minimum) [?e :name ?name]]))
 
+;; The handler appends the rules, so a subscription vector has none.
 (rf/reg-sub ::well-paid-engineers
   {:sensitive [[]]}
   (fn [app-db subscription] (well-paid-engineers app-db (conj subscription rules))))
@@ -154,6 +160,7 @@ integration project registers a subscription for a card of everyone
 who earns at least a given amount.
 
 ```cljs
+;; A card, as a pulled map, for everyone who earns at least ?minimum.
 (rf/reg-sub ::cards
   {:sensitive [[]]}
   (live/query [::team :current]
@@ -174,6 +181,7 @@ its maps changes. Below, Eli is given $125,000. He passed the
 threshold before the raise and passes it after, and his map is new.
 
 ```cljs
+;; Eli is given $125,000. He passes the threshold before and after.
 (rf/dispatch-sync [::pay {:edits [[102 125000]]}] opts)
 
 @cards

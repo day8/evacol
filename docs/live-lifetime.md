@@ -34,6 +34,7 @@ with a keyword written `::earners` here typed `::team/earners`.
             [evacol.core :as d]
             [evacol.live :as live]))
 
+;; The project's database: Maya and Eli, both engineers.
 (defn initial-snapshot []
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -41,6 +42,7 @@ with a keyword written `::earners` here typed `::team/earners`.
       (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
                   {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])))
 
+;; The frame, started with the event ::start. opts names it in each call.
 (def frame (rf/make-frame {:initial-events [[::start]]}))
 (def opts {:frame frame})
 ```
@@ -61,18 +63,22 @@ least a given amount. Below, two subscribers in `frame` and one in a
 second frame ask for the same subscription vector.
 
 ```cljs
+;; A subscription for the ID of everyone who earns at least ?minimum.
 (rf/reg-sub ::earners
   {:sensitive [[]]}
   (live/query [::team :current]
               '[:find ?e :in $ ?minimum
                 :where [?e :salary ?pay] [(>= ?pay ?minimum)]]))
 
+;; Two subscribers to one subscription vector, in one frame.
 (def a (rf/subscribe [::earners 100000] opts))
 (def b (rf/subscribe [::earners 100000] opts))
 
+;; A second frame, and a subscriber to the same vector there.
 (def other (rf/make-frame {:initial-events [[::start]]}))
 (def c (rf/subscribe [::earners 100000] {:frame other}))
 
+;; a and b are one reaction. c, in the other frame, is another.
 (identical? a b) ;; => true
 (identical? a c) ;; => false
 ```
@@ -93,15 +99,19 @@ Below, the first event gives Eli $125,000. He passed the threshold
 before the raise and passes it after.
 
 ```cljs
+;; Nothing has read the reaction yet, so it has no live query.
 (live/status a) ;; => nil
+;; The first read builds the view.
 (def before @a)
 
 before ;; => #{[102]}
 (select-keys (live/status b) [:builds :advances])
 ;; => {:builds 1 :advances 0}
 
+;; Eli is given $125,000, which changes no row of the result.
 (rf/dispatch-sync [::pay {:edits [[102 125000]]}] opts)
 
+;; The view advanced, and the result is the object it was.
 (identical? before @a) ;; => true
 (select-keys (live/status a) [:builds :advances])
 ;; => {:builds 1 :advances 1}
@@ -120,8 +130,10 @@ gives Maya $105,000, in `frame` alone. The frame `other` has an app-db
 of its own, and its live query a result of its own.
 
 ```cljs
+;; Maya is given $105,000, in frame alone.
 (rf/dispatch-sync [::pay {:edits [[101 105000]]}] opts)
 
+;; b is in frame and has her row. c is in the other frame.
 @b ;; => #{[101] [102]}
 @c ;; => #{[102]}
 ```
@@ -142,12 +154,15 @@ its adapter, which is
 [for the application to verify](live-cost.md#checked).
 
 ```cljs
+;; One subscriber leaves, and the view stays for the other.
 (rf/unsubscribe a)
 (some? (live/status b)) ;; => true
 
+;; The last subscriber leaves, and the view is released.
 (rf/unsubscribe b)
 (live/status b) ;; => nil
 
+;; A later subscriber is given a new reaction, which builds a new view.
 (def again (rf/subscribe [::earners 100000] opts))
 
 (identical? again b) ;; => false
@@ -169,6 +184,7 @@ subscribers. For example, `::headcount` counts the rows of
 that is registered in the same way as `::earners`.
 
 ```cljs
+;; An ordinary subscription whose input is the live query ::members.
 (rf/reg-sub ::headcount
   {:inputs [[::members]]}
   (fn [[members] _] (count members)))
@@ -178,9 +194,11 @@ that is registered in the same way as `::earners`.
 
 @total ;; => 2
 
+;; The direct subscriber leaves, and ::headcount still holds its input.
 (rf/unsubscribe members)
 (some? (live/status members)) ;; => true
 
+;; ::headcount is disposed, and the live query is released with it.
 (rf/unsubscribe total)
 (live/status members) ;; => nil
 ```
@@ -209,10 +227,12 @@ status map is the number of transactions that the most recent advance
 covered.
 
 ```cljs
+;; Two events pass with no read between them.
 (rf/dispatch-sync [::pay {:edits [[101 95000]]}] opts)
 (rf/dispatch-sync [::pay {:edits [[101 96000]]}] opts)
 
 @again ;; => #{[102]}
+;; One advance covered the two transactions.
 (select-keys (live/status again) [:builds :advances :last-batches])
 ;; => {:builds 1 :advances 1 :last-batches 2}
 ```
@@ -233,10 +253,13 @@ puts the previous one back. Below, the undo takes Maya from $96,000
 back to $95,000, which leaves the result as it was.
 
 ```cljs
+;; The result before the undo.
 (def held @again)
 
+;; The undo puts the previous database back: Maya is on $95,000 again.
 (rf/dispatch-sync [::undo] opts)
 
+;; The view was built again, and subscribers keep the previous object.
 (identical? held @again) ;; => true
 (select-keys (live/status again) [:builds :advances])
 ;; => {:builds 2 :advances 1}

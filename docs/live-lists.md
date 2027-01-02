@@ -34,6 +34,7 @@ with a keyword written `::ranked` here typed `::team/ranked`.
             [evacol.core :as d]
             [evacol.live :as live]))
 
+;; The project's database: Maya and Eli, both engineers.
 (defn initial-snapshot []
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -41,6 +42,7 @@ with a keyword written `::ranked` here typed `::team/ranked`.
       (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
                   {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])))
 
+;; The frame, started with the event ::start. opts names it in each call.
 (def frame (rf/make-frame {:initial-events [[::start]]}))
 (def opts {:frame frame})
 ```
@@ -57,14 +59,17 @@ make the page an argument of the subscription. The integration
 project registers the best-paid people, a page at a time.
 
 ```cljs
+;; The best-paid people as maps, a page at a time.
 (rf/reg-sub ::ranked
   {:sensitive [[]]}
   (live/query [::team :current]
               '[:find ?pay (pull ?e [:name]) :keys pay person
+                ;; The size of the page and its offset are arguments.
                 :in $ ?size ?from
                 :where [?e :salary ?pay]
                 :order-by [?pay :desc] :limit ?size :offset ?from]))
 
+;; Two pages of one person each: the first, and the one after it.
 (def first-page (rf/subscribe [::ranked 1 0] opts))
 (def second-page (rf/subscribe [::ranked 1 1] opts))
 
@@ -86,8 +91,10 @@ and the first page is not touched. Maya keeps that salary in every
 example that follows.
 
 ```cljs
+;; The value of the first page before the event.
 (def shown @first-page)
 
+;; Maya is given $100,000. She is on the second page alone.
 (rf/dispatch-sync [::pay {:edits [[101 100000]]}] opts)
 
 (identical? shown @first-page) ;; => true
@@ -118,12 +125,14 @@ returns the part to show, so moving to another page builds nothing.
 The integration project registers one beside `::ranked`.
 
 ```cljs
+;; A window of 400 rows is the input, and the page is cut from it.
 (rf/reg-sub ::ranked-page
   {:inputs [[::ranked 400 0]] :sensitive [[]]}
   (fn [[ranked] [_ size from]]
     (let [end (count ranked)]
       (subvec ranked (min from end) (min (+ from size) end)))))
 
+;; The second page of one person, with no live query of its own.
 @(rf/subscribe [::ranked-page 1 1] opts)
 ;; => [{:pay 100000 :person {:db/id 101 :name "Maya"}}]
 ```
@@ -166,18 +175,22 @@ offset. Its comparator is a simple one, which `::ranked` leaves to
 the query. The pattern is the same for any comparator.
 
 ```cljs
+;; A live query with no order: a salary and an ID for each person.
 (rf/reg-sub ::by-pay
   {:sensitive [[]]}
   (live/query [::team :current] '[:find ?pay ?e :where [?e :salary ?pay]]))
 
+;; The comparator: the highest salary first, and a tie settled by ID.
 (defn- highest-first [[pay id] [other-pay other-id]]
   (if (= pay other-pay) (compare id other-id) (compare other-pay pay)))
 
+;; An ordinary subscription sorts those rows and takes a page of them.
 (rf/reg-sub ::highest-paid
   {:inputs [[::by-pay]] :sensitive [[]]}
   (fn [[rows] [_ offset size]]
     (into [] (comp (drop offset) (take size)) (sort highest-first rows))))
 
+;; A page of 20 from the start of the list.
 @(rf/subscribe [::highest-paid 0 20] opts)
 ;; => [[120000 102] [100000 101]]
 ```
@@ -217,12 +230,14 @@ and cut by a subscription. The second pulls the maps of the IDs it is
 given, and the component gives it the IDs of the page.
 
 ```cljs
+;; The maps of the IDs it is given, which are a collection input.
 (rf/reg-sub ::cards-of
   {:sensitive [[]]}
   (live/query [::team :current]
               '[:find [(pull ?e [:name :salary]) ...] :in $ [?e ...]
                 :where [?e :name _]]))
 
+;; The IDs of the page, the maps of those IDs, and the maps in page order.
 (let [ids   (mapv second @(rf/subscribe [::highest-paid 0 20] opts))
       cards @(rf/subscribe [::cards-of ids] opts)
       by-id (into {} (map (juxt :db/id identity)) cards)]

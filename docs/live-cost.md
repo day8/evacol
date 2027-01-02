@@ -36,6 +36,7 @@ with a keyword written `::earners` here typed `::team/earners`.
             [evacol.core :as d]
             [evacol.live :as live]))
 
+;; The project's database: Maya and Eli, both engineers.
 (defn initial-snapshot []
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -43,9 +44,11 @@ with a keyword written `::earners` here typed `::team/earners`.
       (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
                   {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])))
 
+;; The frame, started with the event ::start. opts names it in each call.
 (def frame (rf/make-frame {:initial-events [[::start]]}))
 (def opts {:frame frame})
 
+;; A subscription for the ID of everyone who earns at least ?minimum.
 (rf/reg-sub ::earners
   {:sensitive [[]]}
   (live/query [::team :current]
@@ -141,8 +144,10 @@ scalar form and [`::ranked`](live-lists.md#sorted-pages) has an
 order.
 
 ```cljs
+;; A frame in which no event has run, so nothing is at the path.
 (def unstarted {:frame (rf/make-frame {})})
 
+;; Each subscription has the value that its form has for no rows.
 @(rf/subscribe [::earners 100000] unstarted)      ;; => #{}
 @(rf/subscribe [::earner-count 100000] unstarted) ;; => nil
 @(rf/subscribe [::ranked 1 0] unstarted)          ;; => []
@@ -220,10 +225,12 @@ Below, nine events pass unread, and then eight. Each gives Maya
 another salary of $100,000 or more.
 
 ```cljs
+;; The first read, below, builds the view.
 (def earners (rf/subscribe [::earners 100000] opts))
 
 @earners ;; => #{[102]}
 
+;; Nine events pass unread, so the next read builds the view again.
 (doseq [salary (range 100000 100009)]
   (rf/dispatch-sync [::pay {:edits [[101 salary]]}] opts))
 
@@ -231,6 +238,7 @@ another salary of $100,000 or more.
 (select-keys (live/status earners) [:builds :advances])
 ;; => {:builds 2 :advances 0}
 
+;; Eight events pass unread, and the next read advances the view once.
 (doseq [salary (range 100009 100017)]
   (rf/dispatch-sync [::pay {:edits [[101 salary]]}] opts))
 
@@ -347,6 +355,7 @@ finds nothing to advance by. It is a skip, and a skip leaves no
 `:last-work`.
 
 ```cljs
+;; Maya's salary goes down and back, with no read between the two events.
 (rf/dispatch-sync [::pay {:edits [[101 95000]]}] opts)
 (rf/dispatch-sync [::pay {:edits [[101 100016]]}] opts)
 
@@ -441,11 +450,14 @@ error, reports it as `:rf.error/sub-exception` with the message, and
 gives the subscription the value `nil`.
 
 ```cljs
+;; An adapter with none of the three functions.
 (try (live/adapter {}) (catch :default e (ex-message e)))
 ;; => "Live queries require disposable derived values"
+;; A path that is a keyword and not a vector.
 (try (live/query :team '[:find ?e :where [?e :name _]]) (catch :default e (ex-message e)))
 ;; => "Expected a database path and a query vector"
 
+;; A subscription vector with no argument for ?minimum.
 @(rf/subscribe [::earners] opts) ;; => nil
 ```
 
