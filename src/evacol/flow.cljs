@@ -274,37 +274,55 @@
   (or (aget idle n)
       (aset idle n {:stage-deltas (vec (repeat n 0)) :output-count 0})))
 
-(defn- quiet?
-  "Whether the changes meet no binding that the steps hold: every step that
-   reads a changed source has no binding under the key of any changed row.
-   Nothing then leaves any step, no index changes and the result stands. An
-   or decides for itself, so a plan with one is never quiet."
-  [steps changes]
-  (let [n (count steps)]
-    (loop [i 0]
-      (if (== i n)
-        true
-        (let [step (nth steps i)]
-          (if (= :or (:kind step))
-            false
-            (let [dr (get changes (:source step))]
-              (if (zero? (count dr))
-                (recur (inc i))
-                (let [left (:left step)]
-                  (if (or (zero? (count left))
-                          (let [right-key (:right-key step)]
-                            (reduce-kv (fn [_ row _]
-                                         (if (contains? left (right-key row)) (reduced false) true))
-                                       true dr)))
-                    (recur (inc i))
-                    false))))))))))
+(defn- watch
+  "What a plan is asked when a transaction may pass it by, worked out once
+   since the steps of a plan read what they read for good. An array: the
+   work of an advance that nothing left any step of, and then for each step
+   that reads a source its place among the steps, the source and the
+   function that gives the key of a row of it. Nil for a plan that is
+   never passed by: an or decides for itself, a pulled column reads facts
+   that no step does, and the value-count form has no steps to ask."
+  [plan]
+  (when-not (or (:pulls plan) (:histogram plan))
+    (let [steps (:steps plan)
+          n (count steps)
+          out (array (idle-work n))]
+      (loop [i 0]
+        (if (== i n)
+          out
+          (let [step (nth steps i)]
+            (when-not (= :or (:kind step))
+              (when-some [source (:source step)]
+                (.push out i source (:right-key step)))
+              (recur (inc i)))))))))
+
+(defn- quiet
+  "The work to report when the changes meet no binding that the steps
+   hold, and nil when they meet one: every step that reads a changed
+   source has no binding under the key of any changed row. Nothing then
+   leaves any step, no index changes and the result stands."
+  [plan changes]
+  (when-some [watched (:watch plan)]
+    (let [steps (:steps plan)
+          n (alength watched)]
+      (loop [i 1]
+        (if (== i n)
+          (aget watched 0)
+          (let [dr (get changes (aget watched (inc i)))]
+            (cond
+              (zero? (count dr)) (recur (+ i 3))
+              (let [left (:left (nth steps (aget watched i)))]
+                (or (zero? (count left))
+                    (let [right-key (aget watched (+ i 2))]
+                      (reduce-kv (fn [_ row _]
+                                   (if (contains? left (right-key row)) (reduced false) true))
+                                 true dr))))
+              (recur (+ i 3))
+              :else nil)))))))
 
 (defn advance [before after plan changes]
-  ;; A pulled column reads facts that no step does, and the value-count form
-  ;; has no steps to ask.
-  (if (and (some? before) (nil? (:pulls plan)) (nil? (:histogram plan))
-           (quiet? (:steps plan) changes))
-    [plan {} (idle-work (count (:steps plan)))]
+  (if-some [work (when (some? before) (quiet plan changes))]
+    [plan {} work]
     (let [moved (cond
                   (:ordered plan) (ordered-pipeline before after plan changes)
                   (:pulls plan) (pulled-pipeline before after plan changes)
@@ -333,6 +351,7 @@
   ([db query inputs] (prepare db query inputs nil))
   ([db query inputs reuse]
    (let [plan (fuse (q/compile-query db query inputs))
+         plan (assoc plan :watch (watch plan))
          prepared (q/arrange db (:steps plan) reuse)
          [loaded] (advance nil prepared plan {})]
      [prepared loaded])))

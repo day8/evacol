@@ -255,4 +255,12 @@ attributes changed, however many of its attributes were edited. In the
 paged form it then copies only the pages that contain such an entity.
 Every other page is shared with the earlier database.
 
+A page with a list keeps in it only the field sets that its entities
+have now. When an entity moves to a field set that is new to the page,
+the set joins the list. If the entity was the only one on the page
+with its old field set, the new set takes the old one's place in the
+list instead, and the page shares its codes with the earlier page. An
+entity that gains one attribute after another, each in its own
+transaction, is usually that case from its second attribute on.
+
 </details>
