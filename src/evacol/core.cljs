@@ -379,8 +379,8 @@
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
         ;; A view's own plan is as the database before holds it until the
         ;; view is advanced, so the plans are read from there. The sources
-        ;; that have changed are kept in an array as well, which a view that
-        ;; reads none of them is passed by on without anything being made.
+        ;; that have changed so far are kept in an array as well, so that a
+        ;; view that reads none of them is skipped and nothing is made for it.
         plans (:plans db)
         changed (reduce-kv (fn [out source _] (.push out source) out) (array) delta)
         report (reduce (fn [acc k]
