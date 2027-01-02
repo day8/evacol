@@ -20,11 +20,13 @@ no facts yet.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :office and :mentors are declared and have no facts yet.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :office  {:type :string}
                    :mentors {:type :ref :many? true}})
+      ;; The three employees.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -77,6 +79,7 @@ of blocks. Each populated table of `staff` has three rows, which fit
 in one block. A table with no facts has no blocks.
 
 ```clojure
+;; A table of three rows, and then a table with no facts.
 (:blocks (d/table-info staff :salary))  ;; => 1
 (:blocks (d/table-info staff :mentors)) ;; => 0
 ```
@@ -122,12 +125,15 @@ Recording Bob's salary again restores the run.
 
 ```clojure
 (def revised
+  ;; A gap in the IDs of :salary, and a repeated ID in :mentors.
   (d/db-with staff [[:db/retract 102 :salary]
                     {:db/id 101 :mentors [102 103]}]))
 
+;; Three values of four bytes. Then two values, and two offsets of one byte.
 (:bytes (d/table-info staff :salary))   ;; => 12
 (:bytes (d/table-info revised :salary)) ;; => 10
 
+;; Bob's salary is recorded again, and no offsets are stored.
 (def restored (d/db-with revised [{:db/id 102 :salary 95000}]))
 
 (:bytes (d/table-info restored :salary)) ;; => 12
@@ -139,12 +145,15 @@ salaries takes 2,048 bytes. Retracting one salary from the middle
 leaves 511 values and adds 511 offsets of two bytes each.
 
 ```clojure
+;; One full block: 512 consecutive IDs, each with a salary.
 (def full
   (d/db-with (d/empty-db {:salary {:type :int}})
              (for [id (range 1 513)] {:db/id id :salary 50000})))
 
+;; 512 values of four bytes, and no E array.
 (:bytes (d/table-info full :salary)) ;; => 2048
 
+;; Without the salary of entity 256: 511 values, and 511 offsets of two bytes.
 (:bytes (d/table-info (d/db-with full [[:db/retract 256 :salary]]) :salary))
 ;; => 3066
 ```
@@ -182,9 +191,11 @@ For example, the typed arrays of `staff` total 15 bytes and those of
 | **Total** | **15 bytes** | **23 bytes** |
 
 ```clojure
+;; All six keys, for one table.
 (d/table-info staff :salary)
 ;; => {:type :int :rows 3 :blocks 1 :block-size 512 :bytes 12 :indexed? false}
 
+;; The typed bytes of all five tables of a database, added up.
 (defn typed-bytes [db]
   (reduce + (map #(:bytes (d/table-info db %))
                  [:name :dept :salary :office :mentors])))

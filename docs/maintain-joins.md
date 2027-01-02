@@ -16,6 +16,7 @@ the view.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The three employees.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -24,6 +25,7 @@ the view.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The engineers who earn at least 100000.
 (def seniors
   '[:find ?e ?name
     :where
@@ -32,6 +34,7 @@ the view.
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; The view, and then Bob's first raise, from 95000 to 105000.
 (def db0 (d/materialise db :seniors seniors))
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 
@@ -85,8 +88,10 @@ its left. Its source did change, and the second term joins the two
 `:name` changes with the binding for 102 that the step already holds.
 
 ```clojure
+;; Bob's second raise and a new name, in one transaction.
 (def renamed (d/with db1 [{:db/id 102 :salary 115000 :name "Robert"}]))
 
+;; Step 2 puts out the salary changes, and step 4 the name changes.
 (get-in renamed [:work :seniors :stage-deltas]) ;; => [0 2 0 2]
 (:view-changes renamed)
 ;; => {:seniors {[102 "Bob"] -1 [102 "Robert"] 1}}
@@ -101,8 +106,10 @@ and 4 use the first term and look up Bob's salary and name in the
 database after the transaction.
 
 ```clojure
+;; Bob moves to Sales: one :dept fact is replaced.
 (def moved (d/with db1 [{:db/id 102 :dept :sales}]))
 
+;; Two changes enter at step 1, and one, the removal of Bob, leaves every step.
 (get-in moved [:changes :dept])
 ;; => {[102 :engineering] -1 [102 :sales] 1}
 (get-in moved [:work :seniors :stage-deltas]) ;; => [1 1 1 1]
@@ -136,8 +143,10 @@ passed the predicate and taken out of the view a row that was never in
 it.
 
 ```clojure
+;; In db0, Bob moves to Sales and gets a raise in one transaction.
 (def both (d/with db0 [{:db/id 102 :dept :sales :salary 105000}]))
 
+;; One change leaves steps 1 and 2, and the predicate of step 3 rejects it.
 (get-in both [:work :seniors :stage-deltas]) ;; => [1 1 0 0]
 (:view-changes both) ;; => {}
 ```
@@ -169,6 +178,7 @@ each step's index as `:left-keys`. The first raise adds one key to
 step 4, which holds the engineers who passed the test.
 
 ```clojure
+;; The keys in the index of each step, before and after the first raise.
 (mapv :left-keys (:steps (d/explain db0 :seniors))) ;; => [1 2 0 1]
 (mapv :left-keys (:steps (d/explain db1 :seniors))) ;; => [1 2 0 2]
 ```
@@ -211,6 +221,7 @@ that department, and `:dept` has no reverse index. `d/explain` reports
 the access path of each pattern step as `:access`.
 
 ```clojure
+;; Pairs of employees who share a department, each pair once.
 (def same-dept
   '[:find ?a ?b
     :where
@@ -221,6 +232,7 @@ the access path of each pattern step as `:access`.
 (def paired (d/materialise db :same-dept same-dept))
 
 (d/view paired :same-dept) ;; => #{[101 102]}
+;; The access path of each step. The predicate has none.
 (mapv :access (:steps (d/explain paired :same-dept)))
 ;; => [:scan :arranged nil]
 ```

@@ -137,20 +137,24 @@ The database below holds the three employees. Its schema also declares
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :mentors is a reference that can hold many values.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :mentors {:type :ref :many? true}})
+      ;; The three employees. :mentors has no facts yet.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The rows of the :salary table, as [entity value] pairs.
 (vec (d/datoms staff :salary))
 ;; => [[101 120000] [102 95000] [103 105000]]
 
 (vec (d/datoms staff :dept))
 ;; => [[101 :engineering] [102 :engineering] [103 :sales]]
 
+;; An attribute with no facts has an empty table.
 (vec (d/datoms staff :mentors)) ;; => []
 ```
 
@@ -181,7 +185,9 @@ The two queries below supply the entity and the attribute. An ID with
 no row in the table matches nothing.
 
 ```clojure
+;; The entity and the attribute are known, and the value is asked for.
 (d/q '[:find ?pay :where [102 :salary ?pay]] staff) ;; => #{[95000]}
+;; No row of the :salary table has the ID 104.
 (d/q '[:find ?pay :where [104 :salary ?pay]] staff) ;; => #{}
 ```
 
@@ -238,17 +244,21 @@ that Maya mentors both Bob and Nora.
 
 ```clojure
 (def revised
+  ;; Bob's salary goes, and Maya gets two values for :mentors.
   (d/db-with staff [[:db/retract 102 :salary]
                     {:db/id 101 :mentors [102 103]}]))
 
+;; The :salary table after the retraction, and the :name table beside it.
 (vec (d/datoms revised :salary))
 ;; => [[101 120000] [103 105000]]
 
 (vec (d/datoms revised :name))
 ;; => [[101 "Maya"] [102 "Bob"] [103 "Nora"]]
 
+;; The E column of the :mentors table.
 (mapv first (d/datoms revised :mentors)) ;; => [101 101]
 
+;; The same two rows, as a set of pairs.
 (set (d/datoms revised :mentors))
 ;; => #{[101 102] [101 103]}
 ```

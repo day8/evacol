@@ -14,6 +14,7 @@ retracted.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees, each with a name, a department and a salary.
 (def staff
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -22,6 +23,7 @@ retracted.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob's salary is retracted.
 (def unpaid (d/db-with staff [[:db/retract 102 :salary]]))
 ```
 
@@ -48,10 +50,10 @@ pattern with its predicate. The name pattern only supplies output.
 (def engineers
   '[:find ?e ?name
     :where
-    [?e :dept :engineering]
-    [?e :salary ?pay]
+    [?e :dept :engineering] ;; a test
+    [?e :salary ?pay]       ;; a test, with the predicate below
     [(>= ?pay 100000)]
-    [?e :name ?name]])
+    [?e :name ?name]])      ;; output only, read last
 
 (d/q engineers staff) ;; => #{[101 "Maya"]}
 ```
@@ -81,10 +83,12 @@ reads the salary with a pattern and loses him. The second reads it
 with `get-else` and keeps him.
 
 ```clojure
+;; The salary is read by a pattern.
 (d/q '[:find ?e ?pay :where [?e :dept :engineering] [?e :salary ?pay]]
      unpaid)
 ;; => #{[101 120000]}
 
+;; The salary is read by get-else, with a default of 0.
 (d/q '[:find ?e ?pay
        :where [?e :dept :engineering] [(get-else $ ?e :salary 0) ?pay]]
      unpaid)
@@ -117,11 +121,13 @@ that was pulled for her: the second expression asks whether the two
 maps are the same object.
 
 ```clojure
+;; Maya is ?b in both rows, beside herself and beside Bob.
 (d/q '[:find ?a (pull ?b [:name])
        :where [?b :name "Maya"] [?b :dept ?d] [?a :dept ?d]]
      staff)
 ;; => #{[101 {:db/id 101 :name "Maya"}] [102 {:db/id 101 :name "Maya"}]}
 
+;; The map of each of the two rows, compared as objects.
 (let [[one other] (map second (d/q '[:find ?a (pull ?b [:name])
                                      :where [?b :name "Maya"] [?b :dept ?d] [?a :dept ?d]]
                                    staff))]
@@ -164,6 +170,7 @@ three rows, which is not many times one, so its window is cut from a
 sort.
 
 ```clojure
+;; The window is the first row, in descending order of salary.
 (d/q '[:find ?pay ?name
        :where [?e :name ?name] [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -184,6 +191,7 @@ its window. The second is in the tuple form and has no `:limit`. It is
 answered as a window of one row.
 
 ```clojure
+;; A pull expression, and a window of one row.
 (d/q '[:find ?pay (pull ?e [:name])
        :where [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -191,6 +199,7 @@ answered as a window of one row.
      staff)
 ;; => [[120000 {:db/id 101 :name "Maya"}]]
 
+;; The tuple form, with no :limit.
 (d/q '[:find [?pay ?name]
        :where [?e :name ?name] [?e :salary ?pay]
        :order-by [?pay :desc]]

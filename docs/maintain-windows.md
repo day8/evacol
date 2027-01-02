@@ -18,6 +18,7 @@ The examples use three employees and a view of the two best paid.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees, each with a name, a department and a salary.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -26,6 +27,7 @@ The examples use three employees and a view of the two best paid.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The two best paid, in descending order of salary.
 (def ranked
   (d/materialise db :best-paid
     '[:find ?pay ?name
@@ -59,6 +61,7 @@ when the query has one, and `:rows-in-order`, the number of rows the
 stage keeps. `:rows` is the number of rows in the window.
 
 ```clojure
+;; The stage keeps three rows in order, and the window holds two.
 (:order (d/explain ranked :best-paid))
 ;; => {:by [[?pay :desc]] :limit 2 :offset 0 :rows-in-order 3}
 (:rows (d/explain ranked :best-paid)) ;; => 2
@@ -89,6 +92,7 @@ For example, two raises for Bob, each applied to `ranked`, end on
 either side of the window's last row.
 
 ```clojure
+;; A raise that leaves Bob below the last row of the window.
 (def below (d/with ranked [{:db/id 102 :salary 99000}]))
 
 (get-in below [:work :best-paid]) ;; => {:stage-deltas [0 2] :output-count 0}
@@ -97,6 +101,7 @@ either side of the window's last row.
             (d/view (:db-after below) :best-paid))
 ;; => true
 
+;; A raise that puts Bob inside the window.
 (def above (d/with ranked [{:db/id 102 :salary 110000}]))
 
 (get-in above [:work :best-paid]) ;; => {:stage-deltas [0 2] :output-count 2}
@@ -146,6 +151,7 @@ new name for him advances the view, because the pattern reads `:name`,
 and pulls nothing.
 
 ```clojure
+;; The two best paid, with a map for each.
 (def top-two
   (d/materialise db :top-cards
     '[:find ?pay (pull ?e [:name])
@@ -153,11 +159,13 @@ and pulls nothing.
       :order-by [?pay :desc]
       :limit 2]))
 
+;; The window, then the rows kept in order and the entities that have a map.
 (d/view top-two :top-cards)
 ;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
 (get-in (d/explain top-two :top-cards) [:order :rows-in-order]) ;; => 3
 (get-in (d/explain top-two :top-cards) [:pulls 0 :entities])    ;; => 2
 
+;; A new name for Bob, who is below the window.
 (get-in (d/with top-two [{:db/id 102 :name "Robert"}]) [:work :top-cards])
 ;; => {:stage-deltas [0] :output-count 0 :entities-pulled 0}
 ```
@@ -183,6 +191,7 @@ keeps for the form, with all three rows in order behind it. When
 Maya's row leaves, Nora's moves up.
 
 ```clojure
+;; The tuple form, with an order and no :limit.
 (def led
   (d/materialise db :best-paid-person
     '[:find [?name ?pay]
@@ -190,8 +199,10 @@ Maya's row leaves, Nora's moves up.
       :order-by [?pay :desc]]))
 
 (d/view led :best-paid-person) ;; => ["Maya" 120000]
+;; A window of one row, with all three rows in order behind it.
 (:order (d/explain led :best-paid-person))
 ;; => {:by [[?pay :desc]] :limit 1 :offset 0 :rows-in-order 3}
+;; Without Maya's salary, her row leaves.
 (d/view (d/db-with led [[:db/retract 101 :salary]]) :best-paid-person)
 ;; => ["Nora" 105000]
 ```

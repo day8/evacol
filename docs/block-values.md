@@ -15,11 +15,13 @@ no facts yet.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :office and :mentors are declared and have no facts yet.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :office  {:type :string}
                    :mentors {:type :ref :many? true}})
+      ;; The three employees.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -73,9 +75,11 @@ typed bytes of each table, and [`d/datoms`](storage.md#datoms)
 resolves the department codes.
 
 ```clojure
+;; The typed bytes of the :name, :dept and :salary tables.
 (mapv #(:bytes (d/table-info staff %)) [:name :dept :salary])
 ;; => [0 3 12]
 
+;; d/datoms returns the keywords, and not the codes 0 0 1.
 (vec (d/datoms staff :dept))
 ;; => [[101 :engineering] [102 :engineering] [103 :sales]]
 ```
@@ -117,17 +121,21 @@ direct. Two of the three offices are the same, so the office block has
 a dictionary.
 
 ```clojure
+;; The block that holds Bob's name is direct: the strings, and no codes.
 (d/string-block staff :name 102)
 ;; => {:entities [101 102 103] :strings ["Maya" "Bob" "Nora"] :codes nil}
 
+;; Two of the three offices are the same.
 (def with-offices
   (d/db-with staff [{:db/id 101 :office "Sydney"}
                     {:db/id 102 :office "Sydney"}
                     {:db/id 103 :office "Perth"}]))
 
+;; A dictionary block: :strings is the dictionary, and each row has a code.
 (d/string-block with-offices :office 102)
 ;; => {:entities [101 102 103] :strings ["Sydney" "Perth"] :codes [0 0 1]}
 
+;; In staff, Bob has no office.
 (d/string-block staff :office 102) ;; => nil
 ```
 
@@ -135,8 +143,10 @@ Moving Bob to an office that nobody else uses leaves three distinct
 strings. The block that the transaction writes is direct.
 
 ```clojure
+;; Bob moves to an office that nobody else uses.
 (def darwin (d/db-with with-offices [{:db/id 102 :office "Darwin"}]))
 
+;; Three distinct strings, so the new block is direct.
 (d/string-block darwin :office 102)
 ;; => {:entities [101 102 103] :strings ["Sydney" "Darwin" "Perth"] :codes nil}
 ```

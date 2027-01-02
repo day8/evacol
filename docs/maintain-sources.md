@@ -19,6 +19,7 @@ the view.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The three employees.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -27,6 +28,7 @@ the view.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The engineers who earn at least 100000.
 (def seniors
   '[:find ?e ?name
     :where
@@ -35,6 +37,7 @@ the view.
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; The view, and then Bob's first raise, from 95000 to 105000.
 (def db0 (d/materialise db :seniors seniors))
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 
@@ -76,17 +79,20 @@ that binds `?e`, so the input step stands after it.
 ```clojure
 (def chosen
   (-> db
+      ;; The pattern on :dept comes first, with nothing bound.
       (d/materialise :dept-first
         '[:find ?name
           :in $ [?dept ...]
           :where [?e :dept ?dept] [?e :name ?name]]
         [:engineering])
+      ;; The same pattern follows one that binds ?e.
       (d/materialise :name-first
         '[:find ?name
           :in $ [?dept ...]
           :where [?e :name ?name] [?e :dept ?dept]]
         [:engineering])))
 
+;; Where the input step stands in each view, and the keys of each step's index.
 (mapv :kind (:steps (d/explain chosen :dept-first)))
 ;; => [:input :pattern :pattern]
 (mapv :kind (:steps (d/explain chosen :name-first)))
@@ -96,6 +102,7 @@ that binds `?e`, so the input step stands after it.
 (mapv :left-keys (:steps (d/explain chosen :name-first)))
 ;; => [1 3 0]
 
+;; Nora moves to Engineering, which replaces one :dept fact.
 (def joined (d/with chosen [{:db/id 103 :dept :engineering}]))
 
 (get-in joined [:work :dept-first :stage-deltas]) ;; => [0 1 1]
@@ -146,15 +153,18 @@ one changed row. On Bob's second raise, from $105,000 to $115,000,
 and reports nothing, so `:headcount` is not advanced.
 
 ```clojure
+;; A view that counts the rows of the view :seniors.
 (def counted
   (d/materialise db1 :headcount
     '[:find (count ?e) :where [(:view :seniors) ?e _]]))
 
 (:dependencies (d/explain counted :headcount)) ;; => #{:seniors}
 
+;; Bob moves to Sales. :seniors reports a change, so :headcount is advanced.
 (:work (d/with counted [{:db/id 102 :dept :sales}]))
 ;; => {:seniors {:stage-deltas [1 1 1 1] :output-count 1} :headcount {:stage-deltas [1] :output-count 2}}
 
+;; Bob's second raise. :seniors reports nothing, so :headcount has no entry.
 (:work (d/with counted [{:db/id 102 :salary 115000}]))
 ;; => {:seniors {:stage-deltas [0 2 0 0] :output-count 0}}
 ```
@@ -197,6 +207,7 @@ bindings of Maya and Bob under the keys 101 and 102. A new name for
 Nora is a change under 103.
 
 ```clojure
+;; A new name for Nora, who is not in the view.
 (def norah (d/with db1 [{:db/id 103 :name "Norah"}]))
 
 (:work norah)

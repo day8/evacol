@@ -20,16 +20,20 @@ the counts. How each was reached is stated.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; Three employees. None has a manager.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob's salary is retracted.
 (def unpaid (d/db-with staff [[:db/retract 102 :salary]]))
 
+;; Bob reports to Maya, and Nora reports to Bob.
 (def org
   (d/db-with staff [[:db/add 102 :manager 101]
                     [:db/add 103 :manager 102]]))
@@ -44,6 +48,7 @@ can have several rows for one entity, so its entities are counted from
 the field sets instead.
 
 ```clojure
+;; The number of rows in the :salary table of each database.
 (d/q '[:find (count ?e) :where [?e :salary _]] staff) ;; => #{[3]}
 (d/q '[:find (count ?e) :where [?e :salary _]] unpaid) ;; => #{[2]}
 ```
@@ -63,6 +68,7 @@ count is 2. Bob has `#{:name :dept}`, whose count is 1. Only the first
 contains both attributes, and its count is the answer.
 
 ```clojure
+;; Both patterns test only that the attribute is present.
 (d/q '[:find (count ?e) :where [?e :dept _] [?e :salary _]] unpaid)
 ;; => #{[2]}
 ```
@@ -85,6 +91,7 @@ For example, `:manager` is a reference, so it has a reverse index, and
 the count below is the size of the set stored under `101`.
 
 ```clojure
+;; The employees whose manager is Maya, entity 101.
 (d/q '[:find (count ?e) :where [?e :manager 101]] org) ;; => #{[1]}
 ```
 
@@ -98,9 +105,11 @@ totals by value. A block without codes contributes one count for each
 row. The E column is not read.
 
 ```clojure
+;; How many employees each department has.
 (d/q '[:find ?dept (count ?e) :where [?e :dept ?dept]] staff)
 ;; => #{[:engineering 2] [:sales 1]}
 
+;; How many employees report to each manager.
 (d/q '[:find ?boss (count ?e) :where [?e :manager ?boss]] org)
 ;; => #{[101 1] [102 1]}
 ```
@@ -133,8 +142,8 @@ Engineering.
 ```clojure
 (d/q '[:find (count ?e)
        :where
-       [?boss :dept :engineering]
-       [?e :manager ?boss]]
+       [?boss :dept :engineering] ;; the membership test selects the targets
+       [?e :manager ?boss]]       ;; a single-valued reference to a target
      org)
 ;; => #{[2]}
 ```

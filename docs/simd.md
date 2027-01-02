@@ -46,6 +46,7 @@ group of four values and one value left over.
 (require '[evacol.core :as d])
 (require '[evacol.simd :as simd])
 
+;; Five salaries: one group of four values, and one value left over.
 (def salaries
   (d/db-with (d/empty-db {:salary {:type :int}})
              [{:db/id 101 :salary 120000}
@@ -54,18 +55,21 @@ group of four values and one value left over.
               {:db/id 104 :salary 85000}
               {:db/id 105 :salary 115000}]))
 
+;; The same test twice: for the IDs, and for a count.
 (def well-paid
   '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]])
 
 (def how-many
   '[:find (count ?e) :where [?e :salary ?pay] [(>= ?pay 100000)]])
 
+;; With the switch off, the scan is a JavaScript loop.
 (simd/disable!) ;; => false
 (simd/enabled?) ;; => false
 
 (def scalar (d/q well-paid salaries))
 scalar ;; => #{[101] [103] [105]}
 
+;; With the switch on, the same queries give the same results.
 (simd/enable!)  ;; => true
 (simd/enabled?) ;; => true
 
