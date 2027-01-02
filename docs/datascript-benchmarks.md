@@ -128,6 +128,7 @@ the pattern on sex. Both orders must produce exactly the same set of
 rows.
 
 ```clojure
+;; The ID, surname and age of each man named Ivan.
 [:find ?e ?last ?age
  :where [?e :name "Ivan"] [?e :sex :male]
         [?e :last-name ?last] [?e :age ?age]]
@@ -797,22 +798,26 @@ uses the same inputs.
 (require '[evacol.core :as d])
 (require '[datascript.core :as ds])
 
+;; One employee. One in four is in "Eng", and the pay varies with the ID.
 (defn person [id]
   {:db/id id
    :dept (if (= 1 (mod id 4)) "Eng" "Sales")
    :pay (+ 60000 (mod (* id 7919) 100000))})
 
+;; 16,384 employees, loaded into an EvaCol and a DataScript database.
 (def rows (mapv person (range 1 16385)))
 (def db (d/db-with (d/empty-db {:dept {:type :string :index? true}
                                 :pay  {:type :int}}) rows))
 (def ref-db (ds/db-with (ds/empty-db {:dept {:db/index true}}) rows))
 
+;; Each engineer on a pay of at least 100,000.
 (def eligible
   '[:find ?e
     :where [?e :dept "Eng"]
            [?e :pay ?p]
            [(>= ?p 100000)]])
 
+;; The raise takes employee 1, an engineer, past 100,000.
 (def edit [[:db/add 1 :pay 110000]])
 
 (count (d/q eligible db))                          ;; => 2457
@@ -852,6 +857,7 @@ numbers.
 
 (d/q grouped db)                    ;; => #{["Eng" 4096] ["Sales" 12288]}
 (d/q filtered db)                   ;; => #{["Eng" 2457] ["Sales" 7372]}
+;; DataScript returns a sequence under an aggregate, hence the set.
 (set (ds/q filtered ref-db))        ;; => #{["Eng" 2457] ["Sales" 7372]}
 ```
 
@@ -1096,10 +1102,12 @@ fixture. `d/materialise` computes the initial result and retains enough
 information to update it when facts change.
 
 ```clojure
+;; The view of the eligible engineers, and the database after the raise.
 (def live (d/materialise db :eligible eligible))
 (def updated (d/db-with live edit))
 
 (count (d/view updated :eligible))                  ;; => 2458
+;; The view equals DataScript's answer after the same raise.
 (= (d/view updated :eligible)
    (ds/q eligible (ds/db-with ref-db edit)))       ;; => true
 ```

@@ -45,6 +45,7 @@ all four attributes, and each entity map carries its own ID.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table, with :manager. Bob reports to Maya.
 (def team
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
@@ -55,11 +56,13 @@ all four attributes, and each entity map carries its own ID.
                    :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Each of these four has a result of another shape in DataScript.
 (d/pull team [:name] 101)     ;; => {:db/id 101 :name "Maya"}
 (d/pull team [:manager] 102)  ;; => {:db/id 102 :manager 101}
 (d/pull team '[*] 999)        ;; => nil
 (vec (d/datoms team :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 
+;; Bob's raise, as the net changes of its transaction.
 (:changes (d/with team [[:db/add 102 :salary 105000]]))
 ;; => {:salary {[102 95000] -1 [102 105000] 1}}
 ```
@@ -196,6 +199,7 @@ amount. It uses two declared attributes, one database, a scalar input
 and a numeric predicate, and its text is the same in both libraries.
 
 ```clojure
+;; Each person who earns at least ?minimum, which is an input.
 (def paid
   '[:find ?e ?name
     :in $ ?minimum
@@ -246,6 +250,7 @@ query, so a misspelt attribute that went unnoticed there stops the
 query here.
 
 ```clojure
+;; :nickname is not in the schema.
 (try (d/q '[:find ?e :where [?e :nickname _]] team)
      (catch :default error (ex-message error)))
 ;; => "Expected [entity known-attribute value]"
@@ -259,6 +264,7 @@ query below, the value of Bob's `:manager` fact. Where an earlier
 clause has bound the variable, the two libraries agree.
 
 ```clojure
+;; Nobody is their own manager.
 (d/q '[:find ?x :where [?x :manager ?x]] team) ;; => #{}
 ```
 
@@ -301,6 +307,7 @@ variable among those that the branches must share. EvaCol accepts the
 query, since a local variable ends inside its `or-join`.
 
 ```clojure
+;; An or whose second branch is an or-join. ?boss is local to it.
 (d/q '[:find ?name
        :where [?e :name ?name]
        (or [?e :dept :sales]
@@ -335,6 +342,7 @@ The tests pin the differences below.
 For example, a many-valued attribute is an error here.
 
 ```clojure
+;; :tag is many-valued, and Maya has two tags.
 (def tagged
   (d/db-with (d/empty-db {:name {:type :string} :tag {:type :string :many? true}})
              [{:db/id 1 :name "Maya" :tag ["b" "a"]}]))
@@ -378,9 +386,11 @@ two sections of names in one query, and a collection or a tuple
 written beside another term.
 
 ```clojure
+;; A collection under :with and no aggregate: each department once.
 (sort (d/q '[:find [?dept ...] :with ?e :where [?e :dept ?dept]] team))
 ;; => (:engineering :sales)
 
+;; A tuple with :keys and no match: no entity has the ID 999.
 (d/q '[:find [?name ?pay] :keys name pay :where [999 :name ?name] [999 :salary ?pay]] team)
 ;; => nil
 ```
@@ -425,12 +435,15 @@ stands, so a rule that tests a variable is called after the clause
 that binds it.
 
 ```clojure
+;; One rule: ?p reports to ?boss, whose department is ?dept.
 (def reporting
   '[[(under ?p ?boss ?dept) [?p :manager ?boss] [?boss :dept ?dept]]])
 
+;; Everyone whose manager is in Engineering.
 (d/q '[:find ?name :in $ % :where (under ?e ?b :engineering) [?e :name ?name]] team reporting)
 ;; => #{["Bob"]}
 
+;; Everyone whose manager is in Sales. The blank is the manager.
 (d/q '[:find ?name :in $ % :where (under ?e _ :sales) [?e :name ?name]] team reporting)
 ;; => #{}
 ```
@@ -465,6 +478,7 @@ patterns the cross-checks cover, apart from the reverse reference in
 the table and the cases under [nested pull](#nested-pull).
 
 ```clojure
+;; Nora's manager is the ID 999, which has no facts.
 (d/q '[:find (pull ?boss [:name]) :where [103 :manager ?boss]]
      (d/db-with team [[:db/add 103 :manager 999]]))
 ;; => #{[{:db/id 999}]}
@@ -519,6 +533,7 @@ out and sorts in the caller. The rows are the same rows on both
 libraries.
 
 ```clojure
+;; The two highest salaries, ordered and cut by the query.
 (d/q '[:find ?pay ?name
        :where [?e :name ?name] [?e :salary ?pay]
        :order-by [?pay :desc]
@@ -526,6 +541,7 @@ libraries.
      team)
 ;; => [[120000 "Maya"] [105000 "Nora"]]
 
+;; The same rows, sorted and cut in the caller.
 (->> (d/q '[:find ?pay ?name :where [?e :name ?name] [?e :salary ?pay]] team)
      (sort-by first >)
      (take 2)
