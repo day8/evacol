@@ -282,13 +282,19 @@
    function that gives the key of a row of it. Nil for a plan that is
    never passed by: an or decides for itself, a pulled column reads facts
    that no step does, and the value-count form has no steps to ask."
-  [{:keys [steps pulls histogram]}]
-  (when-not (or pulls histogram (some #(= :or (:kind %)) steps))
-    (let [out (array (idle-work (count steps)))]
-      (dotimes [i (count steps)]
-        (let [{:keys [source right-key]} (nth steps i)]
-          (when (some? source) (.push out i source right-key))))
-      out)))
+  [plan]
+  (when-not (or (:pulls plan) (:histogram plan))
+    (let [steps (:steps plan)
+          n (count steps)
+          out (array (idle-work n))]
+      (loop [i 0]
+        (if (== i n)
+          out
+          (let [step (nth steps i)]
+            (when-not (= :or (:kind step))
+              (when-some [source (:source step)]
+                (.push out i source (:right-key step)))
+              (recur (inc i)))))))))
 
 (defn- quiet
   "The work to report when the changes meet no binding that the steps
