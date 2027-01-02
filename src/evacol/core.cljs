@@ -340,14 +340,16 @@
 
 (defn- advance-plan
   "Advance view k, which reads a source that changed. changed is the
-   array of those sources, and :work of acc is a transient map."
+   array of those sources. :work of acc is a transient map, which the
+   first view to be advanced makes."
   [before acc k plan changed]
   (let [db (:db acc)
         [next-plan delta stats] ((:advance plan) before db plan (:updates acc))
         held (:work acc)
-        work (assoc! held k stats)
+        work (assoc! (or held (transient {})) k stats)
         acc (cond-> acc
-              ;; A transient map is another object once it has outgrown an array.
+              ;; The map is another object when it is made, and again once it
+              ;; has outgrown an array.
               (not (identical? work held)) (assoc :work work)
               (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
     (if (empty? delta)
@@ -377,24 +379,29 @@
 
 (defn- finish [db base delta tempids]
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
-        ;; A view's own plan is as the database before holds it until the
-        ;; view is advanced, so the plans are read from there. The sources
-        ;; that have changed so far are kept in an array as well, so that a
-        ;; view that reads none of them is skipped and nothing is made for it.
-        plans (:plans db)
-        changed (reduce-kv (fn [out source _] (.push out source) out) (array) delta)
-        report (reduce (fn [acc k]
-                         (let [plan (get plans k)]
-                           (if (reads? (:deps plan) changed)
-                             (step-plan db acc k plan changed)
-                             acc)))
-                       {:db next-db :changes delta :view-changes {} :updates delta
-                        :work (transient {})}
-                       (when (seq delta) (:order db)))]
+        start {:db next-db :changes delta :view-changes {} :updates delta}
+        order (:order db)
+        report (if (and (seq delta) (pos? (count order)))
+                 ;; A view's own plan is as the database before holds it until
+                 ;; the view is advanced, so the plans are read from there. The
+                 ;; sources that have changed so far are kept in an array as
+                 ;; well, so that a view that reads none of them is skipped
+                 ;; and nothing is made for it.
+                 (let [plans (:plans db)
+                       changed (reduce-kv (fn [out source _] (.push out source) out) (array) delta)]
+                   (reduce (fn [acc k]
+                             (let [plan (get plans k)]
+                               (if (reads? (:deps plan) changed)
+                                 (step-plan db acc k plan changed)
+                                 acc)))
+                           start order))
+                 start)]
     (when (seq delta)
       (transition/record! db (:db report) (:updates report)))
     {:db-before db :db-after (:db report) :changes (:changes report)
-     :view-changes (:view-changes report) :work (persistent! (:work report)) :tempids tempids}))
+     :view-changes (:view-changes report)
+     :work (if-some [work (:work report)] (persistent! work) {})
+     :tempids tempids}))
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
