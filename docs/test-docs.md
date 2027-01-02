@@ -79,10 +79,10 @@ otherwise skip without a word:
 * **A page that nothing runs.** The pages that are in no list of
   pages that are run are held to the same rules, and such a page holds
   no fence of Clojure. The script's table of exceptions names
-  `datascript-benchmarks.md`, `start.md` and `testing.md`, each with
-  the number of such fences it holds and the reason that nothing runs
-  them, and a page with another number fails. A page that is listed
-  twice fails too.
+  `datascript-benchmarks.md`, `evacol-rules.md`, `start.md` and
+  `testing.md`, each with the number of such fences it holds and the
+  reason that nothing runs them, and a page with another number fails.
+  A page that is listed twice fails too.
 
 All the pages run in one Node process. A setting that is global to
 the process, such as the [SIMD switch](simd.md#enabling), carries over

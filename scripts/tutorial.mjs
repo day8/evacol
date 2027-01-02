@@ -29,6 +29,7 @@ const pages = ['eav', 'values', 'transactions', 'transaction-report',
 // new example on one of these pages is seen.
 const notRun = {
   'datascript-benchmarks': [5, 'its examples call DataScript, which the build of the tutorial does not have'],
+  'evacol-rules': [1, 'its one example calls EvaCol Rules, a library built on this one, which the build of the tutorial does not have. That library runs the same code as the example of its home page'],
   'start': [1, 'its one example shows how a result is written, with a database that the page does not define, and the page says that it is not run'],
   'testing': [1, 'its one fence is typed at the REPL of the integration project, to load that project, and shows no value'],
 }
