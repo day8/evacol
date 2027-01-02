@@ -74,13 +74,12 @@ The pulls below go two references deep, combine the wildcard with a
 map, and ask for the manager of Maya, who has none.
 
 ```clojure
-;; Two references deep: Nora, her manager and his manager.
+;; Nora, two references deep. Bob, with the wildcard and a map. Maya, who
+;; has no manager.
 (d/pull staff [:name {:manager [:name {:manager [:name]}]}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
-;; The wildcard, with a map that expands :manager.
 (d/pull staff '[* {:manager [:name]}] 102)
 ;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000 :manager {:db/id 101 :name "Maya"}}
-;; Maya has no manager.
 (d/pull staff [:name {:manager [:name]}] 101)
 ;; => {:db/id 101 :name "Maya"}
 ```
@@ -128,10 +127,9 @@ all.
                   {:db/id 102 :name "Bob"}
                   {:db/id 201 :name "Platform" :members [101 102 104]}])))
 
-;; The members come back as a set of maps.
+;; The team with its members, and then member 104 on its own.
 (d/pull teams [:name {:members [:name]}] 201)
 ;; => {:db/id 201 :name "Platform" :members #{{:db/id 101 :name "Maya"} {:db/id 102 :name "Bob"} {:db/id 104}}}
-;; A pull of 104 on its own.
 (d/pull teams [:name] 104) ;; => nil
 ```
 
@@ -167,16 +165,14 @@ The pulls below ask who reports to each of the three employees. The
 last writes the underscore before `:name`.
 
 ```clojure
-;; Who reports to Maya, as IDs.
+;; Who reports to Maya, as IDs, and to Bob, as maps. Nobody reports to Nora.
+;; The last pull writes the underscore before :name, which is no reference.
 (d/pull staff [:name :_manager] 101)
 ;; => {:db/id 101 :name "Maya" :_manager #{102}}
-;; Who reports to Bob, as maps.
 (d/pull staff [:name {:_manager [:name]}] 102)
 ;; => {:db/id 102 :name "Bob" :_manager #{{:db/id 103 :name "Nora"}}}
-;; Nobody reports to Nora.
 (d/pull staff [:name :_manager] 103)
 ;; => {:db/id 103 :name "Nora"}
-;; :name is not a reference, so it cannot be read backwards.
 (try (d/pull staff [:name :_name] 101)
      (catch :default error (ex-message error)))
 ;; => "A reverse pull needs a reference attribute"
@@ -199,16 +195,14 @@ Below, the wildcard says nothing of who reports to Maya until
 and is read backwards in the same way.
 
 ```clojure
-;; The wildcard alone says nothing of who reports to Maya.
+;; Maya with the wildcard alone, and with :_manager beside it. Then
+;; :members read backwards: for Maya, and for 104, which has no facts.
 (d/pull staff '[*] 101)
 ;; => {:db/id 101 :name "Maya" :dept :engineering :salary 120000}
-;; :_manager has to be named beside it.
 (d/pull staff '[* :_manager] 101)
 ;; => {:db/id 101 :name "Maya" :dept :engineering :salary 120000 :_manager #{102}}
-;; A many-valued reference is read backwards in the same way.
 (d/pull teams [:name :_members] 101)
 ;; => {:db/id 101 :name "Maya" :_members #{201}}
-;; Member 104 has no facts of its own.
 (d/pull teams [:_members] 104) ;; => nil
 ```
 

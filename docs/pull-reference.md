@@ -68,10 +68,9 @@ accepted.
   two maps is returned as the second one asks.
 
 ```clojure
-;; A map decides over the plain attribute.
+;; A map decides over the plain attribute, and the later of two maps decides.
 (d/pull staff [{:manager [:name]} :manager] 102)
 ;; => {:db/id 102 :manager {:db/id 101 :name "Maya"}}
-;; The later of two maps decides.
 (d/pull staff [{:manager [:name]} {:manager [:dept]}] 102)
 ;; => {:db/id 102 :manager {:db/id 101 :dept :engineering}}
 ```
@@ -217,14 +216,13 @@ manager is Bob and Bob's manager is Maya, so `:manager` and
 `:_manager` both lead from Maya to Bob.
 
 ```clojure
-;; Maya's manager becomes Bob, whose manager is Maya.
+;; Maya's manager becomes Bob, whose manager is Maya. :manager and
+;; :_manager then both lead to Bob, and each builds a map of its own.
 (def pair (d/db-with staff [[:db/add 101 :manager 102]]))
-;; :manager and :_manager both lead from Maya to Bob.
 (def maya (d/pull pair [{:manager [:name]} {:_manager [:name]}] 101))
 
 maya
 ;; => {:db/id 101 :manager {:db/id 102 :name "Bob"} :_manager #{{:db/id 102 :name "Bob"}}}
-;; Each key built a map of its own for Bob.
 (identical? (:manager maya) (first (:_manager maya))) ;; => false
 ```
 
@@ -273,7 +271,8 @@ staff schema has no unique attribute, so the last two calls each make
 a database that has one.
 
 ```clojure
-;; An attribute option of DataScript's pull, written as a vector.
+;; The first pattern holds an attribute option of DataScript's pull. The
+;; last two calls each make a database that has a unique attribute.
 (message (fn [] (d/pull db [[:skill :limit 2]] 102)))
 ;; => "Unknown attribute"
 (message (fn [] (d/pull db '(:name) 102)))
@@ -282,14 +281,12 @@ a database that has one.
 ;; => "A reverse pull needs a reference attribute"
 (message (fn [] (d/pull staff [{:manager :name}] 102)))
 ;; => "A map in a pull needs a pattern, ... or a depth"
-;; 0 is not an entity ID.
 (message (fn [] (d/pull-many db [:name] [101 0])))
 ;; => "Entity IDs must be positive uint32 integers"
 (message (fn [] (d/pull db [:name] [:name])))
 ;; => "A lookup ref is a vector of an attribute and a value"
 (message (fn [] (d/pull db [:name] [:name "Bob"])))
 ;; => "A lookup ref needs a unique attribute"
-;; The last two calls each make a database that has a unique attribute.
 (message (fn [] (d/pull (d/empty-db {:email {:type :string :unique? true}}) [:email] [:email 7])))
 ;; => "Value does not match the attribute type"
 (message (fn [] (d/pull (d/empty-db {:key {:type :any :unique? true}}) [:key] [:key (sorted-map 5 1)])))

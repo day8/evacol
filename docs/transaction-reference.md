@@ -366,13 +366,13 @@ the map to make plain.
 (vec (d/datoms (d/db-with notes [[:db/add 1 :note (into {} by-key)]]) :note))
 ;; => [[1 {:a 1 :b 2}]]
 
-;; The sorted map inside a vector. The error's data holds it under :sorted.
+;; The sorted map inside a vector. The error's data holds it under :sorted,
+;; and the vector is stored once that map is made plain.
 (def found
   (try (d/db-with notes [[:db/add 1 :note [:x by-key]]])
        (catch :default error (:sorted (ex-data error)))))
 
 (identical? found by-key) ;; => true
-;; With that map made plain, the vector is stored.
 (vec (d/datoms (d/db-with notes [[:db/add 1 :note [:x (into {} found)]]]) :note))
 ;; => [[1 [:x {:a 1 :b 2}]]]
 ```

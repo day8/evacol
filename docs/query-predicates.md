@@ -169,10 +169,9 @@ string.
 (d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "o")]] db)
 ;; => #{["Bob"] ["Nora"]}
 
-;; The case differs, so nothing matches.
+;; A search string of another case, and then an empty one.
 (d/q '[:find ?name :where [?e :name ?name] [(starts-with? ?name "bo")]] db)
 ;; => #{}
-;; An empty search string matches every name.
 (d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "")]] db)
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 ```

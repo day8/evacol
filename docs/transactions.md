@@ -189,7 +189,6 @@ his own, and Nora's `:manager` fact refers to him.
 (def departed (d/db-with team [[:db/retractEntity 102]]))
 
 (vec (d/datoms departed :name))    ;; => [[101 "Maya"] [103 "Nora"]]
-;; The :manager facts before and after. Nora's reference to Bob went too.
 (vec (d/datoms team :manager))     ;; => [[102 101] [103 102]]
 (vec (d/datoms departed :manager)) ;; => []
 ```

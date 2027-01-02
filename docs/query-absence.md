@@ -46,10 +46,10 @@ The first query below returns the employees with no `:manager` fact.
 The second returns those with no fact saying they work in Sales.
 
 ```clojure
-;; The employees with no :manager fact.
+;; The employees with no :manager fact. Then those with no fact that says
+;; they work in Sales.
 (d/q '[:find ?name :where [?e :name ?name] (not [?e :manager _])] db)
 ;; => #{["Maya"]}
-;; The employees with no fact that says they work in Sales.
 (d/q '[:find ?name :where [?e :name ?name] (not [?e :dept :sales])] db)
 ;; => #{["Maya"] ["Bob"]}
 ```

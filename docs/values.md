@@ -253,7 +253,6 @@ a database built from it.
 ;; The salaries in the snapshot, and in the restored database.
 (get-in saved [:facts :salary]) ;; => [[101 120000] [102 95000] [103 105000]]
 (vec (d/datoms restored :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
-;; A snapshot of the restored database equals the first.
 (= saved (d/snapshot restored)) ;; => true
 ```
 

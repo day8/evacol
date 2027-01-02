@@ -101,9 +101,9 @@ those.
 named ;; => #{[101 "Maya"] [102 "Bob"] [103 "Nora"]}
 
 ;; The rows sorted by name, and the IDs of the first two: the window.
+;; Maps are built for the window alone.
 (def window (take 2 (map first (sort-by second named))))
 window ;; => (102 101)
-;; Maps are built for the window alone.
 (d/pull-many db [:name :salary] window)
 ;; => [{:db/id 102 :name "Bob" :salary 95000} {:db/id 101 :name "Maya" :salary 120000}]
 ```
@@ -139,11 +139,10 @@ for the two of them with their manager.
 ;; Now Bob and Nora both report to Maya.
 (def flat-team (d/db-with staff [[:db/add 103 :manager 101]]))
 
-;; The two of them, each with their manager.
+;; Each of the two with their manager. The results share one map for Maya.
 (def reports (d/pull-many flat-team [:name {:manager [:name]}] [102 103]))
 reports
 ;; => [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}} {:db/id 103 :name "Nora" :manager {:db/id 101 :name "Maya"}}]
-;; Both results hold one and the same map for Maya.
 (identical? (:manager (first reports)) (:manager (second reports))) ;; => true
 ```
 

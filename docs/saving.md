@@ -183,10 +183,10 @@ attribute must itself be readable EDN to survive that journey.
 (def text (pr-str snap))
 (def recovered (d/restore (reader/read-string text)))
 
+;; The same snapshot and the same facts, and yet the two databases are not =.
 (= snap (d/snapshot recovered)) ;; => true
 (vec (d/datoms recovered :salary))
 ;; => [[101 120000] [102 95000] [103 105000]]
-;; The two database values are not =, though they hold the same facts.
 (= recovered loaded) ;; => false
 
 ;; A database restored from trimmed goes on from trimmed's mark of 103.
@@ -241,11 +241,10 @@ transaction and the second in two.
       (d/db-with [[:db/add 102 :skill :sql]])
       (d/db-with [[:db/add 102 :skill :design]])))
 
-;; The two snapshots hold Bob's skills in different orders.
+;; The snapshots hold Bob's skills in different orders, and the same facts.
 (get-in (d/snapshot together) [:facts :skill]) ;; => [[102 :sql] [102 :design]]
 (get-in (d/snapshot in-turn) [:facts :skill]) ;; => [[102 :design] [102 :sql]]
 (= (d/snapshot together) (d/snapshot in-turn)) ;; => false
-;; As sets, the facts are equal.
 (= (facts-of together) (facts-of in-turn)) ;; => true
 ```
 

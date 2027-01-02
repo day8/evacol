@@ -802,10 +802,10 @@ nothing. [`d/entid`](lookup-refs.md#lookup-refs) turns a lookup ref into an
 ID before the query runs.
 
 ```clojure
-;; (* 12 10000) is a list, and it is not evaluated.
+;; (* 12 10000) is a list, and it is not evaluated. The lookup ref in the
+;; second query is not resolved.
 (d/q '[:find ?e :where [?e :salary ?pay] [(= ?pay (* 12 10000))]] db)
 ;; => #{}
-;; A lookup ref in the entity position is not resolved.
 (d/q '[:find ?pay :where [[:name "Bob"] :salary ?pay]] db) ;; => #{}
 ```
 

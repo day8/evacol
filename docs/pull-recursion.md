@@ -76,10 +76,9 @@ The first pull below follows `:manager` from Nora for one level, and
 the second for two.
 
 ```clojure
-;; One level: Bob is expanded, and Maya is a map of her ID alone.
+;; One level expands Bob and leaves Maya as her ID. Two levels reach Maya.
 (d/pull staff [:name {:manager 1}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101}}}
-;; Two levels reach Maya.
 (d/pull staff [:name {:manager 2}] 103)
 ;; => {:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
 ```

@@ -205,10 +205,9 @@ else has.
       (d/db-with [{:db/id 101 :name "Maya" :email "maya@example.com"}
                   {:db/id 102 :name "Bob"  :email "bob@example.com"}])))
 
-;; A lookup ref in place of the ID.
+;; A lookup ref in place of the ID. Nobody has the second address.
 (d/pull contacts [:name] [:email "bob@example.com"])
 ;; => {:db/id 102 :name "Bob"}
-;; Nobody has this address.
 (d/pull contacts [:name] [:email "zed@example.com"]) ;; => nil
 (d/entid contacts [:email "bob@example.com"]) ;; => 102
 ```
