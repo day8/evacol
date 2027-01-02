@@ -194,10 +194,10 @@ can leave any step. No step runs, and the view's state and result are
 the objects they were.
 
 Which steps read a source, and which source each reads, is fixed when
-the view is registered. The view lists those steps once, then, and the
-search goes down the list and reads no other step. An application with
-many views pays this one search for each view that a transaction
-passes by.
+the view is registered. So the view lists those steps once, when it is
+registered, and the search goes down that list and reads no other
+step. An application with many views pays this one search for each
+view that a transaction passes by.
 
 A view with an [`or`](maintain-clauses.md#or), a view with a
 [`get-else`](maintain-clauses.md#get-else), which is an `or`, and a
