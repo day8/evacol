@@ -18,11 +18,13 @@ employee has either of them yet.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; The three employees. None has a skill or a manager yet.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -39,6 +41,7 @@ fact about the ID, it returns `nil`.
 The pull below asks for Bob's name and salary.
 
 ```clojure
+;; Bob's name and salary.
 (d/pull db [:name :salary] 102)
 ;; => {:db/id 102 :name "Bob" :salary 95000}
 ```
@@ -52,6 +55,7 @@ Because a pattern is data, a program can keep one in a var and read
 any entity with it. The pattern below serves two employees.
 
 ```clojure
+;; One pattern, kept in a var, reads two employees.
 (def card [:name :dept])
 
 (d/pull db card 101) ;; => {:db/id 101 :name "Maya" :dept :engineering}
@@ -76,6 +80,7 @@ The empty pattern `[]` asks for no attributes, so the result is
 three pulls below use the wildcard, the empty pattern and `:db/id`.
 
 ```clojure
+;; The wildcard, the empty pattern, and :db/id beside an attribute.
 (d/pull db '[*] 102)
 ;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
 (d/pull db [] 102)             ;; => {:db/id 102}
@@ -91,6 +96,7 @@ attribute that the entity lacks is only left out. The pull below asks
 for `:email`, which the schema doesn't declare.
 
 ```clojure
+;; The schema does not declare :email.
 (try (d/pull db [:name :email] 102)
      (catch :default error (ex-message error)))
 ;; => "Unknown attribute"
@@ -127,6 +133,7 @@ The first two rules show in `db`, where nobody has a manager and no
 entity has the ID `999`.
 
 ```clojure
+;; Bob has no manager, and no entity has the ID 999.
 (d/pull db [:name :manager] 102) ;; => {:db/id 102 :name "Bob"}
 (d/pull db '[*] 999)             ;; => nil
 (d/pull db [] 999)               ;; => nil
@@ -139,6 +146,7 @@ whatever it asks for.
 adds two of them: Bob reports to Maya, and Nora reports to Bob.
 
 ```clojure
+;; Bob reports to Maya, and Nora reports to Bob.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -153,11 +161,13 @@ The pull returns `101`, Maya's ID, and nothing else about her.
 gives Maya one skill and Bob two. Nora has none.
 
 ```clojure
+;; Maya gets one skill and Bob two. Nora has none.
 (def skilled
   (d/db-with staff [[:db/add 101 :skill :sql]
                     [:db/add 102 :skill :sql]
                     [:db/add 102 :skill :python]]))
 
+;; The skills of Bob, of Maya and of Nora.
 (d/pull skilled [:name :skill] 102)
 ;; => {:db/id 102 :name "Bob" :skill #{:sql :python}}
 (d/pull skilled [:name :skill] 101)
@@ -188,14 +198,17 @@ second database in which each person has an email address that nobody
 else has.
 
 ```clojure
+;; A second database, in which :email is unique.
 (def contacts
   (-> (d/empty-db {:name  {:type :string}
                    :email {:type :string :unique? true}})
       (d/db-with [{:db/id 101 :name "Maya" :email "maya@example.com"}
                   {:db/id 102 :name "Bob"  :email "bob@example.com"}])))
 
+;; A lookup ref in place of the ID.
 (d/pull contacts [:name] [:email "bob@example.com"])
 ;; => {:db/id 102 :name "Bob"}
+;; Nobody has this address.
 (d/pull contacts [:name] [:email "zed@example.com"]) ;; => nil
 (d/entid contacts [:email "bob@example.com"]) ;; => 102
 ```

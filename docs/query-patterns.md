@@ -18,10 +18,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -39,6 +41,7 @@ For example, the query below has the two required sections and a
 single clause.
 
 ```clojure
+;; The name of every entity that has one.
 (d/q '[:find ?name :where [?e :name ?name]] db)
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 ```
@@ -76,9 +79,11 @@ the second, so the second pattern reads the name of each engineer the
 first one found.
 
 ```clojure
+;; A constant in the entity position, and then one in the value position.
 (d/q '[:find ?pay :where [102 :salary ?pay]] db) ;; => #{[95000]}
 (d/q '[:find ?e :where [?e :dept :sales]] db)    ;; => #{[103]}
 
+;; A join on ?e: each engineer, with their name.
 (d/q '[:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] db)
 ;; => #{[101 "Maya"] [102 "Bob"]}
 ```
@@ -89,6 +94,7 @@ every employee who has a manager, whoever the manager is. Maya has no
 in one query are unrelated.
 
 ```clojure
+;; Every employee who has a manager, whoever the manager is.
 (d/q '[:find ?e :where [?e :manager _]] db) ;; => #{[102] [103]}
 ```
 
@@ -96,6 +102,7 @@ An attribute that the schema does not declare is an error. It is not
 treated as an attribute with no facts.
 
 ```clojure
+;; The schema does not declare :age.
 (try
   (d/q '[:find ?e :where [?e :age ?years]] db)
   (catch :default error (ex-message error)))
@@ -134,14 +141,18 @@ Four consequences follow from the result being a set of vectors.
   for [the value alone](query-forms.md#find-forms).
 
 ```clojure
+;; The columns are in :find order: salary, then name.
 (d/q '[:find ?pay ?name :where [?e :name ?name] [?e :salary ?pay]] db)
 ;; => #{[120000 "Maya"] [95000 "Bob"] [105000 "Nora"]}
 
+;; Maya and Bob give the same row, and a set holds it once.
 (d/q '[:find ?dept :where [?e :dept ?dept]] db)
 ;; => #{[:engineering] [:sales]}
 
+;; No match gives the empty set.
 (d/q '[:find ?e :where [?e :dept :legal]] db) ;; => #{}
 
+;; ffirst takes the one value out of the one row.
 (ffirst (d/q '[:find ?pay :where [102 :salary ?pay]] db)) ;; => 95000
 ```
 

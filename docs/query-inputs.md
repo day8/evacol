@@ -18,10 +18,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -48,19 +50,22 @@ threshold. `?dept` stands in the value position of a pattern and
 `?minimum` is an operand of a predicate.
 
 ```clojure
+;; The names of those in a department who earn at least a minimum.
 (def paid-in
   '[:find ?name
-    :in $ ?dept ?minimum
+    :in $ ?dept ?minimum  ;; Two scalar inputs.
     :where
     [?e :dept ?dept]
     [?e :salary ?pay]
     [(>= ?pay ?minimum)]
     [?e :name ?name]])
 
+;; One argument for each input, in the order of :in.
 (d/q paid-in db :engineering 100000) ;; => #{["Maya"]}
 (d/q paid-in db :sales 100000)       ;; => #{["Nora"]}
 (d/q paid-in db :sales 110000)       ;; => #{}
 
+;; An entity ID as the input.
 (d/q '[:find ?name :in $ ?e :where [?e :name ?name]] db 102)
 ;; => #{["Bob"]}
 ```
@@ -78,14 +83,16 @@ is a collection. The variable takes each element in turn, and the
 result is the union of what the query finds for each.
 
 ```clojure
+;; The names of the people in any of several departments.
 (def in-depts
   '[:find ?name
-    :in $ [?dept ...]
+    :in $ [?dept ...]  ;; A collection input.
     :where [?e :dept ?dept] [?e :name ?name]])
 
 (d/q in-depts db [:engineering :sales]) ;; => #{["Maya"] ["Bob"] ["Nora"]}
 (d/q in-depts db [:sales :legal])       ;; => #{["Nora"]}
 
+;; The names behind three IDs. No entity has the ID 999.
 (d/q '[:find ?e ?name :in $ [?e ...] :where [?e :name ?name]] db [101 103 999])
 ;; => #{[101 "Maya"] [103 "Nora"]}
 ```
@@ -111,13 +118,17 @@ The calls below show an argument that is not a collection, a lazy
 sequence, an empty collection and two collections.
 
 ```clojure
+;; A keyword is not a collection.
 (try (d/q in-depts db :sales) (catch :default error (ex-message error)))
 ;; => "A collection input must be a collection or a sequence, such as a vector, a set or the result of map"
 
+;; A lazy sequence.
 (d/q in-depts db (map identity [:sales])) ;; => #{["Nora"]}
 
+;; An empty collection.
 (d/q in-depts db []) ;; => #{}
 
+;; Two collections: each department with each minimum.
 (d/q '[:find ?name ?minimum
        :in $ [?dept ...] [?minimum ...]
        :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]]
@@ -148,16 +159,17 @@ each department with its own threshold.
 ```clojure
 (def paid-in-pair
   '[:find ?name
-    :in $ [?dept ?minimum]
+    :in $ [?dept ?minimum]  ;; A tuple input.
     :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
 
 (d/q paid-in-pair db [:engineering 100000]) ;; => #{["Maya"]}
 
 (def paid-in-any
   '[:find ?name
-    :in $ [[?dept ?minimum]]
+    :in $ [[?dept ?minimum]]  ;; A relation input.
     :where [?e :dept ?dept] [?e :salary ?pay] [(>= ?pay ?minimum)] [?e :name ?name]])
 
+;; Each department with its own minimum, as a vector of tuples and as a map.
 (d/q paid-in-any db [[:engineering 100000] [:sales 90000]]) ;; => #{["Maya"] ["Nora"]}
 (d/q paid-in-any db {:engineering 90000 :sales 110000})     ;; => #{["Maya"] ["Bob"]}
 ```

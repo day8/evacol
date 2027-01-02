@@ -18,6 +18,7 @@ returns the message of the exception that a call throws.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -27,12 +28,14 @@ returns the message of the exception that a call throws.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
      {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
      {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
 
+;; The same employees with email addresses, skills and managers.
 (def team
   (d/db-with staff
     [{:db/id 101 :email "maya@example.com" :skill [:sql]}
@@ -41,6 +44,7 @@ returns the message of the exception that a call throws.
      [:db/add 103 :manager 102]
      [:db/add 103 :active false]]))
 
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 ```
@@ -71,6 +75,7 @@ in the opposite order, the retraction also removes the skill asserted
 before it.
 
 ```clojure
+;; The assertion comes first, so the retraction removes :rust too.
 (def reversed
   (d/db-with team [{:db/id 102 :skill [:rust]}
                    [:db/retract 102 :skill]]))
@@ -86,9 +91,9 @@ third asserts a name for ID `102`.
 
 ```clojure
 (def rehired
-  (d/db-with team [[:db/add 101 :manager 102]
-                   [:db/retractEntity 102]
-                   [:db/add 102 :name "Robert"]]))
+  (d/db-with team [[:db/add 101 :manager 102]       ;; Bob is Maya's manager.
+                   [:db/retractEntity 102]          ;; Bob is removed.
+                   [:db/add 102 :name "Robert"]]))  ;; ID 102 gets a name.
 
 (vec (d/datoms rehired :name))
 ;; => [[101 "Maya"] [102 "Robert"] [103 "Nora"]]
@@ -104,6 +109,7 @@ The transaction below changes Bob's salary and changes it back. Its
 net change is empty, so the result is `team` itself.
 
 ```clojure
+;; Bob's salary is changed and changed back, so there is no net change.
 (identical? team (d/db-with team [{:db/id 102 :salary 1}
                                   {:db/id 102 :salary 95000}]))
 ;; => true
@@ -130,9 +136,11 @@ For example, the first transaction below gives Nora the address that
 Bob holds, and the second swaps the two addresses.
 
 ```clojure
+;; Nora is given the address that Bob holds.
 (error-message #(d/db-with team [{:db/id 103 :email "bob@example.com"}]))
 ;; => "Unique value already in use"
 
+;; Bob and Nora swap addresses in one transaction.
 (def swapped
   (d/db-with team [{:db/id 102 :email "nora@example.com"}
                    {:db/id 103 :email "bob@example.com"}]))
@@ -174,11 +182,13 @@ exchanges one of Bob's skills for another. The second changes Bob's
 salary and changes it back.
 
 ```clojure
+;; Nora moves to Engineering, and Bob's :python is exchanged for :rust.
 (def report
   (d/with team [{:db/id 103 :dept :engineering}
                 [:db/retract 102 :skill :python]
                 [:db/add 102 :skill :rust]]))
 
+;; The net change by attribute: -1 for a fact removed, 1 for a fact added.
 (:changes report)
 ;; => {:dept {[103 :sales] -1 [103 :engineering] 1} :skill {[102 :python] -1 [102 :rust] 1}}
 (vec (d/datoms (:db-after report) :dept))
@@ -187,6 +197,7 @@ salary and changes it back.
 (:tempids report) ;; => {}
 (select-keys report [:view-changes :work]) ;; => {:view-changes {} :work {}}
 
+;; A transaction with no net change.
 (def undone
   (d/with team [{:db/id 102 :salary 1}
                 {:db/id 102 :salary 95000}]))

@@ -16,6 +16,7 @@ returns the message of the exception that a call throws.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The schema: the three attributes of the staff table and four more.
 (def schema
   {:name    {:type :string}
    :email   {:type :string :unique? true}
@@ -25,12 +26,14 @@ returns the message of the exception that a call throws.
    :skill   {:type :keyword :many? true}
    :manager {:type :ref}})
 
+;; The three employees of the staff table.
 (def staff
   (d/db-with (d/empty-db schema)
     [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
      {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
      {:db/id 103 :name "Nora" :dept :sales       :salary 105000}]))
 
+;; The same employees with email addresses, skills and managers.
 (def team
   (d/db-with staff
     [{:db/id 101 :email "maya@example.com" :skill [:sql]}
@@ -39,6 +42,7 @@ returns the message of the exception that a call throws.
      [:db/add 103 :manager 102]
      [:db/add 103 :active false]]))
 
+;; The message of the exception that a call throws.
 (defn error-message [f]
   (try (f) (catch :default error (ex-message error))))
 ```
@@ -59,6 +63,7 @@ without choosing their IDs. The last call is a map that asserts
 nothing.
 
 ```clojure
+;; Two maps without :db/id: two new employees.
 (def hired
   (d/db-with team [{:name "Omar" :dept :sales}
                    {:name "Pia" :dept :engineering :manager 101}]))
@@ -66,6 +71,7 @@ nothing.
 (vec (d/datoms hired :name))
 ;; => [[101 "Maya"] [102 "Bob"] [103 "Nora"] [104 "Omar"] [105 "Pia"]]
 
+;; A map that asserts nothing.
 (error-message #(d/db-with team [{}]))
 ;; => "A new entity needs at least one fact"
 ```
@@ -76,6 +82,7 @@ The ID of a new entity can be read from the report, whose `:changes`
 hold each new fact with its entity.
 
 ```clojure
+;; The report shows the ID that Omar was given.
 (:changes (d/with team [{:name "Omar" :dept :sales}]))
 ;; => {:name {[104 "Omar"] 1} :dept {[104 :sales] 1}}
 ```
@@ -118,6 +125,7 @@ database in which Nora's manager is `200`, an ID with no facts of its
 own.
 
 ```clojure
+;; Pia, entity 105, is retracted, and then Quinn is added.
 (def refilled
   (-> hired
       (d/db-with [[:db/retractEntity 105]])
@@ -126,9 +134,11 @@ own.
 (vec (d/datoms refilled :name))
 ;; => [[101 "Maya"] [102 "Bob"] [103 "Nora"] [104 "Omar"] [106 "Quinn"]]
 
+;; Two branches of team. Each gives its new employee the next ID.
 (get-in (d/with team [{:name "Omar"}]) [:changes :name]) ;; => {[104 "Omar"] 1}
 (get-in (d/with team [{:name "Uma"}]) [:changes :name])  ;; => {[104 "Uma"] 1}
 
+;; Nora's manager becomes 200, an ID with no facts, before Vic is added.
 (get-in (d/with (d/db-with team [[:db/add 103 :manager 200]]) [{:name "Vic"}])
         [:changes :name])
 ;; => {[201 "Vic"] 1}
@@ -175,16 +185,19 @@ Rae reports to him too. In the second transaction, `-1` is a manager
 with no facts of its own.
 
 ```clojure
+;; Rae is -1 and Sam is -2. Sam is referred to before his own map.
 (def hiring
   (d/with team [[:db/add 103 :manager -2]
                 {:db/id -1 :name "Rae" :dept :sales :manager -2}
                 {:db/id -2 :name "Sam" :dept :sales}
                 [:db/add -1 :skill :sql]]))
 
+;; The managers: Nora, 103, and Rae, 105, both report to Sam, 104.
 (vec (d/datoms (:db-after hiring) :manager))
 ;; => [[102 101] [103 104] [105 104]]
 (get-in hiring [:changes :skill]) ;; => {[105 :sql] 1}
 
+;; -1 is only a reference here, so the new entity has no fact.
 (error-message #(d/with team [[:db/add 103 :manager -1]]))
 ;; => "A new entity needs at least one fact"
 ```
@@ -208,8 +221,10 @@ adds Omar with a map that has no `:db/id` and Pia under a temporary
 ID.
 
 ```clojure
+;; The real ID behind each temporary ID of hiring.
 (:tempids hiring) ;; => {-1 105 -2 104}
 
+;; Omar has no temporary ID, so only Pia is reported.
 (:tempids (d/with team [{:name "Omar"}
                         {:db/id -1 :name "Pia"}]))
 ;; => {-1 105}

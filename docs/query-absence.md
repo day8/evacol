@@ -19,10 +19,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -44,8 +46,10 @@ The first query below returns the employees with no `:manager` fact.
 The second returns those with no fact saying they work in Sales.
 
 ```clojure
+;; The employees with no :manager fact.
 (d/q '[:find ?name :where [?e :name ?name] (not [?e :manager _])] db)
 ;; => #{["Maya"]}
+;; The employees with no fact that says they work in Sales.
 (d/q '[:find ?name :where [?e :name ?name] (not [?e :dept :sales])] db)
 ;; => #{["Maya"] ["Bob"]}
 ```
@@ -55,6 +59,7 @@ query below `?boss` appears only inside the negation. With `_` in its
 place the query is the first one above.
 
 ```clojure
+;; ?boss appears only inside the negation, so nothing binds it.
 (try
   (d/q '[:find ?name :where [?e :name ?name] (not [?e :manager ?boss])] db)
   (catch :default error (ex-message error)))
@@ -77,6 +82,7 @@ give it, and EvaCol treats the two forms as one clause. The `$` stands
 for the database and is always written.
 
 ```clojure
+;; missing? asks the same question as (not [?e :manager _]).
 (d/q '[:find ?name :where [?e :name ?name] [(missing? $ ?e :manager)]] db)
 ;; => #{["Maya"]}
 ```
@@ -89,6 +95,7 @@ entity has none of its values.
 itself, `[?e :manager _]`, and the message says so.
 
 ```clojure
+;; A missing? cannot stand inside not.
 (try
   (d/q '[:find ?name :where [?e :name ?name] (not [(missing? $ ?e :manager)])] db)
   (catch :default error (ex-message error)))
@@ -114,6 +121,7 @@ The call has four operands, in this order.
 After the call comes the variable that receives the value.
 
 ```clojure
+;; Each employee with their manager, or with 0 where they have none.
 (d/q '[:find ?name ?boss
        :where [?e :name ?name] [(get-else $ ?e :manager 0) ?boss]]
      db)
@@ -127,11 +135,13 @@ beside a reference attribute, and the second query takes its default
 from an input.
 
 ```clojure
+;; The default is a string, beside a reference attribute.
 (d/q '[:find ?name ?boss
        :where [?e :name ?name] [(get-else $ ?e :manager "nobody") ?boss]]
      db)
 ;; => #{["Maya" "nobody"] ["Bob" 101] ["Nora" 102]}
 
+;; The default comes from an input, and an aggregate counts it as a value.
 (d/q '[:find ?boss (count ?e)
        :in $ ?none
        :where [?e :name _] [(get-else $ ?e :manager ?none) ?boss]]
@@ -144,6 +154,7 @@ for the attribute, and neither has a value that is not an entity ID,
 such as a string. Both get the default.
 
 ```clojure
+;; 999 has no facts, so it gets the default.
 (d/q '[:find ?e ?pay :in $ [?e ...] :where [(get-else $ ?e :salary 0) ?pay]]
      db [101 999])
 ;; => #{[101 120000] [999 0]}

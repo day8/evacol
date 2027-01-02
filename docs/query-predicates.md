@@ -20,10 +20,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -47,6 +49,7 @@ It binds nothing.
 The query below compares a bound variable with a constant.
 
 ```clojure
+;; The employees who earn less than 100,000.
 (d/q '[:find ?name
        :where [?e :salary ?pay] [(< ?pay 100000)] [?e :name ?name]]
      db)
@@ -60,6 +63,7 @@ the pairs in which both IDs are the same. Maya and Bob remain, once in
 each order. Nora is alone in Sales.
 
 ```clojure
+;; Pairs of different employees who share a department.
 (d/q '[:find ?a ?b
        :where [?a :dept ?dept] [?b :dept ?dept] [(not= ?a ?b)]]
      db)
@@ -71,6 +75,7 @@ not put strings or keywords in alphabetical order. An operand of
 another type throws when the predicate meets it.
 
 ```clojure
+;; < takes numbers, and a name is a string.
 (try
   (d/q '[:find ?e :where [?e :name ?name] [(< ?name "C")]] db)
   (catch :default error (ex-message error)))
@@ -93,6 +98,7 @@ and both must be numbers.
 The query below divides each salary by twelve.
 
 ```clojure
+;; Each salary, divided by twelve.
 (d/q '[:find ?name ?monthly
        :where [?e :name ?name] [?e :salary ?pay] [(/ ?pay 12) ?monthly]]
      db)
@@ -111,11 +117,12 @@ a sequence of expressions. The query below adds 10000 to each salary,
 then keeps the employees whose new salary reaches 110000.
 
 ```clojure
+;; The employees whose salary, with 10,000 added, reaches 110,000.
 (d/q '[:find ?name ?raised
        :where
        [?e :salary ?pay]
-       [(+ ?pay 10000) ?raised]
-       [(>= ?raised 110000)]
+       [(+ ?pay 10000) ?raised]  ;; Binds ?raised.
+       [(>= ?raised 110000)]     ;; Tests it.
        [?e :name ?name]]
      db)
 ;; => #{["Maya" 130000] ["Nora" 115000]}
@@ -125,6 +132,7 @@ The result must be a finite number. Division by zero throws, and so
 does a result too large for a JavaScript number.
 
 ```clojure
+;; Division by zero.
 (try
   (d/q '[:find ?share :where [?e :salary ?pay] [(/ ?pay 0) ?share]] db)
   (catch :default error (ex-message error)))
@@ -153,6 +161,7 @@ employees' names. The last two show the rules about case and the empty
 string.
 
 ```clojure
+;; Names that begin with "Bo", that end with "a" and that include "o".
 (d/q '[:find ?name :where [?e :name ?name] [(starts-with? ?name "Bo")]] db)
 ;; => #{["Bob"]}
 (d/q '[:find ?name :where [?e :name ?name] [(ends-with? ?name "a")]] db)
@@ -160,8 +169,10 @@ string.
 (d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "o")]] db)
 ;; => #{["Bob"] ["Nora"]}
 
+;; The case differs, so nothing matches.
 (d/q '[:find ?name :where [?e :name ?name] [(starts-with? ?name "bo")]] db)
 ;; => #{}
+;; An empty search string matches every name.
 (d/q '[:find ?name :where [?e :name ?name] [(includes? ?name "")]] db)
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 ```
@@ -173,6 +184,7 @@ Either operand can be a constant, an input or any other bound
 variable. The query below takes the prefix as an input.
 
 ```clojure
+;; Names that begin with a prefix, which is an input.
 (def by-name
   '[:find ?e ?name
     :in $ ?prefix
@@ -205,6 +217,7 @@ not yet bound. With the predicate after the `:salary` pattern, the
 same clauses are accepted.
 
 ```clojure
+;; The predicate stands first, where ?pay is not yet bound.
 (try
   (d/q '[:find ?name
          :where [(>= ?pay 100000)] [?e :salary ?pay] [?e :name ?name]]

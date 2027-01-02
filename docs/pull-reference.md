@@ -23,15 +23,18 @@ reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill holds many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; The three employees of the staff table.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob reports to Maya, and Nora reports to Bob.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -65,8 +68,10 @@ accepted.
   two maps is returned as the second one asks.
 
 ```clojure
+;; A map decides over the plain attribute.
 (d/pull staff [{:manager [:name]} :manager] 102)
 ;; => {:db/id 102 :manager {:db/id 101 :name "Maya"}}
+;; The later of two maps decides.
 (d/pull staff [{:manager [:name]} {:manager [:dept]}] 102)
 ;; => {:db/id 102 :manager {:db/id 101 :dept :engineering}}
 ```
@@ -100,8 +105,10 @@ an empty collection of IDs. With a pattern that is right, an empty
 collection gives the empty vector.
 
 ```clojure
+;; The message of the exception that a call throws.
 (defn message [f] (try (f) (catch :default error (ex-message error))))
 
+;; A right pattern and a wrong one: for an ID with no facts, then for no IDs.
 (d/pull db [:name] 999)                                 ;; => nil
 (message (fn [] (d/pull db [{:manager [:email]}] 999))) ;; => "Unknown attribute"
 (d/pull-many db [:name] [])                             ;; => []
@@ -155,6 +162,7 @@ pattern of its map.
 The pull below is the pattern of the first rule, applied to Nora.
 
 ```clojure
+;; :dept comes once, at the top. The inner pattern is repeated.
 (d/pull staff '[:dept {:manager [:name {:manager ...}]}] 103)
 ;; => {:db/id 103 :dept :sales :manager {:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}}
 ```
@@ -209,11 +217,14 @@ manager is Bob and Bob's manager is Maya, so `:manager` and
 `:_manager` both lead from Maya to Bob.
 
 ```clojure
+;; Maya's manager becomes Bob, whose manager is Maya.
 (def pair (d/db-with staff [[:db/add 101 :manager 102]]))
+;; :manager and :_manager both lead from Maya to Bob.
 (def maya (d/pull pair [{:manager [:name]} {:_manager [:name]}] 101))
 
 maya
 ;; => {:db/id 101 :manager {:db/id 102 :name "Bob"} :_manager #{{:db/id 102 :name "Bob"}}}
+;; Each key built a map of its own for Bob.
 (identical? (:manager maya) (first (:_manager maya))) ;; => false
 ```
 
@@ -262,6 +273,7 @@ staff schema has no unique attribute, so the last two calls each make
 a database that has one.
 
 ```clojure
+;; An attribute option of DataScript's pull, written as a vector.
 (message (fn [] (d/pull db [[:skill :limit 2]] 102)))
 ;; => "Unknown attribute"
 (message (fn [] (d/pull db '(:name) 102)))
@@ -270,12 +282,14 @@ a database that has one.
 ;; => "A reverse pull needs a reference attribute"
 (message (fn [] (d/pull staff [{:manager :name}] 102)))
 ;; => "A map in a pull needs a pattern, ... or a depth"
+;; 0 is not an entity ID.
 (message (fn [] (d/pull-many db [:name] [101 0])))
 ;; => "Entity IDs must be positive uint32 integers"
 (message (fn [] (d/pull db [:name] [:name])))
 ;; => "A lookup ref is a vector of an attribute and a value"
 (message (fn [] (d/pull db [:name] [:name "Bob"])))
 ;; => "A lookup ref needs a unique attribute"
+;; The last two calls each make a database that has a unique attribute.
 (message (fn [] (d/pull (d/empty-db {:email {:type :string :unique? true}}) [:email] [:email 7])))
 ;; => "Value does not match the attribute type"
 (message (fn [] (d/pull (d/empty-db {:key {:type :any :unique? true}}) [:key] [:key (sorted-map 5 1)])))

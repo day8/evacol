@@ -17,10 +17,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -37,12 +39,14 @@ to Maya, who is entity 101. In the second, one branch is a group: it
 asks for the people in Engineering who also earn more than 100,000.
 
 ```clojure
+;; Everyone who works in Sales or reports to Maya, entity 101.
 (d/q '[:find ?name
        :where [?e :name ?name]
        (or [?e :dept :sales] [?e :manager 101])]
      db)
 ;; => #{["Bob"] ["Nora"]}
 
+;; Everyone in Sales, and everyone in Engineering on more than 100,000.
 (d/q '[:find ?name
        :where [?e :name ?name] [?e :salary ?pay]
        (or [?e :dept :sales]
@@ -58,6 +62,7 @@ The result is a set, so Bob is returned once, and an
 distinct over `?e`. The count is two.
 
 ```clojure
+;; Bob satisfies both branches and is counted once.
 (d/q '[:find (count ?e) :where (or [?e :dept :engineering] [?e :manager 101])] db)
 ;; => #{[2]}
 ```
@@ -79,9 +84,11 @@ returns each pair that is joined by `:manager` in either direction.
 The second fails, because only one branch binds `?boss`.
 
 ```clojure
+;; Each pair that :manager joins, in either direction.
 (d/q '[:find ?a ?b :where (or [?a :manager ?b] [?b :manager ?a])] db)
 ;; => #{[102 101] [101 102] [103 102] [102 103]}
 
+;; Only the second branch binds ?boss.
 (try
   (d/q '[:find ?name
          :where [?e :name ?name]
@@ -106,9 +113,10 @@ a variable of the same name outside the `or-join` or in another
 branch, and it is gone when the branch ends.
 
 ```clojure
+;; Everyone in Sales, or managed by someone in Engineering.
 (d/q '[:find ?name
        :where [?e :name ?name]
-       (or-join [?e]
+       (or-join [?e]  ;; ?e is shared, and ?boss is local to its branch.
                 [?e :dept :sales]
                 (and [?e :manager ?boss] [?boss :dept :engineering]))]
      db)
@@ -132,6 +140,7 @@ no such error: a variable that the vector leaves out is a variable of
 the branch's own there, and the pattern matches any value for it.
 
 ```clojure
+;; ?least is bound outside the or-join, and the vector does not list it.
 (try (d/q '[:find ?name
             :in $ ?least
             :where [?e :name ?name]
@@ -150,6 +159,7 @@ have somebody reporting to them. `?r` is local, so the reports
 themselves stay out of the query.
 
 ```clojure
+;; The people who have somebody reporting to them. ?r is local.
 (d/q '[:find (count ?e) :where [?e :name _] (or-join [?e] [?r :manager ?e])] db)
 ;; => #{[2]}
 ```

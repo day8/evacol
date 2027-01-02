@@ -77,6 +77,9 @@ The conventions below hold on every page.
 * **`;; =>` marks a result.** The comment sits on the same line as its
   form or on the line after it. A form without one is evaluated for
   its effect, which is usually a definition.
+* **A comment without `=>` is a note for the reader.** It begins `;;`
+  and says what the code beside it is for. Nothing is compared with
+  it.
 * **Results are compared by value.** A set or a map can print its
   entries in an order other than the one on the page. A REPL also
   prints commas between the entries of a map, which the pages leave
@@ -96,6 +99,7 @@ their page defined `db` as the three employees of
 This page is not a checked page, so the block is not run.
 
 ```cljs
+;; Bob gets a raise.
 (def raised (d/db-with db [{:db/id 102 :salary 105000}]))
 
 (d/pull raised [:salary] 102) ;; => {:db/id 102 :salary 105000}

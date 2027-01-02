@@ -17,10 +17,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -33,6 +35,7 @@ a pattern. The query below finds the employees who earn at least
 100,000 and returns each ID beside a map of the name and department.
 
 ```clojure
+;; Those who earn at least 100,000: each ID beside a map.
 (d/q '[:find ?e (pull ?e [:name :dept])
        :where [?e :salary ?pay] [(>= ?pay 100000)]]
      db)
@@ -48,6 +51,7 @@ query runs. The query below returns each employee who has a
 manager, with the manager's name inside the map.
 
 ```clojure
+;; Each employee who has a manager, with the manager's name in the map.
 (d/q '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :manager _]] db)
 ;; => #{[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] [{:db/id 103 :name "Nora" :manager {:db/id 102 :name "Bob"}}]}
 ```
@@ -57,6 +61,7 @@ the argument is the pattern. The form `(pull $ ?e pattern)`, which
 names the database, is accepted and means the same.
 
 ```clojure
+;; The pattern is the input ?card.
 (d/q '[:find (pull ?e ?card) :in $ ?card :where [?e :dept :sales]] db [:name :salary])
 ;; => #{[{:db/id 103 :name "Nora" :salary 105000}]}
 ```
@@ -78,9 +83,11 @@ and the maps are made once the rows are known. Three things follow.
   would read it.
 
 ```clojure
+;; Each manager's map, beside the number who report to them.
 (d/q '[:find (pull ?m [:name]) (count ?e) :where [?e :manager ?m]] db)
 ;; => #{[{:db/id 101 :name "Maya"} 1] [{:db/id 102 :name "Bob"} 1]}
 
+;; Two pull expressions: each person in Sales, and their manager.
 (d/q '[:find (pull ?e [:name]) (pull ?m [:name :dept]) :where [?e :manager ?m] [?e :dept :sales]] db)
 ;; => #{[{:db/id 103 :name "Nora"} {:db/id 102 :name "Bob" :dept :engineering}]}
 ```
@@ -94,6 +101,7 @@ with no facts gives a map of its ID alone. That is also what a
 entity. In the query below the IDs are inputs, and 999 names nothing.
 
 ```clojure
+;; The IDs are inputs. 999 names nothing and gets a map of its ID alone.
 (d/q '[:find (pull ?e [:name]) :in $ [?e ...] :where [(missing? $ ?e :manager)]] db [101 999])
 ;; => #{[{:db/id 101 :name "Maya"}] [{:db/id 999}]}
 ```
@@ -105,6 +113,7 @@ ID whatever attribute it came from, as `d/pull` reads any entity ID
 it is given.
 
 ```clojure
+;; ?name is bound to strings, which cannot be entity IDs.
 (try
   (d/q '[:find (pull ?name [:dept]) :where [_ :name ?name]] db)
   (catch :default error (ex-message error)))
@@ -122,9 +131,11 @@ IDs and a [`d/pull-many`](pull-many.md#pull-many) of them. The scalar
 form returns one map.
 
 ```clojure
+;; The collection form: a vector of the maps.
 (d/q '[:find [(pull ?e [:name]) ...] :where [?e :dept :sales]] db)
 ;; => [{:db/id 103 :name "Nora"}]
 
+;; The scalar form: one map.
 (d/q '[:find (pull ?e [:name :dept]) . :where [?e :name "Bob"]] db)
 ;; => {:db/id 102 :name "Bob" :dept :engineering}
 ```

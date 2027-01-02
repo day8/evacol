@@ -35,10 +35,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -149,6 +151,7 @@ The entry `%` is no binding: its argument is a set of
 The call below gives one argument to a query that names two inputs.
 
 ```clojure
+;; Two inputs are named, and one argument is given.
 (try
   (d/q '[:find ?name
          :in $ ?dept ?minimum
@@ -202,6 +205,7 @@ query below asks who has entity 101 as their manager when a missing
 manager counts as 101.
 
 ```clojure
+;; Who has 101 as their manager, when a missing manager counts as 101.
 (d/q '[:find ?name
        :in $ ?boss
        :where [?e :name ?name] [(get-else $ ?e :manager 101) ?boss]]
@@ -239,6 +243,7 @@ The forms below are rejected when the query is compiled.
   refused by name.
 
 ```clojure
+;; The get-else stands before the pattern that binds ?e.
 (try
   (d/q '[:find ?e ?boss :where [(get-else $ ?e :manager 0) ?boss] [?e :name _]] db)
   (catch :default error (ex-message error)))
@@ -256,12 +261,14 @@ because somebody earns more than 110,000. The second returns none,
 since nobody is in Legal and nobody earns 1.
 
 ```clojure
+;; Somebody earns more than 110,000, so every name is returned.
 (d/q '[:find ?name
        :where [?e :name ?name]
        (or-join [] (and [?p :salary ?pay] [(> ?pay 110000)]))]
      db)
 ;; => #{["Maya"] ["Bob"] ["Nora"]}
 
+;; Nobody is in Legal and nobody earns 1, so none is.
 (d/q '[:find ?name
        :where [?e :name ?name]
        (or-join [] [?p :dept :legal] [?p :salary 1])]
@@ -324,6 +331,8 @@ The call binds it. The vector is the first item after the name, holds
 at least one variable, and is the only vector of the head.
 
 ```clojure
+;; The call gives 100000 for ?least. ?dept stands in the vector too, and
+;; the call binds it.
 (d/q '[:find ?name ?dept
        :in $ %
        :where (paid-in 100000 ?dept ?e) [?e :name ?name]]
@@ -348,6 +357,7 @@ pattern holds such a variable in two positions is rejected inside
 `not`, since `_` cannot say that the two hold the same value.
 
 ```clojure
+;; Who reports to nobody: a call inside not.
 (d/q '[:find ?name
        :in $ %
        :where [?e :name ?name] (not (reports-to ?e _))]
@@ -413,14 +423,17 @@ range. The average is inside it and is returned. The sum is not, and
 throws.
 
 ```clojure
+;; Two readings, each the largest finite binary64 number.
 (def extremes
   (d/db-with (d/empty-db {:reading {:type :double}})
              [{:db/id 1 :reading 1.7976931348623157e308}
               {:db/id 2 :reading 1.7976931348623157e308}]))
 
+;; The average is inside the range.
 (d/q '[:find (avg ?x) :with ?e :where [?e :reading ?x]] extremes)
 ;; => #{[1.7976931348623157e308]}
 
+;; The sum is outside it.
 (try
   (d/q '[:find (sum ?x) :with ?e :where [?e :reading ?x]] extremes)
   (catch :default error (ex-message error)))
@@ -456,6 +469,7 @@ yet a row outside the window whose value is not an entity ID throws
 all the same. The window below holds no row at all.
 
 ```clojure
+;; :limit 0 leaves no row in the window, and the query still throws.
 (try
   (d/q '[:find (pull ?name [:dept]) :where [_ :name ?name] :limit 0] db)
   (catch :default error (ex-message error)))
@@ -788,8 +802,10 @@ nothing. [`d/entid`](lookup-refs.md#lookup-refs) turns a lookup ref into an
 ID before the query runs.
 
 ```clojure
+;; (* 12 10000) is a list, and it is not evaluated.
 (d/q '[:find ?e :where [?e :salary ?pay] [(= ?pay (* 12 10000))]] db)
 ;; => #{}
+;; A lookup ref in the entity position is not resolved.
 (d/q '[:find ?pay :where [[:name "Bob"] :salary ?pay]] db) ;; => #{}
 ```
 

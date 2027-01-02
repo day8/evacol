@@ -226,8 +226,8 @@ stored in its place, and the database says nothing either way.
 For example, Bob lists two skills, Maya lists one and Nora none.
 
 ```edn
-[101 :skill :sql]
-[102 :skill :sql]
+[101 :skill :sql]    ; Maya has one skill
+[102 :skill :sql]    ; Bob has two
 [102 :skill :python]
 ```
 
@@ -306,12 +306,12 @@ database.
 ```clojure
 (require '[evacol.core :as d])
 
-(def db
+(def db  ;; The schema, and then the three employees of the staff table.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
-                   :skill   {:type :keyword :many? true}
-                   :manager {:type :ref}})
+                   :skill   {:type :keyword :many? true}  ;; Holds many values.
+                   :manager {:type :ref}})                ;; A reference.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
@@ -321,7 +321,7 @@ database.
 (d/q '[:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] db)
 ;; => #{[101 "Maya"] [102 "Bob"]}
 
-(def engineers
+(def engineers  ;; The engineers who earn at least 100,000.
   '[:find ?e ?name
     :where
     [?e :dept :engineering]
@@ -340,8 +340,8 @@ time. `d/db-with` returns a new database and leaves `db` as it was.
   (d/db-with db [[:db/add 101 :skill :sql]
                  [:db/add 102 :skill :sql]
                  [:db/add 102 :skill :python]
-                 [:db/add 102 :manager 101]
-                 [:db/add 103 :manager 102]]))
+                 [:db/add 102 :manager 101]     ;; Bob reports to Maya.
+                 [:db/add 103 :manager 102]]))  ;; Nora reports to Bob.
 
 (d/q '[:find ?e ?skill :where [?e :skill ?skill]] staff)
 ;; => #{[101 :sql] [102 :sql] [102 :python]}

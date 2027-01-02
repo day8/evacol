@@ -17,10 +17,12 @@ to. Bob reports to Maya, and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; The three employees. Bob reports to Maya, and Nora reports to Bob.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :manager 101}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000 :manager 102}])))
@@ -44,16 +46,20 @@ takes one or more. A term is a variable or an
 and the single dot are written as they appear here.
 
 ```clojure
+;; The collection form: a vector of the names.
 (sort (d/q '[:find [?name ...] :where [?e :name ?name]] db))
 ;; => ("Bob" "Maya" "Nora")
 
+;; The tuple form: one row.
 (d/q '[:find [?name ?pay] :where [102 :name ?name] [102 :salary ?pay]] db)
 ;; => ["Bob" 95000]
 
+;; The scalar form: one value, of a variable and then of an aggregate.
 (d/q '[:find ?pay . :where [102 :salary ?pay]] db) ;; => 95000
 
 (d/q '[:find (count ?e) . :where [?e :dept :engineering]] db) ;; => 2
 
+;; The tuple form with two aggregates.
 (d/q '[:find [(min ?pay) (max ?pay)] :where [?e :salary ?pay]] db)
 ;; => [95000 120000]
 ```
@@ -68,6 +74,7 @@ sets or after sorting. A query
 its collection is in that order.
 
 ```clojure
+;; Two employees are in Engineering, and it comes once.
 (sort (d/q '[:find [?dept ...] :where [?e :dept ?dept]] db))
 ;; => (:engineering :sales)
 ```
@@ -85,6 +92,7 @@ which row is the first.
 nothing in the scalar form is `nil` and not 0.
 
 ```clojure
+;; No match gives nil, and the caller reads nil as 0.
 (d/q '[:find (count ?e) . :where [?e :dept :legal]] db) ;; => nil
 (or (d/q '[:find (count ?e) . :where [?e :dept :legal]] db) 0) ;; => 0
 ```
@@ -95,6 +103,7 @@ of two terms are each rejected before the query runs, with a
 message that shows the form.
 
 ```clojure
+;; A collection form beside another term.
 (try (d/q '[:find [?name ...] ?pay :where [?e :name ?name] [?e :salary ?pay]] db)
      (catch :default error (ex-message error)))
 ;; => "A collection form such as [?name ...] or a tuple form such as [?name ?age] is the whole of :find"
@@ -109,11 +118,13 @@ those names, as keywords, to the values of the row. `:strs` gives the
 same map with strings as its keys, and `:syms` with symbols.
 
 ```clojure
+;; :keys names the two positions, and each row becomes a map.
 (d/q '[:find ?name ?pay :keys name pay
        :where [?e :name ?name] [?e :salary ?pay] [(> ?pay 100000)]]
      db)
 ;; => #{{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}}
 
+;; The tuple form with :strs: one map, with strings as its keys.
 (d/q '[:find [?name ?pay] :strs name pay :where [102 :name ?name] [102 :salary ?pay]] db)
 ;; => {"name" "Bob" "pay" 95000}
 ```
@@ -126,6 +137,7 @@ three sections, with as many names as `:find` has terms and no name
 twice.
 
 ```clojure
+;; One name for two terms.
 (try (d/q '[:find ?name ?pay :keys name :where [?e :name ?name] [?e :salary ?pay]] db)
      (catch :default error (ex-message error)))
 ;; => ":keys takes one name for each :find element: 2 here, and 1 given"
