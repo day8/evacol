@@ -1,25 +1,19 @@
 # EvaCol Rules: a rules engine built on EvaCol
 
-A rules engine in ClojureScript, built as a layer over EvaCol's
-[differential dataflow](differential.md):
+[**EvaCol Rules**](https://day8.github.io/evacol-rules/) is a small
+rules engine for ClojureScript, with the same intent as
+[Clara](https://www.clara-rules.org/) and
+[O'Doyle Rules](https://github.com/oakes/odoyle-rules).
 
-<https://day8.github.io/evacol-rules/>
+Facts are stored in an EAV datastore provided by the underlying
+library, EvaCol. Rules are built up from Datalog queries across those
+facts, and they are triggered using
+[differential dataflow](differential.md) instead of the traditional
+Rete algorithm.
 
-Notes:
-
-* Same intent as [Clara](https://www.clara-rules.org/) and
-  [O'Doyle Rules](https://github.com/oakes/odoyle-rules), but they use
-  the Rete algorithm, not differential dataflow.
-* About 350 lines of code, leveraging EvaCol.
-* Already fairly fully featured as a rules engine. See its
-  [issues](https://github.com/day8/evacol-rules/issues) for possible
-  future work.
-* Independent of re-frame, yet clearly shaped by its potential future
-  needs.
-
-Performance: I've
-[benchmarked](https://day8.github.io/evacol-rules/benchmarks/) the
-Rete solutions, and the faster of them, Clara Rules, is about 3x
-faster than this differential dataflow solution. But it might be fast
-enough for a lot of use cases, and it has the advantage that it works
-hand-in-glove with an EAV datastore.
+**Performance:** I've
+[benchmarked](https://day8.github.io/evacol-rules/benchmarks/) Clara
+(Rete) to be, say, ~3x faster than this differential dataflow
+solution. But EvaCol Rules is likely fast enough for most use cases,
+and it has the considerable advantage of working hand-in-glove with an
+EAV datastore.
