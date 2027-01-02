@@ -80,6 +80,45 @@
     (doseq [db [root dense sparse changed values branch scattered restored]]
       (verify-directory db))))
 
+(deftest one-entity-changes-its-fields-in-turn
+  ;; An entity whose set of fields no other entity of its page has gains and
+  ;; loses attributes, one transaction at a time. Every database along the
+  ;; way keeps its own directory, which its columns confirm.
+  (let [root (d/db-with (d/empty-db {:v {:type :int} :a {:type :int} :b {:type :int} :c {:type :int}})
+                        (mapv #(hash-map :db/id % :v 1) (range 1 513)))
+        dbs (vec (reductions d/db-with root
+                             [[[:db/add 7 :a 1]]
+                              ;; Entity 7 alone has its set, three times over.
+                              [[:db/add 7 :b 1]]
+                              [[:db/add 7 :c 1]]
+                              [[:db/retract 7 :c]]
+                              [[:db/add 9 :a 1]]
+                              ;; Entity 9 alone has its set and takes the set of entity 7.
+                              [[:db/add 9 :b 1]]
+                              [[:db/add 9 :c 1]]
+                              [[:db/retract 7 :a] [:db/retract 7 :b]]
+                              [[:db/retract 9 :a] [:db/retract 9 :b] [:db/retract 9 :c]]]))]
+    (doseq [db dbs] (verify-directory db))
+    (is (= [1 2 2 2 2 3 2 3 2 1] (mapv #(count (:field-sets %)) dbs)))
+    (is (= (mapv #(get-in % [:directory 7]) dbs)
+           [#{:v} #{:v :a} #{:v :a :b} #{:v :a :b :c} #{:v :a :b} #{:v :a :b}
+            #{:v :a :b} #{:v :a :b} #{:v} #{:v}]))
+    (is (= (:directory root) (:directory (peek dbs)))))
+  ;; The same on a page that holds as many sets of fields as a page can name.
+  (let [fields (mapv #(keyword (str "k" %)) (range 8))
+        full (d/db-with (d/empty-db (assoc (zipmap fields (repeat {:type :boolean})) :id {:type :int}))
+                        (mapv (fn [e]
+                                (reduce-kv (fn [m i a] (if (bit-test (mod (dec e) 255) i) (assoc m a true) m))
+                                           {:db/id e :id e} fields))
+                              (range 1 1025)))
+        ;; Entities 255 and 510 share a set, so without 510 it is the set of 255 alone.
+        alone (d/db-with full [[:db/retractEntity 510]])
+        gained (d/db-with alone [[:db/add 255 :k0 true]])]
+    (doseq [db [full alone gained]] (verify-directory db))
+    (is (= [255 255 256] (mapv #(count (:field-sets %)) [full alone gained])))
+    (is (= 8 (count (get-in alone [:directory 255]))))
+    (is (= 9 (count (get-in gained [:directory 255]))))))
+
 (deftest publish-one-directory-change-per-base-entity
   (let [db (d/db-with (d/empty-db {:a {:type :boolean} :b {:type :int}
                                    :tags {:type :string :many? true} :new {:type :string}})

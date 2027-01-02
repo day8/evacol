@@ -69,7 +69,16 @@
       (let [code (.indexOf book v)
             old (if rows (aget rows i) 1)
             n (+ (aget p 2) (if (zero? old) 1 0) (if v 0 -1))]
-        (when (and (>= n sparse-cutoff) (or (not (neg? code)) (< (alength book) 256)))
+        (cond
+          (< n sparse-cutoff) nil
+          ;; The slot alone holds its old set and the book has no entry for
+          ;; the new one, as when one entity gains attribute after
+          ;; attribute. The new set takes the entry of the old one, and the
+          ;; codes stand as they are.
+          (and (neg? code) (pos? old) rows
+               (== i (.indexOf rows old)) (neg? (.indexOf rows old (inc i))))
+          (let [b (.slice book)] (aset b old v) (freeze #js [b rows n]))
+          (or (not (neg? code)) (< (alength book) 256))
           (let [updated (if rows (.slice rows) (.fill (js/Uint8Array. 512) 1))]
             (aset updated i (if (neg? code) (alength book) code))
             (when (or (zero? old) (>= (.indexOf updated old) 0))
