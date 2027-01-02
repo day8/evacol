@@ -17,14 +17,17 @@ Bob.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; Three employees. None has a manager.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The same three, with Bob reporting to Maya and Nora reporting to Bob.
 (def org
   (d/db-with staff [[:db/add 102 :manager 101]
                     [:db/add 103 :manager 102]]))
@@ -89,15 +92,18 @@ query is compiled. How often it was compiled is stated and cannot be
 printed.
 
 ```clojure
+;; A database with another schema.
 (def interns
   (d/db-with (d/empty-db {:name {:type :string}})
              [{:db/id 1 :name "Ivo"}]))
 
 (def all-names '[:find [?name ...] :where [_ :name ?name]])
 
+;; One query vector, used with two schemas in turn.
 (mapv #(sort (d/q all-names %)) [staff interns staff])
 ;; => [("Bob" "Maya" "Nora") ("Ivo") ("Bob" "Maya" "Nora")]
 
+;; A collection input with no element.
 (d/q '[:find ?e :in $ [?dept ...] :where [?e :dept ?dept]] staff [])
 ;; => #{}
 ```
@@ -130,6 +136,7 @@ object and equal the first in every item.
 (def well-paid '[:find [?e ...] :in $ % :where (well-paid ?e)])
 
 (sort (d/q well-paid staff rules))           ;; => (101 103)
+;; Another object, which equals rules in every item.
 (sort (d/q well-paid staff (into [] rules))) ;; => (101 103)
 ```
 
@@ -168,6 +175,7 @@ returns the `:access` that `d/explain` reports for each step, or the
 and `chain` a closure of `:manager`.
 
 ```clojure
+;; The access path of each step of a query, or the kind of a step that has none.
 (defn access-paths [db query & inputs]
   (let [probe (apply d/materialise db :probe query inputs)]
     (mapv #(:access % (:kind %)) (:steps (d/explain probe :probe)))))
@@ -184,11 +192,13 @@ and `chain` a closure of `:manager`.
 (access-paths staff '[:find ?e :where [?e :dept :engineering] (not [?e :salary 95000])])
 ;; => [:literal :exact]
 
+;; A view of the salaries.
 (def paid (d/materialise staff :paid '[:find ?e ?pay :where [?e :salary ?pay]]))
 
 (access-paths paid '[:find ?e ?pay :where [?e :dept :sales] [(:view :paid) ?e ?pay]])
 ;; => [:literal :arranged]
 
+;; A closure of :manager, named :above.
 (def chain (d/closure org :above :manager))
 
 (access-paths chain '[:find ?boss :where [103 :above ?boss]])
@@ -242,6 +252,7 @@ two employees.
 ```clojure
 (def tests '[[?e :dept :engineering] [?e :salary ?pay] [(>= ?pay 90000)]])
 
+;; The same three clauses with :find ?e, and with :find (count ?e).
 (d/q (into '[:find ?e :where] tests) staff)         ;; => #{[101] [102]}
 (d/q (into '[:find (count ?e) :where] tests) staff) ;; => #{[2]}
 ```
@@ -314,6 +325,7 @@ grouping term.
      staff [:sales :legal])
 ;; => #{[103]}
 
+;; An aggregate whose grouping term is the variable of the collection.
 (d/q '[:find ?dept (count ?e) :in $ [?dept ...] :where [?e :dept ?dept]]
      staff [:sales :engineering])
 ;; => #{[:sales 1] [:engineering 2]}
@@ -409,6 +421,7 @@ predicate of the first query. Nora reaches the predicate of the
 second.
 
 ```clojure
+;; The predicate compares a name with a number.
 (d/q '[:find ?e :where [?e :dept :legal] [?e :name ?n] [(> ?n 5)]] staff)
 ;; => #{}
 

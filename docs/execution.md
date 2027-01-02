@@ -20,14 +20,17 @@ Bob.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; Three employees. None has a manager.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The same three, with Bob reporting to Maya and Nora reporting to Bob.
 (def org
   (d/db-with staff [[:db/add 102 :manager 101]
                     [:db/add 103 :manager 102]]))
@@ -61,10 +64,12 @@ The function below registers a query as a view in a database value
 that is thrown away, and returns the kind of each step.
 
 ```clojure
+;; The kind of each step of a query, as d/explain describes a view of it.
 (defn step-kinds [db query & inputs]
   (let [probe (apply d/materialise db :probe query inputs)]
     (mapv :kind (:steps (d/explain probe :probe)))))
 
+;; Four clauses: a pattern, a pattern, a predicate and a pattern.
 (def engineers
   '[:find ?e ?name
     :where
@@ -76,14 +81,17 @@ that is thrown away, and returns the kind of each step.
 (d/q engineers staff)        ;; => #{[101 "Maya"]}
 (step-kinds staff engineers) ;; => [:pattern :pattern :expression :pattern]
 
+;; A pattern, and an or with two branches.
 (step-kinds staff '[:find ?e :where [?e :dept :sales]
                     (or [?e :salary 95000] [?e :salary 105000])])
 ;; => [:pattern :or]
 
+;; A collection input, whose variable the first clause names.
 (step-kinds staff '[:find ?e :in $ [?dept ...] :where [?e :dept ?dept]]
             [:sales :legal])
 ;; => [:input :pattern]
 
+;; Here ?e is bound before the clause that names ?dept.
 (step-kinds org '[:find ?name :in $ [?dept ...]
                   :where [?e :manager 101] [?e :dept ?dept] [?e :name ?name]]
             [:sales :legal])
@@ -131,12 +139,15 @@ the three queries below hold the first clause of `engineers`, the
 first two and the first three.
 
 ```clojure
+;; The first clause of engineers.
 (d/q '[:find ?e :where [?e :dept :engineering]] staff)
 ;; => #{[101] [102]}
 
+;; The first two clauses.
 (d/q '[:find ?e ?pay :where [?e :dept :engineering] [?e :salary ?pay]] staff)
 ;; => #{[101 120000] [102 95000]}
 
+;; The first three clauses.
 (d/q '[:find ?e ?pay
        :where [?e :dept :engineering] [?e :salary ?pay] [(>= ?pay 100000)]]
      staff)
@@ -188,10 +199,12 @@ engineer. The last two lines count the bindings that leave the first
 step of each.
 
 ```clojure
+;; The engineers first, then the employees who report to them.
 (def boss-first
   '[:find ?name
     :where [?boss :dept :engineering] [?e :manager ?boss] [?e :name ?name]])
 
+;; Every employee first, then the manager, then the manager's department.
 (def name-first
   '[:find ?name
     :where [?e :name ?name] [?e :manager ?boss] [?boss :dept :engineering]])
@@ -199,6 +212,7 @@ step of each.
 (d/q boss-first org) ;; => #{["Bob"] ["Nora"]}
 (d/q name-first org) ;; => #{["Bob"] ["Nora"]}
 
+;; The bindings that leave the first step of boss-first, and of name-first.
 (count (d/q '[:find ?boss :where [?boss :dept :engineering]] org)) ;; => 2
 (count (d/q '[:find ?e ?name :where [?e :name ?name]] org))        ;; => 3
 ```
@@ -238,11 +252,13 @@ answers another. How often the query was compiled is stated and cannot
 be printed.
 
 ```clojure
+;; The program holds this vector, so the query is compiled once.
 (def name-of '[:find ?name . :in $ ?e :where [?e :name ?name]])
 
 (mapv #(d/q name-of staff %) [101 102 103])
 ;; => ["Maya" "Bob" "Nora"]
 
+;; This vector is built anew for each of the three calls.
 (mapv #(d/q '[:find ?n . :in $ ?who :where [?who :name ?n]] staff %) [101 102 103])
 ;; => ["Maya" "Bob" "Nora"]
 ```

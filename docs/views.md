@@ -22,6 +22,7 @@ The examples use the three employees of the staff table.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -52,6 +53,7 @@ The query below lists the engineers who earn at least $100,000. `d/q`
 answers it once. `d/materialise` registers it as the view `:seniors`.
 
 ```clojure
+;; Each engineer who earns at least $100,000, as an ID and a name.
 (def seniors
   '[:find ?e ?name
     :where
@@ -60,10 +62,13 @@ answers it once. `d/materialise` registers it as the view `:seniors`.
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; A fresh query computes the result from the facts.
 (d/q seniors db) ;; => #{[101 "Maya"]}
 
+;; The query is registered as the view :seniors, and computed once.
 (def db0 (d/materialise db :seniors seniors))
 
+;; A name that an attribute already has is refused.
 (try (d/materialise db0 :salary seniors) (catch :default e (ex-message e)))
 ;; => "Invalid or duplicate view name"
 ```
@@ -84,9 +89,11 @@ For example, `db0` has the view and `db`, the database that was passed
 to `d/materialise`, does not.
 
 ```clojure
+;; Reading the view runs no query.
 (d/view db0 :seniors) ;; => #{[101 "Maya"]}
 (= (d/view db0 :seniors) (d/q seniors db0)) ;; => true
 
+;; db is the database from before the view was registered.
 (try (d/view db :seniors) (catch :default e (ex-message e)))
 ;; => "Unknown view"
 ```
@@ -105,12 +112,14 @@ For example, Bob earns $95,000, and a raise of $10,000 takes him past
 the threshold of `seniors`.
 
 ```clojure
+;; Bob gets a raise of $10,000, and the view follows.
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 
 (d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 (d/view db0 :seniors) ;; => #{[101 "Maya"]}
 (= (d/view db1 :seniors) (d/q seniors db1)) ;; => true
 
+;; Another transaction on db0: Maya moves to Sales.
 (d/view (:db-after (d/with db0 [{:db/id 101 :dept :sales}])) :seniors)
 ;; => #{}
 ```
@@ -139,6 +148,7 @@ fresh query with 95000 returns a different result and has no effect
 on the view.
 
 ```clojure
+;; Each employee who earns at least ?minimum, which is an input.
 (def paid-at-least
   '[:find ?e ?name
     :in $ ?minimum
@@ -147,13 +157,16 @@ on the view.
     [(>= ?pay ?minimum)]
     [?e :name ?name]])
 
+;; The view is registered with 100000 for ?minimum.
 (def with-floor (d/materialise db :six-figures paid-at-least 100000))
 
 (d/view with-floor :six-figures) ;; => #{[101 "Maya"] [103 "Nora"]}
+;; A fresh query with another value leaves the view as it was.
 (d/q paid-at-least with-floor 95000)
 ;; => #{[101 "Maya"] [102 "Bob"] [103 "Nora"]}
 (d/view with-floor :six-figures) ;; => #{[101 "Maya"] [103 "Nora"]}
 
+;; Bob's salary becomes $99,000.
 (d/view (d/db-with with-floor [{:db/id 102 :salary 99000}]) :six-figures)
 ;; => #{[101 "Maya"] [103 "Nora"]}
 ```

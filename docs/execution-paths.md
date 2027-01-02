@@ -21,14 +21,17 @@ Bob.
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :manager is a reference to another employee.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :manager {:type :ref}})
+      ;; Three employees. None has a manager.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The same three, with Bob reporting to Maya and Nora reporting to Bob.
 (def org
   (d/db-with staff [[:db/add 102 :manager 101]
                     [:db/add 103 :manager 102]]))
@@ -66,6 +69,7 @@ that is thrown away and returns its access paths. A step without one
 shows its `:kind` instead.
 
 ```clojure
+;; The access path of each step of a query, or the kind of a step that has none.
 (defn access-paths [db query & inputs]
   (let [probe (apply d/materialise db :probe query inputs)]
     (mapv #(:access % (:kind %)) (:steps (d/explain probe :probe)))))
@@ -116,6 +120,7 @@ even in the first clause, so that
 that input can share one arrangement.
 
 ```clojure
+;; In the first three queries the value is known and the entity is not.
 (access-paths staff '[:find ?e :where [?e :manager 101]])
 ;; => [:reverse]
 
@@ -207,9 +212,11 @@ For example, the first query below finds the name of Nora's manager,
 and the second finds everyone who reports to an engineer.
 
 ```clojure
+;; From a reference to the entity it names.
 (def manager-of
   '[:find ?name :where [103 :manager ?boss] [?boss :name ?name]])
 
+;; From an entity to the entities that refer to it.
 (def reports
   '[:find ?e :where [?boss :dept :engineering] [?e :manager ?boss]])
 

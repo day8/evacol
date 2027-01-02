@@ -19,6 +19,7 @@ first raise, from $95,000 to $105,000.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The three employees.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -27,6 +28,7 @@ first raise, from $95,000 to $105,000.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The engineers who earn at least 100000.
 (def seniors
   '[:find ?e ?name
     :where
@@ -35,6 +37,7 @@ first raise, from $95,000 to $105,000.
     [(>= ?pay 100000)]
     [?e :name ?name]])
 
+;; The view, and then Bob's first raise, from 95000 to 105000.
 (def db0 (d/materialise db :seniors seniors))
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 ```
@@ -67,13 +70,16 @@ it has `:form` and `:names`. The last line asks for a view that does
 not exist.
 
 ```clojure
+;; A view that shows its rows as maps, under :keys.
 (def keyed
   (d/materialise db :directory
     '[:find ?e ?name :keys id name :where [?e :name ?name]]))
 
+;; Every key of the view but :steps.
 (dissoc (d/explain keyed :directory) :steps)
 ;; => {:dependencies #{:name} :rows 3 :form :relation :names [:id :name]}
 
+;; No view has the name :juniors.
 (try (d/explain db1 :juniors) (catch :default e (ex-message e)))
 ;; => "Unknown view"
 ```
@@ -124,6 +130,7 @@ Step 2 looks up `:salary` by entity ID and holds two keys. Step 3 is
 the predicate, and it keeps `?e` alone.
 
 ```clojure
+;; Step 2, the pattern on :salary, and then step 3, the predicate.
 (get-in (d/explain db1 :seniors) [:steps 1])
 ;; => {:kind :pattern :source :salary :cols [0] :negative? false :access :entity :left-keys 2}
 (get-in (d/explain db1 :seniors) [:steps 2])
@@ -161,6 +168,7 @@ are applied to `:seniors`, each to the database named in its line, and
 the table sets their counts beside their effect.
 
 ```clojure
+;; The :stage-deltas of :seniors for one transaction.
 (defn deltas [db tx]
   (get-in (d/with db tx) [:work :seniors :stage-deltas]))
 

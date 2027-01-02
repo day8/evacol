@@ -18,6 +18,7 @@ are the engineers.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -43,19 +44,25 @@ map for each of them.
 ```clojure
 (def shown
   (-> db
+      ;; One number: the total of the engineers' salaries.
       (d/materialise :payroll
         '[:find (sum ?pay) . :with ?e :where [?e :dept :engineering] [?e :salary ?pay]])
+      ;; A vector: the engineers' names.
       (d/materialise :names
         '[:find [?name ...] :where [?e :dept :engineering] [?e :name ?name]])
+      ;; A map for each engineer, with the keys :name and :pay.
       (d/materialise :roster
         '[:find ?name ?pay :keys name pay
           :where [?e :dept :engineering] [?e :name ?name] [?e :salary ?pay]])))
 
+;; d/view returns each value in its form. The names are sorted here,
+;; because the vector comes in no defined order.
 (d/view shown :payroll)      ;; => 215000
 (sort (d/view shown :names)) ;; => ("Bob" "Maya")
 (d/view shown :roster)
 ;; => #{{:name "Maya" :pay 120000} {:name "Bob" :pay 95000}}
 
+;; A third engineer is hired, and the values follow.
 (def hire [{:db/id 104 :name "Asha" :dept :engineering :salary 90000}])
 (def hired (d/db-with shown hire))
 
@@ -77,9 +84,11 @@ with no form.
   the total.
 
 ```clojure
+;; The report lists rows for each view, whatever form the view shows.
 (:view-changes (d/with shown hire))
 ;; => {:payroll {[215000] -1 [305000] 1} :names {["Asha"] 1} :roster {["Asha" 90000] 1}}
 
+;; A view clause reads the rows behind the vector and the number.
 (d/q '[:find (count ?name) . :where [(:view :names) ?name]] hired) ;; => 3
 (d/q '[:find ?total . :where [(:view :payroll) ?total]] hired)     ;; => 305000
 ```
@@ -107,13 +116,16 @@ view. It built a new vector for `:names` and a new set for `:roster`,
 in which Maya's map is the map it was.
 
 ```clojure
+;; Nora is in Sales, so her new name changes no row of :names.
 (def nora (d/db-with hired [{:db/id 103 :name "Nora B"}]))
 
 (identical? (d/view hired :names) (d/view nora :names))  ;; => true
 (identical? (d/view shown :names) (d/view hired :names)) ;; => false
 
+;; The map of :roster that holds the given name.
 (defn entry [db who] (first (filter (fn [row] (= who (:name row))) (d/view db :roster))))
 
+;; The hire made a new set, in which Maya's map is the same object.
 (identical? (d/view shown :roster) (d/view hired :roster))   ;; => false
 (identical? (entry shown "Maya") (entry hired "Maya"))       ;; => true
 ```
@@ -137,11 +149,13 @@ The view below shows the name of one engineer, Maya or Bob. A third
 engineer joins, and the view shows the name it showed before.
 
 ```clojure
+;; The scalar form shows one name, and two engineers qualify.
 (def one
   (d/materialise db :an-engineer
     '[:find ?name . :where [?e :dept :engineering] [?e :name ?name]]))
 
 (contains? #{"Maya" "Bob"} (d/view one :an-engineer)) ;; => true
+;; After the hire, the view shows the name it showed before.
 (= (d/view one :an-engineer) (d/view (d/db-with one hire) :an-engineer))
 ;; => true
 ```

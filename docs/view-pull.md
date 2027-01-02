@@ -19,6 +19,7 @@ Maya, and Nora reports to Bob.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table, with :manager. Bob reports to Maya, and Nora to Bob.
 (def staff
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
@@ -45,7 +46,9 @@ engineers as IDs.
 ```clojure
 (def carded
   (-> staff
+      ;; The engineers, as IDs.
       (d/materialise :ids '[:find ?e :where [?e :dept :engineering]])
+      ;; The same engineers, each as a card: a name and the manager's name.
       (d/materialise :cards
         '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :dept :engineering]])))
 
@@ -61,10 +64,12 @@ replaced row as one row that left and one that entered. It has no
 entry for `:ids`, whose rows hold no name.
 
 ```clojure
+;; Maya is renamed. Her name is in her own card and in Bob's.
 (def renamed (d/with carded [{:db/id 101 :name "Maya R."}]))
 
 (d/view (:db-after renamed) :cards)
 ;; => #{[{:db/id 101 :name "Maya R."}] [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}]}
+;; Two rows of :cards left and two entered. :ids has no entry.
 (count (get-in renamed [:view-changes :cards])) ;; => 4
 (contains? (:view-changes renamed) :ids)        ;; => false
 ```
@@ -73,6 +78,7 @@ The rows themselves enter and leave as in any view. When an engineer
 moves to Sales, their row leaves with its map.
 
 ```clojure
+;; Bob moves to Sales.
 (d/view (d/db-with carded [{:db/id 102 :dept :sales}]) :cards)
 ;; => #{[{:db/id 101 :name "Maya"}]}
 ```
@@ -87,6 +93,7 @@ manages nobody in the view. The result
 both.
 
 ```clojure
+;; A raise for Bob and a new name for Nora. No card reads either fact.
 (def raised (d/db-with carded [{:db/id 102 :salary 99000} {:db/id 103 :name "Nora B."}]))
 
 (identical? (d/view carded :cards) (d/view raised :cards)) ;; => true
@@ -107,10 +114,13 @@ only what changed. Below, Bob gets a new manager and Maya's row is
 untouched.
 
 ```clojure
+;; Bob gets a new manager, Nora.
 (def moved-up (d/db-with carded [{:db/id 102 :manager 103}]))
+;; The row of :cards whose map has the given ID.
 (defn card [db id] (first (filter #(= id (:db/id (first %))) (d/view db :cards))))
 
 (card moved-up 102) ;; => [{:db/id 102 :name "Bob" :manager {:db/id 103 :name "Nora"}}]
+;; Maya's row is the same object in both databases.
 (identical? (card carded 101) (card moved-up 101)) ;; => true
 ```
 
@@ -130,6 +140,7 @@ Two rules come with a pulled column.
   [is refused](view-transactions.md#views-can-reject-a-transaction).
 
 ```clojure
+;; :cards has a pulled column, so a view clause can't read it.
 (try (d/q '[:find ?card :where [(:view :cards) ?card]] carded)
      (catch :default e (ex-message e)))
 ;; => "A view with a pulled column cannot be read by a view clause"

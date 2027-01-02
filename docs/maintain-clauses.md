@@ -15,6 +15,7 @@ database in which Bob reports to Maya.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The three employees.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -57,6 +58,7 @@ step. Retracting his department outright removes the only match, and
 his row enters the view.
 
 ```clojure
+;; The employees who have no department.
 (def unassigned
   '[:find ?e ?name
     :where
@@ -67,6 +69,7 @@ his row enters the view.
 
 (d/view staffed :unassigned) ;; => #{}
 
+;; Bob moves to Sales. A :dept fact for 102 exists before and after.
 (def transfer (d/with staffed [{:db/id 102 :dept :sales}]))
 
 (get-in transfer [:changes :dept])
@@ -74,6 +77,7 @@ his row enters the view.
 (get-in transfer [:work :unassigned :stage-deltas]) ;; => [0 0]
 (:view-changes transfer) ;; => {}
 
+;; Bob's department is retracted outright, so the only match is gone.
 (def removal (d/with staffed [[:db/retract 102 :dept]]))
 
 (get-in removal [:work :unassigned :stage-deltas]) ;; => [0 1]
@@ -84,6 +88,7 @@ his row enters the view.
 `:negative?`.
 
 ```clojure
+;; Whether each of the two steps is a negation.
 (mapv :negative? (:steps (d/explain staffed :unassigned)))
 ;; => [false true]
 ```
@@ -113,6 +118,7 @@ takes one way from her, and the view is unchanged. Cutting her pay
 then takes the other, and her row leaves.
 
 ```clojure
+;; Everyone who is in Engineering or earns at least 100000.
 (def valued
   '[:find ?e
     :where
@@ -123,11 +129,13 @@ then takes the other, and her row leaves.
 
 (d/view with-or :valued) ;; => #{[101] [102] [103]}
 
+;; Maya moves to Sales, and still qualifies by her salary.
 (def moved (d/with with-or [{:db/id 101 :dept :sales}]))
 
 (get-in moved [:work :valued])  ;; => {:stage-deltas [0 1] :output-count 0}
 (:view-changes moved)           ;; => {}
 
+;; Her pay is cut as well, and her last branch lets go.
 (def lowered (d/with (:db-after moved) [{:db/id 101 :salary 90000}]))
 
 (get-in lowered [:work :valued])         ;; => {:stage-deltas [2 1] :output-count 1}
@@ -144,6 +152,7 @@ inside its branches. `d/explain` describes it as one step of the kind
 
 ```clojure
 (mapv :kind (:steps (d/explain with-or :valued))) ;; => [:pattern :or]
+;; The branches of the or, which is the step at index 1.
 (count (:branches (get-in (d/explain with-or :valued) [:steps 1])))
 ;; => 2
 ```
@@ -172,6 +181,7 @@ first. Both changes leave the step, and the view reports one row that
 left and one that entered.
 
 ```clojure
+;; Bob reports to Maya. Maya and Nora have no manager.
 (def reporting
   (-> (d/empty-db {:name    {:type :string}
                    :salary  {:type :int}
@@ -180,6 +190,7 @@ left and one that entered.
                   {:db/id 102 :name "Bob"  :salary 95000 :manager 101}
                   {:db/id 103 :name "Nora" :salary 105000}])))
 
+;; Each name with the manager, or 0 where there is none.
 (def bosses
   (d/materialise reporting :bosses
     '[:find ?name ?boss
@@ -187,8 +198,10 @@ left and one that entered.
 
 (d/view bosses :bosses) ;; => #{["Maya" 0] ["Bob" 101] ["Nora" 0]}
 
+;; Nora gets her first manager.
 (def promoted (d/with bosses [{:db/id 103 :manager 101}]))
 
+;; Both changes leave the step: the default goes, and the manager comes.
 (get-in promoted [:work :bosses])         ;; => {:stage-deltas [0 2] :output-count 2}
 (get-in promoted [:view-changes :bosses]) ;; => {["Nora" 0] -1 ["Nora" 101] 1}
 ```

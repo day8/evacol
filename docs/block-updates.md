@@ -17,14 +17,17 @@ salary and records that Maya mentors Bob and Nora, so its salary block
 (require '[evacol.core :as d])
 
 (def staff
+  ;; The schema. :mentors is a reference that can hold many values.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :mentors {:type :ref :many? true}})
+      ;; The three employees.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Bob's salary is retracted, and Maya mentors Bob and Nora.
 (def revised
   (d/db-with staff [[:db/retract 102 :salary]
                     {:db/id 101 :mentors [102 103]}]))
@@ -62,9 +65,11 @@ bytes of offsets and eight of values, beside the 12 bytes that `staff`
 keeps.
 
 ```clojure
+;; Both databases have the same :dept block, so it is counted once.
 (d/retained-info [staff revised] :dept)
 ;; => {:bytes 3 :buffers 1 :blocks 1 :dictionary-entries 2}
 
+;; 12 bytes in staff. In revised, 2 bytes of offsets and 8 of values.
 (d/retained-info [staff revised] :salary)
 ;; => {:bytes 22 :buffers 3 :blocks 2 :dictionary-entries 0}
 ```
@@ -111,17 +116,21 @@ typed arrays, the transaction writes one array of three salaries, 12
 bytes. Both databases have the same name block.
 
 ```clojure
+;; A raise for Bob changes one salary.
 (def raised (d/db-with staff [{:db/id 102 :salary 105000}]))
 
 (vec (d/datoms raised :salary))
 ;; => [[101 120000] [102 105000] [103 105000]]
 
+;; The parent database keeps its own block.
 (vec (d/datoms staff :salary))
 ;; => [[101 120000] [102 95000] [103 105000]]
 
+;; Two salary blocks, each with one array of 12 bytes.
 (d/retained-info [staff raised] :salary)
 ;; => {:bytes 24 :buffers 2 :blocks 2 :dictionary-entries 0}
 
+;; One name block, which both databases share.
 (d/retained-info [staff raised] :name)
 ;; => {:bytes 0 :buffers 0 :blocks 1 :dictionary-entries 3}
 ```
@@ -133,8 +142,10 @@ share one offset array. Together they retain 18 bytes in three
 arrays.
 
 ```clojure
+;; A raise for Nora, in the block that stores offsets.
 (def nora-raised (d/db-with revised [{:db/id 103 :salary 110000}]))
 
+;; Two arrays of values, 8 bytes each, and one array of offsets, 2 bytes.
 (d/retained-info [revised nora-raised] :salary)
 ;; => {:bytes 18 :buffers 3 :blocks 2 :dictionary-entries 0}
 ```
@@ -150,8 +161,10 @@ a transaction. An edit that states a fact already present changes
 nothing, and the new database shares the whole table.
 
 ```clojure
+;; Bob's salary is already 95000, so the transaction changes nothing.
 (def unchanged (d/db-with staff [{:db/id 102 :salary 95000}]))
 
+;; One block, which both databases share.
 (d/retained-info [staff unchanged] :salary)
 ;; => {:bytes 12 :buffers 1 :blocks 1 :dictionary-entries 0}
 ```
@@ -206,6 +219,7 @@ at the default size, of 512, 512, 488 and 488 rows. With a target of
 [`d/table-info`](blocks.md#measuring) gives the number of blocks.
 
 ```clojure
+;; The number of blocks that 2,000 salaries fill, for a schema entry of :salary.
 (defn blocks-for [spec]
   (-> (d/empty-db {:salary spec})
       (d/db-with (for [id (range 1 2001)] {:db/id id :salary 50000}))

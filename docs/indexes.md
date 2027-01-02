@@ -65,6 +65,7 @@ index.
    {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
    {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])
 
+;; The same employees twice: plain has no reverse index, and indexed has two.
 (def plain
   (d/db-with (d/empty-db {:name   {:type :string}
                           :dept   {:type :keyword}
@@ -121,6 +122,7 @@ The query below asks who works in Engineering. It runs unchanged
 against both databases.
 
 ```clojure
+;; The pattern supplies an exact value and leaves the entity open.
 (def engineers '[:find ?e :where [?e :dept :engineering]])
 
 (d/q engineers plain)   ;; => #{[101] [102]}
@@ -162,6 +164,7 @@ For example, the first query below names one salary. The second asks
 for a range of them.
 
 ```clojure
+;; One exact salary, and then a range of salaries.
 (def exactly  '[:find ?e :where [?e :salary 95000]])
 (def at-least '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]])
 
@@ -259,6 +262,7 @@ The example below moves Bob to Sales. One fact,
 (d/q '[:find ?e :where [?e :dept :sales]] moved) ;; => #{[102] [103]}
 (d/q headcount moved) ;; => #{[1]}
 
+;; The earlier database answers from its own index.
 (d/q engineers indexed) ;; => #{[101] [102]}
 (d/q headcount indexed) ;; => #{[2]}
 ```

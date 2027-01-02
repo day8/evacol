@@ -45,6 +45,7 @@ For example, the query below divides each annual salary by twelve, and
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -53,11 +54,13 @@ For example, the query below divides each annual salary by twelve, and
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Each employee with a twelfth of their annual salary.
 (def monthly
   '[:find ?e ?m
     :where [?e :salary ?annual]
            [(/ ?annual 12) ?m]])
 
+;; The rows of the query become the read-only attribute :monthly.
 (def paid (d/derive db :monthly {:type :double} monthly))
 
 (d/pull paid [:name :monthly] 101)
@@ -84,9 +87,11 @@ A derived attribute is read by pull, by a pattern and as a view.
   same transaction gave the attribute.
 
 ```clojure
+;; '[*] includes the derived attribute.
 (d/pull paid '[*] 103)
 ;; => {:db/id 103 :name "Nora" :dept :sales :salary 105000 :monthly 8750}
 
+;; A pattern reads :monthly as it reads a stored attribute.
 (d/q '[:find ?name
        :where [?e :monthly ?m]
               [(>= ?m 8500)]
@@ -94,6 +99,7 @@ A derived attribute is read by pull, by a pattern and as a view.
      paid)
 ;; => #{["Maya"] ["Nora"]}
 
+;; As a view, it is a set of rows: an entity ID and its value.
 (d/view paid :monthly)
 ;; => #{[101 10000] [102 7916.666666666667] [103 8750]}
 ```
@@ -117,6 +123,7 @@ For example, a raise for Bob replaces one salary fact and one monthly
 fact.
 
 ```clojure
+;; A raise for Bob changes his salary and, with it, his monthly pay.
 (def raise (d/with paid [{:db/id 102 :salary 105000}]))
 
 (:changes raise)
@@ -160,6 +167,7 @@ For example, monthly pay can't be declared as `:int`, because Bob's
 figure is not a whole number.
 
 ```clojure
+;; The same query, declared as :int.
 (try (d/derive db :monthly {:type :int} monthly)
      (catch :default e (ex-message e)))
 ;; => "Value does not match the attribute type"
@@ -170,12 +178,14 @@ with everyone else in the same department. Declared without
 `:many? true`, it holds while Maya and Bob are the only two engineers.
 
 ```clojure
+;; Each employee paired with every other employee of their department.
 (def colleagues
   '[:find ?e ?other
     :where [?e :dept ?d]
            [?other :dept ?d]
            [(not= ?e ?other)]])
 
+;; No :many? in the spec, so an entity may have one colleague.
 (def paired (d/derive db :colleague {:type :ref} colleagues))
 
 (d/pull paired [:colleague] 101) ;; => {:db/id 101 :colleague 102}
@@ -189,6 +199,7 @@ two colleagues. It is rejected, and `paired` is unchanged.
      (catch :default e (ex-message e)))
 ;; => "Updating view :colleague failed. Derived attribute produced multiple values"
 
+;; paired is unchanged: Nora is still in Sales.
 (d/pull paired [:dept] 103) ;; => {:db/id 103 :dept :sales}
 ```
 
@@ -197,6 +208,7 @@ have two values. When several would, as all three do here, it names
 the one with the lowest ID.
 
 ```clojure
+;; The same transaction, and the data of its error.
 (try (d/db-with paired [{:db/id 103 :dept :engineering}])
      (catch :default e (select-keys (ex-data e) [:attribute :id])))
 ;; => {:attribute :colleague :id 101}
@@ -206,6 +218,7 @@ With `:many? true` in the spec, the same transaction succeeds and each
 entity's value is a set.
 
 ```clojure
+;; The same query with :many? true, and the same transaction.
 (def team (d/derive db :colleague {:type :ref :many? true} colleagues))
 (def moved (d/db-with team [{:db/id 103 :dept :engineering}]))
 
@@ -222,12 +235,14 @@ view. For example, the divisor `4` below defines a quarterly figure
 beside the monthly one.
 
 ```clojure
+;; Each employee with their salary divided by ?periods, an input.
 (def per-period
   '[:find ?e ?amount
     :in $ ?periods
     :where [?e :salary ?annual]
            [(/ ?annual ?periods) ?amount]])
 
+;; 4 is the value of ?periods, so :quarterly holds a quarter's pay.
 (def both (d/derive paid :quarterly {:type :double} per-period 4))
 
 (d/pull both [:monthly :quarterly] 103)
@@ -242,6 +257,7 @@ view, a view that reads it must be dropped first. The database passed
 in keeps the attribute.
 
 ```clojure
+;; plain has no :monthly, and paid still has it.
 (def plain (d/drop-view paid :monthly))
 
 (d/pull plain '[*] 102)

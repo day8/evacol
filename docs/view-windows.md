@@ -13,6 +13,7 @@ The examples use the three employees of the staff table.
 ```clojure
 (require '[evacol.core :as d])
 
+;; The staff table. Maya and Bob are engineers, and Nora is in Sales.
 (def staff
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -29,6 +30,7 @@ The view keeps every row that the query finds
 window. The view below holds the two highest salaries.
 
 ```clojure
+;; The two highest salaries, each with a name, highest first.
 (def ranked
   (d/materialise staff :best-paid
     '[:find ?pay ?name
@@ -44,6 +46,7 @@ Bob's row is not shown, and it is kept, since it is the row that
 moves in when one of the two leaves.
 
 ```clojure
+;; Maya's salary is retracted. Her row leaves, and Bob's moves in.
 (d/view (d/db-with ranked [[:db/retract 101 :salary]]) :best-paid)
 ;; => [[105000 "Nora"] [95000 "Bob"]]
 ```
@@ -60,6 +63,7 @@ it, and `:view-changes` reports all that happened to it as rows with
 `1` and `-1`, as for any view.
 
 ```clojure
+;; Bob's raise to $110,000 puts his new row above Nora's.
 (def bob-up (d/with ranked [{:db/id 102 :salary 110000}]))
 
 (d/view (:db-after bob-up) :best-paid)
@@ -76,6 +80,7 @@ A transaction whose changes all fall outside the window
 and reports nothing for the view.
 
 ```clojure
+;; A cut for Bob, whose row is outside the window before and after.
 (def bob-down (d/with ranked [{:db/id 102 :salary 90000}]))
 
 (identical? (d/view ranked :best-paid) (d/view (:db-after bob-down) :best-paid))
@@ -97,6 +102,7 @@ place in a new vector, and the other rows are the objects they were.
 Below, Bob is outside the window and Nora is the second row of it.
 
 ```clojure
+;; The two highest salaries, each with a map pulled for its entity.
 (def top-two
   (d/materialise staff :top-cards
     '[:find ?pay (pull ?e [:name])
@@ -107,14 +113,17 @@ Below, Bob is outside the window and Nora is the second row of it.
 (d/view top-two :top-cards)
 ;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora"}]]
 
+;; Bob is outside the window, so his new name changes nothing.
 (identical? (d/view top-two :top-cards)
             (d/view (d/db-with top-two [{:db/id 102 :name "Robert"}]) :top-cards))
 ;; => true
 
+;; Nora is in the window, so her new name replaces her row.
 (def nora-b (d/db-with top-two [{:db/id 103 :name "Nora B."}]))
 
 (d/view nora-b :top-cards)
 ;; => [[120000 {:db/id 101 :name "Maya"}] [105000 {:db/id 103 :name "Nora B."}]]
+;; Maya's row is the object it was.
 (identical? (first (d/view top-two :top-cards)) (first (d/view nora-b :top-cards)))
 ;; => true
 ```
@@ -130,6 +139,7 @@ order leaves no choice open, so in every form the view's value equals
 the value that `d/q` returns for the same query.
 
 ```clojure
+;; The same window with :keys: a vector of maps in order.
 (def listed
   (d/materialise staff :pay-list
     '[:find ?name ?pay :keys name pay
@@ -140,10 +150,12 @@ the value that `d/q` returns for the same query.
 (d/view listed :pay-list)
 ;; => [{:name "Maya" :pay 120000} {:name "Nora" :pay 105000}]
 
+;; Bob's raise puts his row in the window in place of Nora's.
 (def bob-in (d/db-with listed [{:db/id 102 :salary 110000}]))
 
 (d/view bob-in :pay-list)
 ;; => [{:name "Maya" :pay 120000} {:name "Bob" :pay 110000}]
+;; Maya's map is the same object in the new vector.
 (identical? (first (d/view listed :pay-list)) (first (d/view bob-in :pay-list)))
 ;; => true
 ```
@@ -160,6 +172,7 @@ rows behind it are kept in order as for any window, and the next one
 moves up when the first leaves.
 
 ```clojure
+;; The tuple form with an order: the row of the highest salary.
 (def led
   (d/materialise staff :best-paid-person
     '[:find [?name ?pay]
@@ -167,6 +180,7 @@ moves up when the first leaves.
       :order-by [?pay :desc]]))
 
 (d/view led :best-paid-person) ;; => ["Maya" 120000]
+;; Maya's salary is retracted, and the next row moves up.
 (d/view (d/db-with led [[:db/retract 101 :salary]]) :best-paid-person)
 ;; => ["Nora" 105000]
 ```
@@ -188,6 +202,7 @@ limit keeps that cost to the size of the window.
 [pulled column](view-pull.md#pulled-column-rules).
 
 ```clojure
+;; :best-paid has an order and a limit, so a view clause can't read it.
 (try (d/q '[:find ?name :where [(:view :best-paid) _ ?name]] ranked)
      (catch :default e (ex-message e)))
 ;; => "A view with an order, a limit or an offset cannot be read by a view clause"

@@ -22,15 +22,18 @@ Bob reports to Maya and Nora reports to Bob.
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill can hold many values, and :manager is a reference.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
                    :skill   {:type :keyword :many? true}
                    :manager {:type :ref}})
+      ;; Three employees, each with a name, a department and a salary.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The same three, with a manager for Bob and for Nora.
 (def staff
   (d/db-with db [[:db/add 102 :manager 101]
                  [:db/add 103 :manager 102]]))
@@ -133,6 +136,7 @@ For example, the query below counts the employees who have both a
 department and a manager.
 
 ```clojure
+;; The two patterns test only that an entity has the attribute.
 (def managed '[:find (count ?e) :where [?e :dept _] [?e :manager _]])
 
 (d/q managed staff) ;; => #{[2]}
@@ -172,6 +176,7 @@ The example below retracts Nora's manager, which returns her entry to
 the field set it had in `db`.
 
 ```clojure
+;; Nora loses her only value for :manager.
 (def promoted (d/db-with staff [[:db/retract 103 :manager]]))
 
 (d/pull promoted '[*] 103)
@@ -187,9 +192,11 @@ still reports 2, from its own counts.
 about an entity, and with them its entry.
 
 ```clojure
+;; Every fact about Nora, entity 103, is retracted.
 (def departed (d/db-with staff [[:db/retractEntity 103]]))
 
 (d/pull departed '[*] 103) ;; => nil
+;; The earlier database still has her entry.
 (d/pull staff [:name] 103) ;; => {:db/id 103 :name "Nora"}
 ```
 

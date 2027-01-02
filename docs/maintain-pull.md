@@ -22,6 +22,7 @@ Bob, and each card shows the name of the manager.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees. Bob reports to Maya.
 (def reporting
   (-> (d/empty-db {:name    {:type :string}
                    :salary  {:type :int}
@@ -30,6 +31,7 @@ Bob, and each card shows the name of the manager.
                   {:db/id 102 :name "Bob"  :salary 95000 :manager 101}
                   {:db/id 103 :name "Nora" :salary 105000}])))
 
+;; A card for everyone who has a manager, with the name of the manager.
 (def carded
   (d/materialise reporting :cards
     '[:find (pull ?e [:name {:manager [:name]}]) :where [?e :manager _]]))
@@ -60,6 +62,7 @@ the number of entities that those maps read. Bob's map is the one map
 of `:cards`, and it read two entities, Bob and Maya.
 
 ```clojure
+;; What the stage keeps, with one map for each pull expression.
 (:pulls (d/explain carded :cards))
 ;; => [{:variable ?e :pattern [:name {:manager [:name]}] :entities 1 :entities-read 2}]
 ```
@@ -94,12 +97,15 @@ the pattern names, so the view is
 for her finds Bob's map through the entities it read.
 
 ```clojure
+;; A new salary for Maya. Neither the clause nor the pattern names :salary.
 (:work (d/with carded [{:db/id 101 :salary 125000}])) ;; => {}
 
+;; A new name for Maya, which Bob's map read.
 (def new-name (d/with carded [{:db/id 101 :name "Maya R."}]))
 
 (get-in new-name [:work :cards])
 ;; => {:stage-deltas [0] :output-count 2 :entities-pulled 1}
+;; The row with the old map leaves, and the row with the new map enters.
 (get-in new-name [:view-changes :cards])
 ;; => {[{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya"}}] -1 [{:db/id 102 :name "Bob" :manager {:db/id 101 :name "Maya R."}}] 1}
 ```
