@@ -19,6 +19,7 @@ office block has a [dictionary](block-values.md#string-columns).
 ```clojure
 (require '[evacol.core :as d])
 
+;; The three employees. Nobody has an office yet.
 (def staff
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -28,6 +29,7 @@ office block has a [dictionary](block-values.md#string-columns).
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; Maya and Bob get the same office, and Nora another.
 (def with-offices
   (d/db-with staff [{:db/id 101 :office "Sydney"}
                     {:db/id 102 :office "Sydney"}
@@ -78,11 +80,14 @@ has new codes. Both blocks share one dictionary of two entries, which
 [`d/retained-info`](block-updates.md#retained-info) counts once.
 
 ```clojure
+;; Bob moves to Perth, a string already in the dictionary.
 (def moved (d/db-with with-offices [{:db/id 102 :office "Perth"}]))
 
+;; The dictionary is as it was. Bob's code was 0 and is now 1.
 (d/string-block moved :office 102)
 ;; => {:entities [101 102 103] :strings ["Sydney" "Perth"] :codes [0 1 1]}
 
+;; Two arrays of three codes, and one dictionary of two entries.
 (d/retained-info [with-offices moved] :office)
 ;; => {:bytes 6 :buffers 2 :blocks 2 :dictionary-entries 2}
 ```
@@ -107,19 +112,23 @@ The two blocks share one dictionary, so `d/retained-info` counts two
 entries and not four.
 
 ```clojure
+;; Six entities: the odd IDs in :engineering and the even IDs in :sales.
 (def crew
   (d/db-with (d/empty-db {:dept {:type :keyword}})
              (for [id (range 1 7)]
                {:db/id id :dept (if (odd? id) :engineering :sales)})))
 
+;; Three of the six rows are removed.
 (def smaller
   (d/db-with crew [[:db/retract 2 :dept]
                    [:db/retract 3 :dept]
                    [:db/retract 6 :dept]]))
 
+;; The rows that stay, in the order they had.
 (vec (d/datoms smaller :dept))
 ;; => [[1 :engineering] [4 :sales] [5 :engineering]]
 
+;; 6 bytes of codes in crew. In smaller, 3 of codes and 3 of offsets.
 (d/retained-info [crew smaller] :dept)
 ;; => {:bytes 12 :buffers 3 :blocks 2 :dictionary-entries 2}
 ```
@@ -194,15 +203,19 @@ a block to itself. A sixth is copied in ahead of the five, and the
 block is neither split nor packed again.
 
 ```clojure
+;; Five mentors for entity 101, with a target of 4 rows a block.
 (def dense-mentors
   (-> (d/empty-db {:mentors {:type :ref :many? true :block-size 4}})
       (d/db-with [{:db/id 101 :mentors [201 202 203 204 205]}])))
 
+;; A sixth mentor for the same entity.
 (def with-sixth
   (d/db-with dense-mentors [[:db/add 101 :mentors 206]]))
 
+;; Still one block, now of six rows.
 (select-keys (d/table-info with-sixth :mentors) [:rows :blocks])
 ;; => {:rows 6 :blocks 1}
+;; The new value is in front.
 (first (d/datoms with-sixth :mentors))
 ;; => [101 206]
 ```
