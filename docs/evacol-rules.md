@@ -10,7 +10,7 @@ Notes:
 * Same intent as [Clara](https://www.clara-rules.org/) and
   [O'Doyle Rules](https://github.com/oakes/odoyle-rules), but they use
   the Rete algorithm, not differential dataflow.
-* About 500 lines of code, leveraging EvaCol.
+* About 350 lines of code, leveraging EvaCol.
 * Already fairly fully featured as a rules engine. See its
   [issues](https://github.com/day8/evacol-rules/issues) for possible
   future work.
