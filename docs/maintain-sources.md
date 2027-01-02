@@ -144,7 +144,9 @@ pull pattern reads as well. `d/explain` lists them under
 `:dependencies`. When the transaction changed none of those attributes
 and none of those views reported a change, the view is skipped. Its
 state and its result are shared with the earlier database, and it has
-no entry in `:work`.
+no entry in `:work`. To decide, the transaction looks up each attribute
+and view that has changed so far among the view's sources, and it does
+nothing else for a view that it skips.
 
 For example, `:headcount` counts the rows of `:seniors`. Moving Bob to
 Sales takes his row out of `:seniors`, and `:headcount` receives that
@@ -189,8 +191,13 @@ each step that reads a changed attribute or a changed view, the view
 looks in the index of the step's left input for a binding under the
 key of each changed row. When no step holds one, nothing
 can leave any step. No step runs, and the view's state and result are
-the objects they were. An application with many views pays this one
-search for each view that a transaction passes by.
+the objects they were.
+
+Which steps read a source, and which source each reads, is fixed when
+the view is registered. The view lists those steps once, then, and the
+search goes down the list and reads no other step. An application with
+many views pays this one search for each view that a transaction
+passes by.
 
 A view with an [`or`](maintain-clauses.md#or), a view with a
 [`get-else`](maintain-clauses.md#get-else), which is an `or`, and a
