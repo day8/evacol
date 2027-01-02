@@ -21,6 +21,7 @@ engineers who earn at least $100,000.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees, each with a name, a department and a salary.
 (def db
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -29,6 +30,7 @@ engineers who earn at least $100,000.
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
+;; The engineers who earn at least 100000. Each clause becomes one step.
 (def seniors
   '[:find ?e ?name
     :where
@@ -92,6 +94,7 @@ view `:seniors`.
 ```clojure
 (def db0 (d/materialise db :seniors seniors))
 
+;; The first result. Maya is the one engineer on 100000 or more.
 (d/view db0 :seniors) ;; => #{[101 "Maya"]}
 ```
 
@@ -118,9 +121,11 @@ For example, Bob's raise from $95,000 to $105,000 replaces one
 `:salary` fact.
 
 ```clojure
+;; Bob's raise, from 95000 to 105000. d/with returns the transaction report.
 (def first-raise (d/with db0 [{:db/id 102 :salary 105000}]))
 (def db1 (:db-after first-raise))
 
+;; The changed facts that enter the pipeline, and the row that leaves it.
 (get-in first-raise [:changes :salary])
 ;; => {[102 95000] -1 [102 105000] 1}
 (:view-changes first-raise) ;; => {:seniors {[102 "Bob"] 1}}
@@ -151,6 +156,7 @@ these two keys.
 Both are counts, not times.
 
 ```clojure
+;; The work of the first raise in the view :seniors.
 (get-in first-raise [:work :seniors])
 ;; => {:stage-deltas [0 2 1 1] :output-count 1}
 ```
@@ -173,8 +179,10 @@ Neither salary passes the test of step 3, so nothing reaches step 4
 and the view is as it was.
 
 ```clojure
+;; A pay cut for Bob, from 95000 to 85000.
 (def cut (d/with db0 [{:db/id 102 :salary 85000}]))
 
+;; Two changes leave step 2. The test of step 3 rejects both.
 (get-in cut [:work :seniors]) ;; => {:stage-deltas [0 2 0 0] :output-count 0}
 (:view-changes cut)           ;; => {}
 ```
@@ -201,6 +209,7 @@ an arithmetic expression. `:source` is the attribute or view that a
 pattern reads.
 
 ```clojure
+;; The map without its :steps, then the kind and the source of each step.
 (dissoc (d/explain db1 :seniors) :steps)
 ;; => {:dependencies #{:dept :salary :name} :rows 2}
 (mapv :kind (:steps (d/explain db1 :seniors)))

@@ -13,6 +13,7 @@ The examples use three employees.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees, each with a name, a department and a salary.
 (def staff
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -71,9 +72,11 @@ scannable. The predicate of the second names the constant first, so it
 is not: every salary is read into a binding before it is tested.
 
 ```clojure
+;; Scannable: the predicate names ?pay first.
 (d/q '[:find ?e :where [?e :salary ?pay] [(< ?pay 100000)]] staff)
 ;; => #{[102]}
 
+;; Not scannable: the predicate names the constant first.
 (d/q '[:find ?e :where [?e :salary ?pay] [(> 100000 ?pay)]] staff)
 ;; => #{[102]}
 ```
@@ -104,6 +107,7 @@ test passes at positions 0 and 2, where the E column holds `101` and
 position by position.
 
 ```clojure
+;; One membership test: a pattern and its scannable predicate.
 (d/q '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]] staff)
 ;; => #{[101] [103]}
 ```
@@ -147,6 +151,7 @@ For example, the `:dept` block holds the dictionary
 positions 0 and 1.
 
 ```clojure
+;; An exact value, on a column with a dictionary.
 (d/q '[:find ?e :where [?e :dept :engineering]] staff)
 ;; => #{[101] [102]}
 ```
@@ -159,6 +164,7 @@ The three names in `staff` are distinct, so the query below tests all
 three.
 
 ```clojure
+;; A text predicate, on a block of distinct strings.
 (d/q '[:find ?e :where [?e :name ?n] [(starts-with? ?n "M")]] staff)
 ;; => #{[101]}
 ```
@@ -206,6 +212,7 @@ entity alone.
 ```clojure
 (d/q '[:find ?e
        :where
+       ;; Two membership tests on ?e. The second has a predicate.
        [?e :dept :engineering]
        [?e :salary ?pay]
        [(>= ?pay 100000)]]

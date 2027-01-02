@@ -23,10 +23,12 @@ employee who earns the same as Nora in the same department, and
 (require '[evacol.core :as d])
 
 (def db
+  ;; The schema. :skill can hold many values.
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
                    :salary {:type :int}
                    :skill  {:type :keyword :many? true}})
+      ;; Four employees. Nora and Tess earn the same, in the same department.
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000 :skill [:sql]}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000  :skill [:sql :python]}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}
@@ -58,18 +60,23 @@ value twice. Nora's salary is raised first, then Tess's.
 ```clojure
 (def with-views
   (-> db
+      ;; :payroll keeps a count and a running total for each department.
       (d/materialise :payroll
         '[:find ?dept (count ?e) (sum ?pay) (avg ?pay)
           :where [?e :dept ?dept] [?e :salary ?pay]])
+      ;; :lowest keeps a frequency index of the salaries of each department.
       (d/materialise :lowest
         '[:find ?dept (min ?pay)
           :with ?e
           :where [?e :dept ?dept] [?e :salary ?pay]])))
 
+;; Nora's raise, from 105000 to 110000. Tess still earns 105000.
 (def first-raise (d/with with-views [{:db/id 103 :salary 110000}]))
+;; A row is the department, its count, its total and its average.
 (:view-changes first-raise)
 ;; => {:payroll {[:sales 2 210000 105000] -1 [:sales 2 215000 107500] 1}}
 
+;; Tess's raise removes the last row on 105000.
 (def second-raise
   (d/with (:db-after first-raise) [{:db/id 107 :salary 115000}]))
 (get-in second-raise [:view-changes :lowest])
@@ -96,6 +103,7 @@ For example, the view below counts the employees who earn at least
 110000.
 
 ```clojure
+;; A count of the employees who earn at least ?minimum.
 (def top-paid
   '[:find (count ?e)
     :in $ ?minimum
@@ -104,6 +112,7 @@ For example, the view below counts the employees who earn at least
 (def tracked (d/materialise db :top-paid top-paid 120000))
 (d/view tracked :top-paid) ;; => #{[1]}
 
+;; Maya was the only one, and her salary falls to 110000.
 (def cut (d/with tracked [{:db/id 101 :salary 110000}]))
 (:view-changes cut)                ;; => {:top-paid {[1] -1}}
 (d/view (:db-after cut) :top-paid) ;; => #{}
@@ -138,6 +147,7 @@ total still holds the 0.6, and the sum is 0.6 again once the fourth
 reading is retracted. The same addition and subtraction in JavaScript lose it.
 
 ```clojure
+;; Three readings, and a view of their sum.
 (def readings
   (-> (d/empty-db {:reading {:type :double}})
       (d/db-with [{:db/id 1 :reading 0.1}
@@ -148,12 +158,15 @@ reading is retracted. The same addition and subtraction in JavaScript lose it.
 
 (d/view readings :total) ;; => #{[0.6]}
 
+;; A fourth reading, of 1e16, enters.
 (def spiked (d/db-with readings [{:db/id 4 :reading 1e16}]))
 (d/view spiked :total) ;; => #{[1e16]}
 
+;; It is retracted, and the 0.6 is still in the total.
 (def settled (d/db-with spiked [[:db/retract 4 :reading 1e16]]))
 (d/view settled :total) ;; => #{[0.6]}
 
+;; The same addition and subtraction in JavaScript.
 (- (+ 0.6 1e16) 1e16) ;; => 0
 ```
 
@@ -178,15 +191,18 @@ then has a single entry, the number of values whose count changed. In
 the transaction below Maya drops SQL and Nora gains it.
 
 ```clojure
+;; One pattern with a variable in both positions, and a count of the entity.
 (def by-skill
   (d/materialise db :by-skill
     '[:find ?skill (count ?e) :where [?e :skill ?skill]]))
 
 (d/view by-skill :by-skill) ;; => #{[:sql 2] [:python 1]}
+;; d/explain reports the form for :by-skill, and not for :payroll.
 (:value-counts (d/explain by-skill :by-skill))
 ;; => {:attribute :skill :groups 2}
 (:value-counts (d/explain with-views :payroll)) ;; => nil
 
+;; Maya drops SQL and Nora gains it, so the count for :sql is as it was.
 (def swap
   (d/with by-skill [[:db/retract 101 :skill :sql]
                     [:db/add 103 :skill :sql]]))

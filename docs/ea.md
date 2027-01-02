@@ -181,7 +181,6 @@ the field set it had in `db`.
 
 (d/pull promoted '[*] 103)
 ;; => {:db/id 103 :name "Nora" :dept :sales :salary 105000}
-;; The count in the new database, and in the earlier one.
 (d/q managed promoted) ;; => #{[1]}
 (d/q managed staff)    ;; => #{[2]}
 ```

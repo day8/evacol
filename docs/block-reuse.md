@@ -212,10 +212,9 @@ block is neither split nor packed again.
 (def with-sixth
   (d/db-with dense-mentors [[:db/add 101 :mentors 206]]))
 
-;; Still one block, now of six rows.
+;; Still one block, now of six rows, with the new value in front.
 (select-keys (d/table-info with-sixth :mentors) [:rows :blocks])
 ;; => {:rows 6 :blocks 1}
-;; The new value is in front.
 (first (d/datoms with-sixth :mentors))
 ;; => [101 206]
 ```

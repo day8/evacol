@@ -12,6 +12,7 @@ The examples use three employees.
 ```clojure
 (require '[evacol.core :as d])
 
+;; Three employees, each with a name, a department and a salary.
 (def staff
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
@@ -72,6 +73,7 @@ second cross.
      staff)
 ;; => #{[2]}
 
+;; The bounds cross: no salary is at least 120000 and below 90000.
 (d/q '[:find (count ?e)
        :where [?e :salary ?pay] [(>= ?pay 120000)] [(< ?pay 90000)]]
      staff)
@@ -95,6 +97,7 @@ least $100,000. The second counts, for each department, the employees
 who pass the salary test.
 
 ```clojure
+;; An exact value of :dept, and an integer test on :salary.
 (def senior-engineers
   '[:find (count ?e)
     :where
@@ -104,6 +107,7 @@ who pass the salary test.
 
 (d/q senior-engineers staff) ;; => #{[1]}
 
+;; The same integer test, with a count for each value of :dept.
 (d/q '[:find ?dept (count ?e)
        :where
        [?e :dept ?dept]
@@ -142,9 +146,11 @@ Nora's salary is now at position 1 of `:salary` and her department is
 still at position 2 of `:dept`, so the first query takes the fallback.
 
 ```clojure
+;; Without Bob's salary, the two tables no longer line up.
 (def unpaid (d/db-with staff [[:db/retract 102 :salary]]))
 
 (vec (d/datoms unpaid :salary)) ;; => [[101 120000] [103 105000]]
+;; The query matches by ID, and the answer is the same.
 (d/q senior-engineers unpaid)   ;; => #{[1]}
 ```
 
@@ -182,10 +188,12 @@ largest. The second averages the salaries of the engineers. The third
 asks for the two extremes, which need no `:with`.
 
 ```clojure
+;; :with ?e puts the entity in the counting basis, so each stored pair is a row.
 (d/q '[:find (sum ?pay) (max ?pay) :with ?e :where [?e :salary ?pay]]
      staff)
 ;; => #{[320000 120000]}
 
+;; One membership test, before the pattern that binds ?pay.
 (d/q '[:find (avg ?pay)
        :with ?e
        :where [?e :dept :engineering] [?e :salary ?pay]]
