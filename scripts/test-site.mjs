@@ -7,6 +7,9 @@ import {ceiling, oversize, sizes} from './page-size.mjs'
 
 const root = new URL('../out/site/', import.meta.url)
 const base = new URL('https://day8.github.io/evacol/')
+// The site of EvaCol Rules has the same origin and is another site, so a link
+// to it is not an internal link.
+const rulesSite = 'https://day8.github.io/evacol-rules/'
 const docs = await readdir(new URL('../docs/', import.meta.url))
 
 // A page past the ceiling on its size fails the check before a browser opens.
@@ -187,7 +190,9 @@ try {
     await page.locator('article img').evaluateAll(images => Promise.all(images.map(img => img.decode())))
     ids.set(url.pathname, new Set(await page.locator('[id]').evaluateAll(els => els.map(e => e.id))))
     const hrefs = await page.locator('a[href]').evaluateAll(els => els.map(e => e.href))
-    for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
+    for (const href of hrefs) {
+      if (href.startsWith(base.origin + '/') && !href.startsWith(rulesSite)) links.push([name, new URL(href)])
+    }
     if (name === 'eav.md') await checkLesson(page)
     if (name === 'about-indexes.md') await checkIndexOrders(page)
     collapsedCode += await page.locator('details pre').count()
