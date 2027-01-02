@@ -21,7 +21,7 @@ maintained Datalog views.
   [materialised views](https://day8.github.io/evacol/views/)
   update as the underlying facts change.
 * **A capable substrate** for interesting layers, such as a
-  [rules engine in 30 lines](https://day8.github.io/evacol/rules/)
+  [rules engine](https://day8.github.io/evacol-rules/)
   or
   [re-frame2 subscriptions](https://day8.github.io/evacol/re-frame2/).
 * **Database as a value.** Every transaction returns a new database

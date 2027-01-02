@@ -84,19 +84,6 @@ otherwise skip without a word:
   them, and a page with another number fails. A page that is listed
   twice fails too.
 
-The ten pages that build [the rules engine](rules.md) grow one engine
-from page to page, and a name defined on one page is not visible on
-another. A page that changes part of the engine therefore carries the
-whole of it in a block that folds, headed "The engine so far", and
-then defines again the functions that it changes, as a reader would at
-a REPL.
-[scripts/rules-steps.mjs](https://github.com/day8/evacol/blob/main/scripts/rules-steps.mjs)
-lists the pages in order, and the command fails in three cases: a
-folded block is not the engine as the page before leaves it, word for
-word; an engine that a page shows whole is not that engine with the
-page's own changes; or a page does not state the number of lines that
-the engine has reached.
-
 All the pages run in one Node process. A setting that is global to
 the process, such as the [SIMD switch](simd.md#enabling), carries over
 from one page to the pages that run after it.
@@ -244,9 +231,9 @@ Before it opens the browser, the site check measures every page, and a
 page of more than 300 lines, or of more than six sections that begin
 `##`, fails it with the page, the count and the ceiling, because a
 page that long should become two. A block that folds, written
-`<details>`, is not counted: it holds what a reader opens to run the
-page, such as the code of the page before, and not what the page
-explains. A block that is opened and never closed fails the check,
+`<details>`, is not counted: it holds what a reader may pass over,
+such as the answer to a side question, and not what the page sets out
+to explain. A block that is opened and never closed fails the check,
 because nothing after it would be counted. A page that is looked up and not
 read through, such as a reference, has no ceiling. A page that is over
 the ceiling and not yet divided is held to the number in the table,

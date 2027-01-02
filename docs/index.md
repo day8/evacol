@@ -25,7 +25,7 @@ maintained Datalog views.
   [differential dataflow](https://www.cidrdb.org/cidr2013/Papers/CIDR13_Paper111.pdf),
   [materialised views](views.md) update as the underlying facts change.
 * **A capable substrate** for interesting layers, such as a
-  [rules engine in 30 lines](rules.md) or
+  [rules engine](https://day8.github.io/evacol-rules/) or
   [re-frame2 subscriptions](re-frame2.md).
 * **Database as a value.** Every transaction returns a new database
   value that [shares its unchanged blocks](block-updates.md) with the

@@ -256,8 +256,9 @@ The rows under `:view-changes` are rows
 order they are the rows that entered and left
 [the window](#window-conditions).
 [`:view-changes`](view-transactions.md#view-changes) is taught with
-the report. [A rules engine](rules.md) is built on it: a row that
-entered a view is a rule's cue to act.
+the report.
+[A rules engine](https://day8.github.io/evacol-rules/guide-engine/)
+is built on it: a row that entered a view is a rule's cue to act.
 
 The entry of a view under `:work` is a map of counts, not times.
 [Explain and work counts](explain.md#work-keys) lists its keys for

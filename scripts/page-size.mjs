@@ -47,10 +47,10 @@ const entryFor = name => exceptions.find(([page]) =>
 // The lines of a page and its headings of the second level. A line inside a
 // code fence is a line and is never a heading. A block that folds, from the
 // line that begins <details to the line that begins </details>, is not
-// counted: it holds what a reader opens to run the page, such as the code of
-// the page before, and not what the page explains. A line that opens a block
-// and closes it folds nothing, and `folded` says that the page ends inside a
-// block, so that the rest of it was not counted.
+// counted: it holds what a reader may pass over, such as the answer to a side
+// question, and not what the page sets out to explain. A line that opens a
+// block and closes it folds nothing, and `folded` says that the page ends
+// inside a block, so that the rest of it was not counted.
 export function size(markdown) {
   let lines = 0, sections = 0, folded = false
   for (const { line, place } of fenceLines(markdown.replace(/\r?\n$/, ''))) {

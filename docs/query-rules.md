@@ -8,8 +8,9 @@ query **calls** the rule where it would have written the clauses.
 EvaCol replaces each call by the clauses of its rule before it
 runs the query, so a query with rules is the same query written
 out. These are the rules of Datalog, which name clauses for a query
-to use. [The rules engine](rules.md) is about another kind of rule,
-one that acts when its conditions come to hold.
+to use. [EvaCol Rules](https://day8.github.io/evacol-rules/), a rules
+engine built on EvaCol, is about another kind of rule, one that acts
+when its conditions come to hold.
 
 The examples use the three employees of the staff table. `:manager`
 is a [reference](eav.md#references) to the person an employee reports
