@@ -327,45 +327,74 @@
 (defn- adjust [tuples delta]
   (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
 
-(defn- advance-plan [before {:keys [db updates] :as acc} k]
-  (let [{:keys [deps reach advance] :as plan} (get (:plans db) k)]
-    (if-not (some #(contains? updates %) deps)
-      acc
-      (let [[next-plan delta stats] (advance before db plan updates)
-            acc (cond-> (assoc acc :work (assoc (:work acc) k stats))
-                  (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
-        (if (empty? delta)
-          acc
-          (let [derived? (contains? (:derived db) k)
-                result (if reach (adjust (view db k) delta)
-                           (get-in next-plan [:projection :result]))]
-            (-> acc
-                (assoc-in [:db :views k] result)
-                ;; No clause reads a view with a pulled column or an order, so
-                ;; its rows are not handed on as a source that changed.
-                (cond-> (not (or (:pulls next-plan) (:ordered next-plan))) (assoc-in [:updates k] delta))
-                (assoc-in [:view-changes k] delta)
-                (cond-> derived?
-                  (assoc-in [:changes k] delta)
-                  derived? (update :db facts/publish k delta))
-                (update :db query/maintain k delta))))))))
+(defn- reads?
+  "Whether a view with these dependencies reads any of the sources that
+   have changed."
+  [deps changed]
+  (let [n (alength changed)]
+    (loop [i 0]
+      (cond
+        (== i n) false
+        (contains? deps (aget changed i)) true
+        :else (recur (inc i))))))
 
-(defn- step-plan [before acc k]
+(defn- advance-plan
+  "Advance view k, which reads a source that changed. changed is the
+   array of those sources, and :work of acc is a transient map."
+  [before acc k plan changed]
+  (let [db (:db acc)
+        [next-plan delta stats] ((:advance plan) before db plan (:updates acc))
+        held (:work acc)
+        work (assoc! held k stats)
+        acc (cond-> acc
+              ;; A transient map is another object once it has outgrown an array.
+              (not (identical? work held)) (assoc :work work)
+              (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
+    (if (empty? delta)
+      acc
+      (let [derived? (contains? (:derived db) k)
+            result (if (:reach plan) (adjust (view db k) delta)
+                       (get-in next-plan [:projection :result]))
+            ;; No clause reads a view with a pulled column or an order, so
+            ;; its rows are not handed on as a source that changed.
+            source? (not (or (:pulls next-plan) (:ordered next-plan)))]
+        (when source? (.push changed k))
+        (-> acc
+            (assoc-in [:db :views k] result)
+            (cond-> source? (assoc-in [:updates k] delta))
+            (assoc-in [:view-changes k] delta)
+            (cond-> derived?
+              (assoc-in [:changes k] delta)
+              derived? (update :db facts/publish k delta))
+            (update :db query/maintain k delta))))))
+
+(defn- step-plan [before acc k plan changed]
   (try
-    (advance-plan before acc k)
+    (advance-plan before acc k plan changed)
     (catch :default error
       (throw (ex-info (str "Updating view " k " failed. " (ex-message error))
                       (assoc (ex-data error) :view k) error)))))
 
 (defn- finish [db base delta tempids]
   (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
-        report (reduce #(step-plan db %1 %2)
-                       {:db next-db :changes delta :view-changes {} :updates delta :work {}}
+        ;; A view's own plan is as the database before holds it until the
+        ;; view is advanced, so the plans are read from there. The sources
+        ;; that have changed are kept in an array as well, which a view that
+        ;; reads none of them is passed by on without anything being made.
+        plans (:plans db)
+        changed (reduce-kv (fn [out source _] (.push out source) out) (array) delta)
+        report (reduce (fn [acc k]
+                         (let [plan (get plans k)]
+                           (if (reads? (:deps plan) changed)
+                             (step-plan db acc k plan changed)
+                             acc)))
+                       {:db next-db :changes delta :view-changes {} :updates delta
+                        :work (transient {})}
                        (when (seq delta) (:order db)))]
     (when (seq delta)
       (transition/record! db (:db report) (:updates report)))
     {:db-before db :db-after (:db report) :changes (:changes report)
-     :view-changes (:view-changes report) :work (:work report) :tempids tempids}))
+     :view-changes (:view-changes report) :work (persistent! (:work report)) :tempids tempids}))
 
 (defn with
   "Apply one ordered transaction atomically. Return both snapshots, net
